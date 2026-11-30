@@ -193,6 +193,7 @@ function ConvertTo-UnreleasedBody {
     foreach ($name in $BucketOrder) {
         if ($Buckets.Contains($name) -and $Buckets[$name].Count -gt 0) {
             $out.Add("### $name")
+            $out.Add('')
             $out.AddRange([string[]]$Buckets[$name])
             $out.Add('')
             $emitted[$name] = $true
@@ -201,6 +202,7 @@ function ConvertTo-UnreleasedBody {
     foreach ($name in $Buckets.Keys) {
         if (-not $emitted.ContainsKey($name) -and $Buckets[$name].Count -gt 0) {
             $out.Add("### $name")
+            $out.Add('')
             $out.AddRange([string[]]$Buckets[$name])
             $out.Add('')
         }
