@@ -11,7 +11,8 @@ Release entries are listed newest first. This changelog starts with the first pu
 
 ## Unreleased
 
-_No notable changes since the last release._
+### Fixed
+- **watchdog:** Close playback contract bypasses (1fd8f90)
 
 ---
 
