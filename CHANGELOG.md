@@ -12,7 +12,9 @@ Release entries are listed newest first. This changelog starts with the first pu
 ## Unreleased
 
 ### Fixed
+
 - **watchdog:** Close playback contract bypasses (1fd8f90)
+- **changelog:** Add blank line after section headings (8696a70)
 
 ---
 
