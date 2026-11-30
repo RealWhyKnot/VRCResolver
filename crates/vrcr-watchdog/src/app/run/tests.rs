@@ -7,6 +7,8 @@ use vrcr_shared::win::CtrlEvent;
 use super::*;
 use crate::terminal::commands::Registry;
 
+const TEST_WAIT: Duration = Duration::from_secs(30);
+
 #[test]
 fn window_close_restores_ytdlp_and_marks_a_clean_exit_without_quit() {
     let commands = Registry::with_defaults();
@@ -41,7 +43,7 @@ fn check_window_close(waiting_dialog: bool) {
     );
     let runtime = Runtime::new().unwrap_or_else(|e| panic!("{e}"));
     let mut life = Lifecycle::new(runtime.handle().clone());
-    life.close_wait = Duration::MAX;
+    life.close_wait = TEST_WAIT;
     let life = Arc::new(life);
     let slow_steps = Arc::new(AtomicBool::new(false));
     let steps = Arc::clone(&slow_steps);
@@ -57,7 +59,7 @@ fn check_window_close(waiting_dialog: bool) {
     let closing = life.closing.clone();
     let dialog = waiting_dialog.then(|| {
         let (entered, waiting) = std::sync::mpsc::channel();
-        let closing = closing.clone();
+        let dialog_closing = closing.clone();
         let worker = runtime.spawn_blocking(move || {
             let ux = Ux::sink();
             let hosts = HostsManager::new(
@@ -68,20 +70,21 @@ fn check_window_close(waiting_dialog: bool) {
             setup::run(
                 &hosts,
                 false,
-                &closing,
+                &dialog_closing,
                 &|changes| {
                     assert_eq!(changes, setup::Changes::Hosts);
                     entered.send(()).expect("test is waiting for the dialog");
-                    Handle::current().block_on(closing.cancelled());
+                    Handle::current().block_on(dialog_closing.cancelled());
                     setup::Decision::Closed
                 },
                 &ux,
                 |_| {},
             )
         });
-        waiting
-            .recv()
-            .expect("permission dialog is waiting before close");
+        if waiting.recv_timeout(TEST_WAIT).is_err() {
+            closing.cancel();
+            panic!("permission dialog did not start within 30 seconds");
+        }
         worker
     });
     let closer = Arc::clone(&life);
@@ -99,8 +102,9 @@ fn check_window_close(waiting_dialog: bool) {
     );
     if let Some(dialog) = dialog {
         let outcome = runtime
-            .block_on(dialog)
-            .expect("permission worker completed");
+            .block_on(async { tokio::time::timeout(TEST_WAIT, dialog).await })
+            .expect("permission worker did not finish within 30 seconds")
+            .expect("permission worker panicked");
         assert_eq!(outcome.1, Err(crate::maintenance::SetupError::Declined));
     }
     assert!(!slow_steps.load(Ordering::Relaxed));
@@ -135,7 +139,19 @@ fn a_window_close_after_ctrl_c_waits_for_the_exit_without_touching_the_runtime()
             .is_ok()
     );
     life.on_ctrl(CtrlEvent::CtrlC);
-    life.wait_for_close();
+    let (signalled, close_seen) = std::sync::mpsc::channel();
+    {
+        let life = Arc::clone(&life);
+        std::thread::spawn(move || {
+            life.wait_for_close();
+            signalled
+                .send(())
+                .expect("test is waiting for the close signal");
+        });
+    }
+    close_seen
+        .recv_timeout(TEST_WAIT)
+        .expect("close signal did not arrive within 30 seconds");
     life.shutdown("console-exit", false, None);
     let (closed, close_returned) = std::sync::mpsc::channel();
     let closer = {
@@ -155,8 +171,8 @@ fn a_window_close_after_ctrl_c_waits_for_the_exit_without_touching_the_runtime()
     runtime.shutdown_timeout(Duration::from_millis(500));
     life.finish();
     close_returned
-        .recv_timeout(CLOSE_WAIT)
-        .expect("close callback returns once the exit finished");
+        .recv_timeout(TEST_WAIT)
+        .expect("close callback did not return within 30 seconds");
     closer.join().expect("close callback never panics");
     let started = std::time::Instant::now();
     for event in [CtrlEvent::CtrlC, CtrlEvent::Close, CtrlEvent::Logoff] {
