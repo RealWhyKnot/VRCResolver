@@ -25,6 +25,7 @@ pub(super) struct Lifecycle {
     closed: Mutex<Close>,
     wake: Condvar,
     pub(super) closing: CancellationToken,
+    pub(super) close_wait: Duration,
 }
 
 impl Lifecycle {
@@ -37,6 +38,7 @@ impl Lifecycle {
             closed: Mutex::new(Close::Open),
             wake: Condvar::new(),
             closing: CancellationToken::new(),
+            close_wait: CLOSE_WAIT,
         }
     }
 
@@ -109,7 +111,7 @@ impl Lifecycle {
     pub(super) fn on_ctrl(&self, event: CtrlEvent) {
         if self.is_closing() {
             if event != CtrlEvent::CtrlC {
-                self.wait_for_finish(CLOSE_WAIT);
+                self.wait_for_finish(self.close_wait);
             }
             return;
         }
@@ -123,7 +125,7 @@ impl Lifecycle {
             CtrlEvent::Logoff => "logoff",
             CtrlEvent::Shutdown => "system-shutdown",
         };
-        self.shutdown(trigger, true, Some(CLOSE_WAIT));
+        self.shutdown(trigger, true, Some(self.close_wait));
         self.signal_closed();
     }
 }

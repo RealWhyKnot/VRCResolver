@@ -1,5 +1,6 @@
 use std::fs;
 
+use futures_util::FutureExt;
 use tempfile::TempDir;
 use vrcr_shared::win::CtrlEvent;
 
@@ -39,7 +40,9 @@ fn check_window_close(waiting_dialog: bool) {
         Log::disabled(),
     );
     let runtime = Runtime::new().unwrap_or_else(|e| panic!("{e}"));
-    let life = Lifecycle::new(runtime.handle().clone());
+    let mut life = Lifecycle::new(runtime.handle().clone());
+    life.close_wait = Duration::MAX;
+    let life = Arc::new(life);
     let slow_steps = Arc::new(AtomicBool::new(false));
     let steps = Arc::clone(&slow_steps);
     let coordinator = ShutdownCoordinator::new(
@@ -51,9 +54,10 @@ fn check_window_close(waiting_dialog: bool) {
         Arc::new(|_| {}),
     );
     assert!(life.coordinator.set(coordinator).is_ok());
+    let closing = life.closing.clone();
     let dialog = waiting_dialog.then(|| {
         let (entered, waiting) = std::sync::mpsc::channel();
-        let closing = life.closing.clone();
+        let closing = closing.clone();
         let worker = runtime.spawn_blocking(move || {
             let ux = Ux::sink();
             let hosts = HostsManager::new(
@@ -68,11 +72,7 @@ fn check_window_close(waiting_dialog: bool) {
                 &|changes| {
                     assert_eq!(changes, setup::Changes::Hosts);
                     entered.send(()).expect("test is waiting for the dialog");
-                    Handle::current()
-                        .block_on(async {
-                            tokio::time::timeout(CLOSE_WAIT, closing.cancelled()).await
-                        })
-                        .expect("closing the window cancels the dialog");
+                    Handle::current().block_on(closing.cancelled());
                     setup::Decision::Closed
                 },
                 &ux,
@@ -80,21 +80,27 @@ fn check_window_close(waiting_dialog: bool) {
             )
         });
         waiting
-            .recv_timeout(CLOSE_WAIT)
+            .recv()
             .expect("permission dialog is waiting before close");
         worker
     });
-    let started = std::time::Instant::now();
-    std::thread::spawn(move || life.on_ctrl(CtrlEvent::Close))
+    let closer = Arc::clone(&life);
+    std::thread::spawn(move || closer.on_ctrl(CtrlEvent::Close))
         .join()
         .expect("Windows close callback completed");
+    let cancelled = closing.is_cancelled();
+    closing.cancel();
+    assert!(cancelled, "closing the window cancels the dialog");
+    let coordinator = life.coordinator.get().expect("coordinator was set");
+    assert_eq!(
+        coordinator.run("console-close", true).now_or_never(),
+        Some(()),
+        "the close callback returns only after the shutdown finished"
+    );
     if let Some(dialog) = dialog {
-        let outcome = runtime.block_on(async {
-            tokio::time::timeout_at((started + CLOSE_WAIT).into(), dialog)
-                .await
-                .expect("permission dialog ended within the close budget")
-                .expect("permission worker completed")
-        });
+        let outcome = runtime
+            .block_on(dialog)
+            .expect("permission worker completed");
         assert_eq!(outcome.1, Err(crate::maintenance::SetupError::Declined));
     }
     assert!(!slow_steps.load(Ordering::Relaxed));
@@ -104,7 +110,6 @@ fn check_window_close(waiting_dialog: bool) {
     );
     assert!(!original.exists());
     assert!(state_dir.join("clean_exit.flag").is_file());
-    assert!(started.elapsed() < CLOSE_WAIT);
 }
 
 fn counting_coordinator(restores: &Arc<std::sync::atomic::AtomicUsize>) -> ShutdownCoordinator {
