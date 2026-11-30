@@ -58,6 +58,43 @@ async fn og_success_after_a_server_fallback_is_passed_through() {
 }
 
 #[tokio::test]
+async fn successful_bundled_fallback_still_identifies_the_rejected_resolve() {
+    for (rejected, reason) in [
+        (
+            "http://192.168.1.1/video.mp4",
+            og_reason::RESOLVED_URL_REJECTED,
+        ),
+        (
+            "https://example.com/clip.flv?q=rejected",
+            og_reason::AVPRO_INCOMPATIBLE,
+        ),
+    ] {
+        let rig = Rig::new();
+        let line = resolved_line(rejected);
+        let mut server = StubPipe::start(&rig.pipe_name, Some(&line), Duration::ZERO);
+        install_fake_og(&rig);
+        assert_eq!(
+            rig.shim()
+                .run(&strings(&[
+                    "/c",
+                    "echo https://og.example.com/v.mp4& exit 0",
+                    URL
+                ]))
+                .await,
+            0
+        );
+        let request = server.next_line().await;
+        let event = server.next_line().await;
+        assert_eq!(event["action"], "og_fallback_notify");
+        assert_eq!(event["url"], URL);
+        assert_eq!(event["resolved_url"], rejected);
+        assert_eq!(event["request_id"], request["id"]);
+        assert_eq!(event["reason"], reason);
+        assert!(rig.stdout.text().contains("https://og.example.com/v.mp4"));
+    }
+}
+
+#[tokio::test]
 async fn a_local_pipe_failure_still_lets_the_wrapper_re_ask_after_og_fails() {
     let rig = Rig::new();
     let mut server = StubPipe::start(

@@ -131,6 +131,7 @@ async fn playback_abandoned_failure_then_success_prints_no_notice() {
                     Box::pin(futures_util::stream::empty())
                 };
                 Ok(UpstreamResponse {
+                    final_url: None,
                     direct: true,
                     status: if first {
                         StatusCode::SERVICE_UNAVAILABLE

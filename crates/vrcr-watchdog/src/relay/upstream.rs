@@ -21,6 +21,7 @@ pub type BodyStream = Pin<Box<dyn Stream<Item = io::Result<Bytes>> + Send>>;
 pub type Sending<'a> =
     Pin<Box<dyn Future<Output = Result<UpstreamResponse, UpstreamError>> + Send + 'a>>;
 
+#[derive(Clone)]
 pub struct UpstreamRequest {
     pub method: Method,
     pub url: Url,
@@ -29,6 +30,7 @@ pub struct UpstreamRequest {
 
 pub struct UpstreamResponse {
     pub direct: bool,
+    pub final_url: Option<Url>,
     pub status: StatusCode,
     pub headers: HeaderMap,
     pub body: BodyStream,
@@ -131,6 +133,7 @@ impl Upstream for ReqwestUpstream {
     fn send(&self, req: UpstreamRequest) -> Sending<'_> {
         Box::pin(async move {
             let mut url = req.url;
+            let mut headers = req.headers;
             let mut redirected = false;
             let mut count = 0;
             let resp = loop {
@@ -140,7 +143,7 @@ impl Upstream for ReqwestUpstream {
                 let response = self
                     .client
                     .request(req.method.clone(), url.clone())
-                    .headers(req.headers.clone())
+                    .headers(headers.clone())
                     .send()
                     .await
                     .map_err(describe)?;
@@ -155,6 +158,9 @@ impl Upstream for ReqwestUpstream {
                     if count > MAX_REDIRECTS {
                         return Err(UpstreamError::new("redirect_limit", "too many redirects"));
                     }
+                    if url.origin() != next.origin() {
+                        super::headers::retain_playback_headers(&mut headers);
+                    }
                     url = next;
                     redirected = true;
                     continue;
@@ -166,6 +172,7 @@ impl Upstream for ReqwestUpstream {
             let body: BodyStream = Box::pin(resp.bytes_stream().map_err(io::Error::other));
             Ok(UpstreamResponse {
                 direct: !redirected,
+                final_url: Some(url),
                 status,
                 headers,
                 body,

@@ -3,6 +3,7 @@ pub mod bypass;
 pub mod direct;
 pub mod headers;
 pub mod hitch;
+mod hls;
 pub mod live;
 pub mod manifest;
 pub mod ports;

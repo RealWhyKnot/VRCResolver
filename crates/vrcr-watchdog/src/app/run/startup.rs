@@ -383,33 +383,12 @@ impl App {
                     mesh.first_party(),
                     RelayShared {
                         recovery: crate::relay::retry::Hooks {
-                            failed: Some({
-                                let cache = Arc::clone(&cache);
-                                let ux = self.ux.clone();
-                                Arc::new(move |failure| {
-                                    let source = failure
-                                        .source_url
-                                        .clone()
-                                        .or_else(|| {
-                                            emitted
-                                                .origin_by_url(&failure.target_url)
-                                                .map(|o| o.source_url)
-                                        })
-                                        .unwrap_or_else(|| failure.target_url.clone());
-                                    let (evicted, lease) =
-                                        og_hint::arm(Some(&cache), Some(&og_hint), &source);
-                                    cache.evict_by_url(&failure.target_url);
-                                    ux.log_write(
-                                        Component::Relay,
-                                        &format!(
-                                            "relay route failed host={} reason={} evicted={evicted} og_hint={}",
-                                            vrcr_shared::logutil::bare_host(&source),
-                                            failure.reason,
-                                            og_hint::lease_label(lease)
-                                        ),
-                                    );
-                                })
-                            }),
+                            failed: Some(crate::relay::retry::route_failure_handler(
+                                Arc::clone(&cache),
+                                og_hint,
+                                emitted,
+                                self.ux.clone(),
+                            )),
                             invalidate: Some(Arc::new(move |url| {
                                 cache.evict_by_url(url);
                             })),

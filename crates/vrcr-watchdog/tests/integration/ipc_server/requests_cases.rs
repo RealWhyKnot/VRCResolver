@@ -179,6 +179,7 @@ async fn discovery_in_progress_is_retried_with_a_fresh_id() {
     let started = Instant::now();
     let v = ask(&ipc, UNITY_720).await;
     assert_eq!(v["url"], MESH_MEDIA);
+    assert_eq!(v["id"], "probe1");
     assert_eq!(started.elapsed(), Duration::from_millis(400));
     let sent = mesh.resolves();
     assert_eq!(sent.len(), 2);
@@ -190,12 +191,24 @@ async fn discovery_in_progress_is_retried_with_a_fresh_id() {
 #[tokio::test(start_paused = true)]
 async fn non_retryable_fallbacks_are_forwarded_at_once() {
     let mesh = FakeMesh::connected(vec![fallback_step(fallback::ALL_CONFIGS_FAILED)]);
-    let ipc = Ipc::builder(std::sync::Arc::clone(&mesh), Ux::sink(), Log::disabled()).build();
+    let reported = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&reported);
+    let ipc = Ipc::builder(Arc::clone(&mesh), Ux::sink(), Log::disabled())
+        .report_fallback(move |request, reason| {
+            sink.lock()
+                .expect("reported reasons")
+                .push((request.id.clone(), reason.to_owned()));
+        })
+        .build();
     assert_eq!(
         reason(&ask(&ipc, UNITY_720).await),
         fallback::ALL_CONFIGS_FAILED
     );
     assert_eq!(mesh.resolves().len(), 1);
+    assert_eq!(
+        *reported.lock().expect("reported reasons"),
+        [("probe1".to_owned(), fallback::ALL_CONFIGS_FAILED.to_owned())]
+    );
 }
 
 #[tokio::test]

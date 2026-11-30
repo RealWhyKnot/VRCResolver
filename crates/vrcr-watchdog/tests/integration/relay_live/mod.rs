@@ -126,6 +126,7 @@ fn respond(
         );
     }
     UpstreamResponse {
+        final_url: None,
         direct: false,
         status: StatusCode::from_u16(status).unwrap_or_else(|e| panic!("{e}")),
         headers: map,
@@ -206,13 +207,19 @@ impl Script {
                     )
                 }
             }
-            "short" => respond(
-                open,
-                200,
-                &[("content-length", "1000".to_owned()), ts()],
-                filled(500, b's'),
-                Tail::End,
-            ),
+            "short" => {
+                let mut headers = vec![("content-length", "1000".to_owned()), ts()];
+                if range {
+                    headers.push(("content-range", "bytes 0-999/5000".to_owned()));
+                }
+                respond(
+                    open,
+                    if range { 206 } else { 200 },
+                    &headers,
+                    filled(500, b's'),
+                    Tail::End,
+                )
+            }
             "throw" => {
                 let mut chunks = filled(500, b't');
                 chunks.push(Err(io::Error::other("boom")));
@@ -232,6 +239,20 @@ impl Script {
                 Tail::Pending,
             ),
             "stall-headers" => std::future::pending().await,
+            "startup-rejected" if req.method == Method::HEAD => respond(
+                open,
+                200,
+                &[("content-length", "5000".to_owned()), ts()],
+                Vec::new(),
+                Tail::End,
+            ),
+            "startup-rejected" => respond(
+                open,
+                403,
+                &[("content-length", "0".to_owned()), ts()],
+                Vec::new(),
+                Tail::End,
+            ),
             "endless" => respond(open, 200, &[ts()], Vec::new(), Tail::Endless),
             "fail" => return Err(UpstreamError::new("connect_error", "refused")),
             "status-404" | "status-500" => {
@@ -348,14 +369,6 @@ async fn harness(timeout: Option<Duration>) -> Harness {
         stats,
         activity,
     }
-}
-
-fn upstream_url(mode: &str, file: &str) -> String {
-    format!("https://us1.vrcresolver.com/api/proxy/{mode}/{file}")
-}
-
-fn play(id: &str, file: &str, target: &str) -> String {
-    format!("/play/{id}/{file}?target={}", encode_target_param(target))
 }
 
 async fn eventually(check: impl Fn() -> bool, within: Duration) -> bool {
@@ -552,16 +565,19 @@ fn tls() -> rustls::ClientConfig {
 }
 
 mod origin_stub;
-use origin_stub::stub_origin;
+use origin_stub::{local_child, play, stub_origin, upstream_url};
 
 mod contracts_cases;
-
+mod delivery_identity_cases;
 mod direct_cases;
+mod end_to_end_cases;
 
 mod lifecycle_cases;
 
 mod local_cases;
 
+mod manifest_bindings_cases;
+mod manifest_range_cases;
 mod manifests_cases;
 
 mod live_playlist_cases;
@@ -574,4 +590,7 @@ mod seek_abort_cases;
 mod diagnostics_cases;
 mod retry_cases;
 
+mod ownership_cases;
 mod retry_transport_cases;
+mod revalidation_cases;
+mod revalidation_identity_cases;

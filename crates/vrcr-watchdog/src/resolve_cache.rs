@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use vrcr_shared::log::Log;
 use vrcr_shared::logutil::{self, UtcStamp};
-use vrcr_shared::wire::{ResolveResponse, action};
+use vrcr_shared::wire::{Player, ResolveRequest, ResolveResponse, action};
 
 use crate::clock::Now;
 
@@ -17,6 +17,7 @@ pub const MAX_FILE_BYTES: u64 = 4 * 1024 * 1024;
 pub const FLUSH_DEBOUNCE: Duration = Duration::from_secs(5);
 const EXPIRY_SAFETY_MARGIN: Duration = Duration::from_secs(30);
 const DEFAULT_EXPIRY_TTL: Duration = Duration::from_secs(5 * 60);
+const CACHE_VERSION: i32 = 2;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct CachedResolve {
@@ -24,6 +25,13 @@ pub struct CachedResolve {
     pub action: String,
     pub reason: Option<String>,
     pub public_message: Option<String>,
+    pub correlation_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CacheCandidate {
+    key: String,
+    response_id: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -45,7 +53,7 @@ fn null_map<'de, D: serde::Deserializer<'de>>(d: D) -> Result<BTreeMap<String, E
 impl Default for CacheFile {
     fn default() -> Self {
         CacheFile {
-            version: 1,
+            version: CACHE_VERSION,
             entries: BTreeMap::new(),
         }
     }
@@ -67,36 +75,71 @@ struct Entry {
     #[serde(skip_serializing_if = "Option::is_none")]
     response: Option<ResolveResponse>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    correlation_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     fetched_at: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     expires_at: Option<String>,
 }
 
+#[derive(Default, Serialize)]
 pub struct Key<'a> {
     pub node: &'a str,
     pub url: &'a str,
     pub player: Option<&'a str>,
     pub format_arg: Option<&'a str>,
     pub max_height: Option<i32>,
+    pub selection: Selection<'a>,
 }
 
-impl Key<'_> {
+#[derive(Default, Serialize)]
+pub struct Selection<'a> {
+    accept_protocols: Option<Vec<&'a str>>,
+    accept_codecs: Option<Vec<&'a str>>,
+    max_audio_channels: Option<i32>,
+    prefer_highest: bool,
+    audio_lang: Option<&'a str>,
+    protocol_version: Option<i32>,
+}
+
+impl<'a> Key<'a> {
+    pub(crate) fn for_request(node: &'a str, request: &'a ResolveRequest) -> Self {
+        Self {
+            node,
+            url: &request.url,
+            player: request.player.map(Player::as_str),
+            format_arg: request.vrchat_format_arg.as_deref(),
+            max_height: request.max_height,
+            selection: Selection {
+                accept_protocols: sorted(request.accept_protocols.as_deref()),
+                accept_codecs: sorted(request.accept_codecs.as_deref()),
+                max_audio_channels: request.max_audio_channels,
+                prefer_highest: request.prefer_highest == Some(true),
+                audio_lang: request
+                    .extra
+                    .get("audio_lang")
+                    .and_then(serde_json::Value::as_str),
+                protocol_version: request.protocol_version.filter(|version| *version > 1),
+            },
+        }
+    }
+
     pub fn hash(&self) -> String {
-        let text = format!(
-            "{}\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}",
-            self.node,
-            self.url,
-            self.player.unwrap_or_default(),
-            self.max_height.map(|h| h.to_string()).unwrap_or_default(),
-            self.format_arg.unwrap_or_default()
-        );
-        let digest = Sha256::digest(text.as_bytes());
+        let encoded =
+            serde_json::to_vec(self).expect("resolve cache keys contain serializable fields");
+        let digest = Sha256::digest(encoded);
         hex::encode(&digest[..16])
     }
 
     fn usable(&self) -> bool {
         !self.node.is_empty() && !self.url.is_empty()
     }
+}
+
+fn sorted(values: Option<&[String]>) -> Option<Vec<&str>> {
+    let mut values: Vec<_> = values?.iter().map(String::as_str).collect();
+    values.sort_unstable();
+    Some(values)
 }
 
 struct Inner {
@@ -149,6 +192,14 @@ impl ResolveCache {
     }
 
     pub fn lookup(&self, key: &Key<'_>, request_id: &str) -> Option<CachedResolve> {
+        self.lookup_attributed(key, request_id).map(|(hit, _)| hit)
+    }
+
+    pub(crate) fn lookup_attributed(
+        &self,
+        key: &Key<'_>,
+        request_id: &str,
+    ) -> Option<(CachedResolve, CacheCandidate)> {
         if !key.usable() {
             return None;
         }
@@ -163,6 +214,11 @@ impl ResolveCache {
             return None;
         }
         let mut copy = entry.response.clone()?;
+        let correlation_id = entry.correlation_id.clone();
+        let candidate = CacheCandidate {
+            key: hash,
+            response_id: copy.id.clone(),
+        };
         drop(g);
         copy.id = request_id.to_owned();
         let public_message = copy.public_message.take();
@@ -172,15 +228,29 @@ impl ResolveCache {
         } else {
             copy.action
         };
-        Some(CachedResolve {
-            frame,
-            action,
-            reason: copy.reason,
-            public_message,
-        })
+        Some((
+            CachedResolve {
+                frame,
+                action,
+                reason: copy.reason,
+                public_message,
+                correlation_id,
+            },
+            candidate,
+        ))
     }
 
     pub fn store(&self, key: &Key<'_>, response: &ResolveResponse) -> Option<String> {
+        self.store_attributed(key, response, None)
+            .map(|(expires, _)| expires)
+    }
+
+    pub(crate) fn store_attributed(
+        &self,
+        key: &Key<'_>,
+        response: &ResolveResponse,
+        correlation_id: Option<&str>,
+    ) -> Option<(String, CacheCandidate)> {
         if response.action != action::RESOLVED || !key.usable() {
             return None;
         }
@@ -199,16 +269,33 @@ impl ResolveCache {
             player: key.player.map(str::to_owned),
             format_arg: key.format_arg.map(str::to_owned),
             response: Some(stored),
+            correlation_id: correlation_id.map(str::to_owned),
             fetched_at: Some(logutil::iso8601_utc(now)),
             expires_at: Some(expires_at.clone()),
         };
         let mut g = self.shared.loaded();
-        g.file.entries.insert(hash, entry);
+        g.file.entries.insert(hash.clone(), entry);
         evict_past_cap(&mut g.file.entries);
         g.dirty = true;
         self.schedule(&mut g);
         drop(g);
-        Some(expires_at)
+        Some((
+            expires_at,
+            CacheCandidate {
+                key: hash,
+                response_id: response.id.clone(),
+            },
+        ))
+    }
+
+    pub(crate) fn evict_candidate(&self, candidate: &CacheCandidate, resolved: &str) -> usize {
+        self.evict_matching(|key, entry| {
+            key == &candidate.key
+                && entry.response.as_ref().is_some_and(|response| {
+                    response.id == candidate.response_id
+                        && response.url.as_deref() == Some(resolved)
+                })
+        })
     }
 
     pub fn evict_by_url(&self, url: &str) -> usize {
@@ -219,12 +306,43 @@ impl ResolveCache {
         let matches = |candidate: Option<&str>| {
             candidate.is_some_and(|c| c == url || vrcr_shared::source_url::normalize(c) == wanted)
         };
+        self.evict_matching(|_, entry| {
+            matches(entry.url.as_deref())
+                || matches(
+                    entry
+                        .response
+                        .as_ref()
+                        .and_then(|response| response.url.as_deref()),
+                )
+        })
+    }
+
+    pub(crate) fn evict_rejected(
+        &self,
+        source: &str,
+        resolved: &str,
+        correlation_id: Option<&str>,
+    ) -> usize {
+        self.evict_matching(|_, entry| {
+            entry.url.as_deref() == Some(source)
+                && entry
+                    .response
+                    .as_ref()
+                    .and_then(|response| response.url.as_deref())
+                    == Some(resolved)
+                && correlation_id.is_none_or(|id| {
+                    entry
+                        .correlation_id
+                        .as_deref()
+                        .is_none_or(|stored| stored == id)
+                })
+        })
+    }
+
+    fn evict_matching(&self, matches: impl Fn(&String, &Entry) -> bool) -> usize {
         let mut g = self.shared.loaded();
         let before = g.file.entries.len();
-        g.file.entries.retain(|_, e| {
-            !matches(e.url.as_deref())
-                && !matches(e.response.as_ref().and_then(|r| r.url.as_deref()))
-        });
+        g.file.entries.retain(|key, entry| !matches(key, entry));
         let removed = before - g.file.entries.len();
         if removed > 0 {
             g.dirty = true;
@@ -349,6 +467,7 @@ impl Shared {
         serde_json::from_slice::<Option<CacheFile>>(&bytes)
             .ok()
             .flatten()
+            .filter(|file| file.version == CACHE_VERSION)
     }
 
     fn save_file(&self, file: &CacheFile) {

@@ -41,6 +41,7 @@ pub(super) async fn inspect(mut response: UpstreamResponse) -> (UpstreamResponse
 pub(super) fn response(answer: Answer) -> UpstreamResponse {
     UpstreamResponse {
         direct: false,
+        final_url: None,
         status: answer.status,
         headers: answer.headers,
         body: Box::pin(futures_util::stream::once(async { Ok(answer.body) })),
@@ -91,23 +92,22 @@ impl Inner {
         ex.retry_reason = Some(retry::RECREATE.to_owned());
     }
 
+    pub(super) fn route_succeeded(&self, sample: &TimingSample, kind: RelayKind, now: SystemTime) {
+        if kind == RelayKind::Segment {
+            remember_play(&self.served_plays, &play_key(sample), now);
+        }
+    }
+
     pub(super) fn route_failure(
         &self,
         sample: &TimingSample,
+        kind: RelayKind,
         slow: bool,
-        now: SystemTime,
     ) -> Option<String> {
         if sample.target_url.is_empty() {
             return None;
         }
-        let kind = hitch::relay_kind(sample);
         let play = play_key(sample);
-        if kind == RelayKind::Segment
-            && (200..300).contains(&sample.status)
-            && sample.failure.is_none()
-        {
-            remember_play(&self.served_plays, &play, now);
-        }
         retry::terminal_failure(sample)
             .filter(|_| kind == RelayKind::Manifest || !has_play(&self.served_plays, &play))
             .or_else(|| slow.then(|| "slow_live".to_owned()))

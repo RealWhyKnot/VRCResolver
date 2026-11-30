@@ -4,8 +4,10 @@ const AVPRO_SOURCE_TTL: Duration = Duration::from_secs(10 * 60);
 const MAX_AVPRO_SOURCES: usize = 64;
 pub(super) const GENERIC_PLAYER_ERROR: &str = "world_player_error";
 
-static VIDEO_URL_SCHEME: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"(?i)https?://").unwrap_or_else(|error| panic!("{error}")));
+static VIDEO_URL_SCHEME: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)(?:https?|rtsp|rtsps|rtspt|rtmp|rtmps)://")
+        .unwrap_or_else(|error| panic!("{error}"))
+});
 
 pub(super) fn player_error_url(line: &str) -> Option<(&str, url::Url)> {
     line.split_whitespace().find_map(|token| {
@@ -41,13 +43,40 @@ fn unquoted_url(candidate: &str) -> &str {
     candidate[..end].trim_end_matches(['\'', '"', ',', '.', ';'])
 }
 
+fn gateway_session(raw: &str) -> Option<(String, u16)> {
+    let url = url::Url::parse(raw).ok()?;
+    if !url.host_str().is_some_and(is_local_gateway_host) {
+        return None;
+    }
+    Some((
+        crate::relay::activity::play_id(url.path())?.to_owned(),
+        url.port_or_known_default()?,
+    ))
+}
+
 impl VrcLogMonitor {
     pub(super) fn opened_matches(&self, opened: &str, line_url: &str) -> bool {
+        if let (Some(opened), Some(observed)) = (gateway_session(opened), gateway_session(line_url))
+            && opened != observed
+        {
+            return false;
+        }
         let canonical = self.canonical(opened);
+        let observed = self.canonical(line_url);
+        if source_url::same_source(&observed, &canonical) {
+            return true;
+        }
+        if self.is_attributed(&observed)
+            || self
+                .source_of(line_url)
+                .is_some_and(|source| !source_url::same_source(&source, &observed))
+        {
+            return false;
+        }
         source_url::same_source(line_url, opened)
             || source_url::same_source(line_url, &canonical)
             || self
-                .origin(&canonical)
+                .origin(opened)
                 .is_some_and(|o| source_url::same_source(line_url, &o.source_url))
             || self
                 .relay_source(opened)
@@ -55,6 +84,16 @@ impl VrcLogMonitor {
     }
 
     pub(super) fn matches_open_video(&self, line_url: &str) -> bool {
+        if gateway_session(line_url).is_some()
+            && let Some(opened) = self
+                .last_opening
+                .as_ref()
+                .map(|(url, _)| url.as_str())
+                .or_else(|| self.stall.as_ref().map(|stall| stall.url.as_str()))
+            && gateway_session(opened).is_some()
+        {
+            return self.opened_matches(opened, line_url);
+        }
         [
             self.last_opening.as_ref().map(|(url, _)| url.as_str()),
             self.stall.as_ref().map(|stall| stall.url.as_str()),
@@ -99,24 +138,58 @@ impl VrcLogMonitor {
         kind: &'static str,
         now: SystemTime,
     ) -> bool {
-        let source = self.source_of(url).unwrap_or_else(|| url.to_owned());
-        let ours = self
+        let is_recent = |source: &str| {
+            self.deps
+                .stats
+                .as_ref()
+                .is_some_and(|stats| stats.playback.recently_requested(source, now))
+        };
+        let current_unity = self
             .deps
-            .stats
+            .og_hint
             .as_ref()
-            .is_some_and(|stats| stats.playback.recently_requested(&source, now));
-        if !ours || self.opened_by_avpro(&source, now) || self.matches_open_video(url) {
-            if kind == GENERIC_PLAYER_ERROR
-                && !self.matches_open_video(url)
-                && !self.matches_open_video(&source)
-            {
+            .and_then(|hint| hint.record_current_unity_rejection(url, is_recent));
+        let (source, canonical, next, delivery) = if let Some((next, served)) = current_unity {
+            (
+                served.source_url.clone(),
+                served.resolved_url.clone(),
+                Some(next),
+                Some(served),
+            )
+        } else {
+            if self.matches_open_video(url) {
+                return false;
+            }
+            let source = self
+                .relay_source(url)
+                .or_else(|| self.source_of(url))
+                .unwrap_or_else(|| url.to_owned());
+            if !is_recent(&source) || self.opened_by_avpro(&source, now) {
                 self.deps.log.line(&format!(
                     "[vrclog] world player error for another video url={} error={kind}",
                     redact_url(&source)
                 ));
                 return true;
             }
-            return false;
+            let (next, delivery) = if let Some(hint) = &self.deps.og_hint {
+                let Some((next, delivery)) = hint.record_player_rejection(&source, Some(url))
+                else {
+                    return true;
+                };
+                (
+                    Some(next),
+                    delivery.filter(|served| served.correlation_id.is_some()),
+                )
+            } else {
+                (None, None)
+            };
+            let canonical = delivery
+                .as_ref()
+                .map_or_else(|| self.canonical(url), |served| served.resolved_url.clone());
+            (source, canonical, next, delivery)
+        };
+        if !self.first_failure_report(&source, now) && !matches!(next, Some(Rejection::Native(_))) {
+            return true;
         }
         let first_failure = self
             .deps
@@ -130,29 +203,28 @@ impl VrcLogMonitor {
                 "VRChat couldn't load the video.",
             );
         }
-        if self.first_failure_report(&source, now) {
-            let origin = self.origin(url);
-            self.deps.mesh.send_playback_feedback(Feedback {
-                url: url.to_owned(),
-                kind: feedback::LOAD_FAILURE,
-                ms_since_open: 0,
-                delivered_height: None,
-                detail: Some(kind.to_owned()),
-                correlation_id: origin.and_then(|o| o.correlation_id),
-                source_url: Some(source.clone()),
-            });
-        }
-        let evicted = self
-            .deps
-            .cache
-            .as_ref()
-            .map_or(0, |c| c.evict_by_url(&source));
-        let next = match self
-            .deps
-            .og_hint
-            .as_ref()
-            .map(|hint| hint.record_non_avpro_rejection(&source))
-        {
+        let (correlation_id, evicted) = if let Some(served) = delivery {
+            let evicted = served.evict(self.deps.cache.as_deref());
+            (served.correlation_id, evicted)
+        } else {
+            let origin = self.origin(&canonical).or_else(|| self.origin(url));
+            let evicted = self
+                .deps
+                .cache
+                .as_ref()
+                .map_or(0, |cache| cache.evict_by_url(&source));
+            (origin.and_then(|origin| origin.correlation_id), evicted)
+        };
+        self.deps.mesh.send_playback_feedback(Feedback {
+            url: canonical,
+            kind: feedback::LOAD_FAILURE,
+            ms_since_open: 0,
+            delivered_height: None,
+            detail: Some(kind.to_owned()),
+            correlation_id,
+            source_url: Some(source.clone()),
+        });
+        let next = match next {
             Some(Rejection::TryUnity) => "unity".to_owned(),
             Some(Rejection::Native(lease)) => {
                 format!("native og_hint={}", crate::og_hint::lease_label(lease))
@@ -167,5 +239,31 @@ impl VrcLogMonitor {
             ),
         );
         true
+    }
+}
+
+pub(super) fn world_player_error(line: &str, lower: &str) -> Option<&'static str> {
+    if lower.contains("ratelimited") || lower.contains("rate limited") {
+        return None;
+    }
+    if line.contains("Video Error: PlayerError") {
+        Some("protv_player_error")
+    } else if lower.contains("nowplaying") && line.contains("\"type\":\"mediaError\"") {
+        Some("protv_media_error")
+    } else if line.contains("Video error event: PlayerError")
+        || line.contains("Error code: Player Error")
+    {
+        Some("videotxl_player_error")
+    } else if lower.contains("usharpvideo")
+        && (lower.contains("video error") || lower.contains("video failed"))
+    {
+        Some("usharpvideo_error")
+    } else if line
+        .split(|character: char| !character.is_ascii_alphanumeric())
+        .any(|word| word == "PlayerError")
+    {
+        Some(GENERIC_PLAYER_ERROR)
+    } else {
+        None
     }
 }

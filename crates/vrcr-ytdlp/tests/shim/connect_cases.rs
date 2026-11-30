@@ -57,3 +57,39 @@ async fn connect_retry_reaches_a_busy_watchdog_and_notifies_still_go_out() {
     assert!(log.contains("pipe reconnect OK retry=1"), "{log}");
     drop((hog, busy));
 }
+
+#[tokio::test]
+async fn gateway_sessions_follow_the_shims_caller_identity() {
+    use vrcr_shared::trust_gateway;
+    let rig = Rig::new();
+    let target = "https://us1.vrcresolver.com/api/proxy/video.mp4?q=unity";
+    let line = resolved_line(target);
+    let mut server = StubPipe::start(&rig.pipe_name, Some(&line), Duration::ZERO);
+    let state = rig.dir.path().join("state");
+    std::fs::create_dir_all(&state).expect("state directory");
+    std::fs::write(state.join("relay_port.txt"), "51234").expect("relay port");
+    let mut previous = None;
+    for _ in 0..2 {
+        let before = rig.stdout.text().len();
+        assert_eq!(
+            rig.shim()
+                .run(&strings(&["-f", "best[ext=mp4]", URL]))
+                .await,
+            0
+        );
+        let request = server.next_line().await;
+        let output = rig.stdout.text();
+        let emitted = output[before..].trim();
+        let session = trust_gateway::session(emitted).expect("gateway session");
+        assert_eq!(
+            session,
+            trust_gateway::session_id(request["id"].as_str().expect("caller id"))
+        );
+        assert_ne!(Some(&session), previous.as_ref());
+        assert_eq!(
+            trust_gateway::extract_target(emitted).as_deref(),
+            Some(target)
+        );
+        previous = Some(session);
+    }
+}

@@ -51,6 +51,7 @@ impl Upstream for FailingOrigin {
             };
             Ok(UpstreamResponse {
                 direct: self.direct,
+                final_url: None,
                 status: StatusCode::from_u16(status).expect("status"),
                 headers,
                 body,

@@ -98,22 +98,23 @@ fn repeated_failures_on_our_urls_open_the_gate() {
 }
 
 #[test]
-fn accept_line_and_observed_resolution_reset_the_streak() {
-    for confirm in [
-        "[AVProVideo] Using playback path: MediaFoundation\n",
-        "[Always] [Video Playback] Switched to 1920x1080\n",
+fn observed_resolution_resets_the_streak_but_engine_selection_does_not() {
+    for (line, opens_gate) in [
+        ("[AVProVideo] Using playback path: MediaFoundation\n", true),
+        (
+            "[AVProVideo] Using playback path: MF-MediaEngine-Hardware (1280x720@0.00)\n",
+            false,
+        ),
+        ("[Always] [Video Playback] Switched to 1920x1080\n", false),
     ] {
         let r = Rig::new().with_gate();
         let mut m = r.monitor();
         m.mark_playback_failure(PLAYBACK);
         m.mark_playback_failure(PLAYBACK);
-        r.feed(
-            &mut m,
-            &format!("[AVProVideo] Opening {PLAYBACK}\n{confirm}"),
-        );
+        r.feed(&mut m, &format!("[AVProVideo] Opening {PLAYBACK}\n{line}"));
         m.mark_playback_failure(PLAYBACK);
         m.mark_playback_failure(PLAYBACK);
-        assert!(!r.gate_open(), "{confirm}");
+        assert_eq!(r.gate_open(), opens_gate, "{line}");
     }
 }
 

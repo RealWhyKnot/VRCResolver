@@ -5,6 +5,25 @@ use super::*;
 const OG_STDERR_SNIPPET_CHARS: usize = 300;
 
 impl Shim {
+    pub async fn notify_og_failed(
+        &mut self,
+        url: &str,
+        reason: &str,
+        exit_code: i32,
+        elapsed_ms: i64,
+    ) {
+        let frame = WrapperEventNotify {
+            action: action::WRAPPER_OG_FAILED.to_owned(),
+            url: Some(url.to_owned()),
+            reason: Some(reason.to_owned()),
+            elapsed_ms,
+            rid: Some(self.log.rid().to_owned()),
+            exit_code,
+            ..WrapperEventNotify::default()
+        };
+        self.send_notify(&frame).await;
+    }
+
     pub(super) async fn re_ask(&mut self, ctx: &ReAsk<'_>, og_failure: &str) -> Option<String> {
         if og_failure == "content_not_found" {
             self.log("re-ask skipped: content gone upstream");
@@ -48,13 +67,6 @@ impl Shim {
             ));
             return None;
         };
-        if !url_guard::is_safe_to_emit(Some(&url)) {
-            self.log(&format!(
-                "re-ask resolved URL fails emit guard host={}",
-                bare_host(&url)
-            ));
-            return None;
-        }
         Some(self.wrap_for_gateway(&url, false))
     }
 

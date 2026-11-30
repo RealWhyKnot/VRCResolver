@@ -47,6 +47,27 @@ pub fn forward_request_headers(src: &HeaderMap) -> HeaderMap {
     out
 }
 
+pub(super) fn retain_playback_headers(headers: &mut HeaderMap) {
+    *headers = headers
+        .iter()
+        .filter(|(name, _)| {
+            matches!(
+                name.as_str(),
+                "accept"
+                    | "accept-encoding"
+                    | "if-match"
+                    | "if-modified-since"
+                    | "if-none-match"
+                    | "if-range"
+                    | "if-unmodified-since"
+                    | "range"
+                    | "user-agent"
+            )
+        })
+        .map(|(name, value)| (name.clone(), value.clone()))
+        .collect();
+}
+
 pub struct CopiedHeaders {
     pub headers: HeaderMap,
     pub passed: usize,
@@ -66,7 +87,21 @@ pub fn copy_response_headers(src: &HeaderMap, body_rewritten: bool) -> CopiedHea
         if n == "content-length" || n == "content-type" {
             continue;
         }
-        if body_rewritten && n == "content-encoding" {
+        if body_rewritten
+            && matches!(
+                n,
+                "accept-ranges"
+                    | "content-digest"
+                    | "content-encoding"
+                    | "content-location"
+                    | "content-md5"
+                    | "content-range"
+                    | "digest"
+                    | "etag"
+                    | "last-modified"
+                    | "repr-digest"
+            )
+        {
             dropped += 1;
             continue;
         }

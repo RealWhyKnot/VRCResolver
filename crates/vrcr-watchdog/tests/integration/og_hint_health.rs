@@ -558,7 +558,7 @@ fn a_non_avpro_rejection_tries_unity_before_native() {
         og_hint::Rejection::TryUnity
     );
     assert!(!h.prefers_unity(DEF));
-    h.unity_served(ABC);
+    h.unity_served(ABC, "https://media.example/abc.mp4");
     assert_eq!(
         h.record_non_avpro_rejection(ABC),
         og_hint::Rejection::Native(Some(MINS(5)))
@@ -589,7 +589,7 @@ fn the_unity_route_expires() {
 fn a_rejection_for_a_unity_served_source_goes_native_without_a_detour() {
     let clock = ManualClock::utc(T_2026_05_22);
     let h = hint(&clock);
-    h.unity_served(DEF);
+    h.unity_served(DEF, "https://media.example/def.mp4");
     assert!(!h.prefers_unity(DEF));
     assert_eq!(
         h.record_non_avpro_rejection(DEF),

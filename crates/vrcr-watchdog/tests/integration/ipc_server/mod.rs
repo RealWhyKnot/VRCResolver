@@ -248,6 +248,7 @@ fn seeded_cache(dir: &TempDir) -> Arc<ResolveCache> {
             player: Some("unity"),
             format_arg: None,
             max_height: Some(720),
+            ..Key::default()
         },
         &ResolveResponse {
             action: action::RESOLVED.to_owned(),

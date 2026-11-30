@@ -22,8 +22,8 @@ pub fn build(
     if is_local_gateway_url(target_url) || !policy.is_playback_proxy_url(target_url) {
         return None;
     }
-    let session = match session.filter(|s| !s.trim().is_empty()) {
-        Some(s) => sanitize_session(s),
+    let session = match session.filter(|session| !session.trim().is_empty()) {
+        Some(session) => session_id(session),
         None => uuid::Uuid::new_v4().simple().to_string()[..12].to_owned(),
     };
     if session.is_empty() {
@@ -48,6 +48,16 @@ pub fn wrap_for_relay(
     url: &str,
     probe: impl FnOnce(u16) -> bool,
 ) -> String {
+    wrap_for_relay_session(policy, state_root, url, None, probe)
+}
+
+pub fn wrap_for_relay_session(
+    policy: &FirstPartyPolicy,
+    state_root: &Path,
+    url: &str,
+    session: Option<&str>,
+    probe: impl FnOnce(u16) -> bool,
+) -> String {
     if url.is_empty() {
         return String::new();
     }
@@ -61,7 +71,7 @@ pub fn wrap_for_relay(
         policy,
         u32::from(port),
         url,
-        None,
+        session,
         &read_relay_scheme(state_root),
     )
     .unwrap_or_else(|| url.to_owned())
@@ -115,7 +125,7 @@ fn is_local_gateway_url(url: &str) -> bool {
     Url::parse(url).is_ok_and(|u| u.host_str().is_some_and(is_local_gateway_host))
 }
 
-fn sanitize_session(session: &str) -> String {
+pub fn session_id(session: &str) -> String {
     session
         .chars()
         .filter(char::is_ascii_alphanumeric)
@@ -133,4 +143,17 @@ fn find_query_value(query: &str, name: &str) -> Option<String> {
             .next()
             .map(|(_, v)| v.into_owned())
     })
+}
+
+pub fn session(local_url: &str) -> Option<String> {
+    let url = Url::parse(local_url).ok()?;
+    if !url.host_str().is_some_and(is_local_gateway_host) {
+        return None;
+    }
+    let mut parts = url.path().split('/');
+    if !parts.next()?.is_empty() || !parts.next()?.eq_ignore_ascii_case("play") {
+        return None;
+    }
+    let session = parts.next()?;
+    (!session.is_empty()).then(|| session.to_owned())
 }

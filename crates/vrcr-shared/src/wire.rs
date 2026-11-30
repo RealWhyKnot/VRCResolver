@@ -350,6 +350,10 @@ pub struct WrapperEventNotify {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub url: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub resolved_url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub request_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
     pub elapsed_ms: i64,
     #[serde(skip_serializing_if = "Option::is_none")]

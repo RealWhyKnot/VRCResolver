@@ -110,6 +110,36 @@ async fn first_party_playback_urls_pass_through_despite_a_hint_or_a_paused_gate(
 }
 
 #[tokio::test]
+async fn first_party_unusable_or_disconnected_unity_delivery_stays_unserved() {
+    use vrcr_watchdog::og_hint::Rejection;
+
+    let hint = Arc::new(OgFallbackHint::default());
+    let emitted = Arc::new(EmittedUrls::default());
+    let ipc = Ipc::builder(FakeMesh::connected(vec![]), Ux::sink(), Log::disabled())
+        .og_hint(Arc::clone(&hint))
+        .emitted(Arc::clone(&emitted))
+        .build();
+    let request = resolve_line("first-party-disconnected", PROXY).replace("avpro", "unity");
+    let (mut client, mut server) = tokio::io::duplex(1024);
+    client
+        .write_all(format!("{request}\n").as_bytes())
+        .await
+        .expect("request");
+    drop(client);
+    ipc.handle(&mut server).await;
+    assert_eq!(hint.record_non_avpro_rejection(PROXY), Rejection::TryUnity);
+    assert!(emitted.origin_by_id("first-party-disconnected").is_none());
+
+    let unusable = "ftp://vrcresolver.com/api/proxy/video.mp4";
+    let request = resolve_line("first-party-unusable", unusable).replace("avpro", "unity");
+    ask(&ipc, &request).await;
+    assert_eq!(
+        hint.record_non_avpro_rejection(unusable),
+        Rejection::TryUnity
+    );
+}
+
+#[tokio::test]
 async fn an_og_blocked_source_is_resolved_even_while_the_gate_is_paused() {
     let hint = Arc::new(OgFallbackHint::default());
     hint.record_load_failure(URL);
@@ -289,6 +319,45 @@ async fn a_source_whose_player_rejected_hls_is_requested_as_unity() {
         hint.record_non_avpro_rejection(URL),
         vrcr_watchdog::og_hint::Rejection::Native(Some(Duration::from_secs(300)))
     );
+}
+
+#[tokio::test]
+async fn a_failed_or_disconnected_unity_attempt_cannot_escalate_to_native() {
+    let hint = Arc::new(OgFallbackHint::default());
+    let mesh = FakeMesh::connected(vec![Step::Fail, resolved_step(), resolved_step()]);
+    let ipc = Ipc::builder(Arc::clone(&mesh), Ux::sink(), Log::disabled())
+        .og_hint(Arc::clone(&hint))
+        .build();
+    let request = req("avpro", "");
+    let unity = vrcr_watchdog::og_hint::Rejection::TryUnity;
+    assert_eq!(hint.record_non_avpro_rejection(URL), unity);
+    assert_eq!(reason(&ask(&ipc, &request).await), fallback::INTERNAL_ERROR);
+    assert_eq!(hint.record_non_avpro_rejection(URL), unity);
+    let (mut client, mut server) = tokio::io::duplex(1024);
+    client
+        .write_all(format!("{request}\n").as_bytes())
+        .await
+        .expect("request");
+    drop(client);
+    ipc.handle(&mut server).await;
+    assert_eq!(hint.record_non_avpro_rejection(URL), unity);
+    assert!(!hint.should_prefer_og(URL));
+    let paused = Ipc::builder(Arc::clone(&mesh), Ux::sink(), Log::disabled())
+        .og_hint(Arc::clone(&hint))
+        .health(open_gate(vrcr_watchdog::clock::system()))
+        .build();
+    assert_eq!(
+        reason(&ask(&paused, &request).await),
+        og_reason::RESOLVER_UNHEALTHY
+    );
+    assert_eq!(hint.record_non_avpro_rejection(URL), unity);
+    assert_eq!(ask(&ipc, &request).await["url"], MESH_MEDIA);
+    assert_eq!(mesh.resolves().len(), 3);
+    assert!(matches!(
+        hint.record_non_avpro_rejection(URL),
+        vrcr_watchdog::og_hint::Rejection::Native(Some(_))
+    ));
+    assert!(hint.should_prefer_og(URL));
 }
 
 #[tokio::test]

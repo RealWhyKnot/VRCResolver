@@ -195,19 +195,10 @@ impl Shim {
         player: Player,
         format_arg: Option<&str>,
     ) -> (i32, &'static str) {
-        let mut result = self
+        let result = self
             .resolve_over_pipe(url, player, format_arg, None, false)
             .await;
-        if let Some(resolved) = result.url.as_deref()
-            && !url_guard::is_safe_to_emit(Some(resolved))
-        {
-            self.log(&format!(
-                "resolved URL fails emit guard (host={}) -- falling back",
-                bare_host(resolved)
-            ));
-            result = PipeOutcome::failed(og_reason::RESOLVED_URL_REJECTED);
-        }
-        if let Some(resolved) = result.url.filter(|u| !u.is_empty()) {
+        if let Some(resolved) = result.url.filter(|url| !url.is_empty()) {
             let emitted = self.wrap_for_gateway(&resolved, false);
             self.write_url(&emitted);
             let wrapped = emitted != resolved;
@@ -245,7 +236,7 @@ impl Shim {
         let checked = result
             .url
             .as_deref()
-            .filter(|u| !u.is_empty() && url_guard::is_safe_to_emit(Some(u)))
+            .filter(|url| !url.is_empty())
             .map(str::to_owned);
         let target = if let Some(resolved) = checked {
             resolved
@@ -290,9 +281,14 @@ impl Shim {
         if self.server_fallback_reason.is_none() {
             self.server_fallback_reason = Some(reason.to_owned());
         }
-        let elapsed = self.elapsed_ms();
-        self.notify_og_fallback(Some(url), reason, elapsed, public_message)
-            .await;
+        if !matches!(
+            reason,
+            og_reason::AVPRO_INCOMPATIBLE | og_reason::RESOLVED_URL_REJECTED
+        ) {
+            let elapsed = self.elapsed_ms();
+            self.notify_og_fallback(Some(url), reason, elapsed, public_message)
+                .await;
+        }
         if source_url::is_direct_media(url) && url_guard::is_safe_to_emit(Some(url)) {
             self.write_url(url);
             self.log(&format!(
@@ -394,7 +390,7 @@ impl Shim {
         let wrapper_deadline = (total_ms - ms(started.elapsed()) - 1000).max(0);
         req.wrapper_deadline_ms = Some(i32::try_from(wrapper_deadline).unwrap_or(i32::MAX));
         let exchange = self.exchange(&mut stream, &req, player, total_ms, started);
-        match tokio::time::timeout(attempt, exchange).await {
+        let result = match tokio::time::timeout(attempt, exchange).await {
             Ok(outcome) => outcome,
             Err(_) => {
                 self.log(&format!(
@@ -403,7 +399,24 @@ impl Shim {
                 ));
                 PipeOutcome::failed(og_reason::PIPE_RESOLVE_FAILED)
             }
+        };
+        drop(stream);
+        if let Some(resolved) = result.url.as_deref()
+            && let Some(reason) = rejected_reason(resolved, player)
+        {
+            self.log(&format!(
+                "resolved URL rejected host={} reason={reason}",
+                bare_host(resolved)
+            ));
+            let frame = WrapperEventNotify {
+                resolved_url: Some(resolved.to_owned()),
+                request_id: Some(req.id),
+                ..self.fallback_notice(Some(url), reason, self.elapsed_ms(), None)
+            };
+            self.send_notify(&frame).await;
+            return PipeOutcome::failed(reason);
         }
+        result
     }
 
     async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(
@@ -469,15 +482,8 @@ impl Shim {
         }
         .to_owned();
         if resp.action == action::RESOLVED
-            && let Some(url) = resp.url.filter(|u| !u.is_empty())
+            && let Some(url) = resp.url.filter(|url| !url.is_empty())
         {
-            if player == Player::AvPro && !url_guard::is_avpro_compatible_url(&url) {
-                self.log(&format!(
-                    "response action=resolved id={rid} but URL fails AVPro shape check (host={}) -- falling back",
-                    bare_host(&url)
-                ));
-                return PipeOutcome::failed(og_reason::AVPRO_INCOMPATIBLE);
-            }
             self.log(&format!(
                 "response action=resolved id={rid} url-host={}",
                 bare_host(&url)
@@ -535,43 +541,36 @@ impl Shim {
         elapsed_ms: i64,
         public_message: Option<String>,
     ) {
-        let frame = WrapperEventNotify {
+        let frame = self.fallback_notice(url, reason, elapsed_ms, public_message);
+        self.send_notify(&frame).await;
+    }
+
+    fn fallback_notice(
+        &self,
+        url: Option<&str>,
+        reason: &str,
+        elapsed_ms: i64,
+        public_message: Option<String>,
+    ) -> WrapperEventNotify {
+        WrapperEventNotify {
             action: action::OG_FALLBACK_NOTIFY.to_owned(),
             url: url.map(str::to_owned),
             reason: Some(reason.to_owned()),
             elapsed_ms,
             rid: Some(self.log.rid().to_owned()),
-            exit_code: 0,
-            error_preview: None,
             public_message,
-        };
-        self.send_notify(&frame).await;
-    }
-
-    pub async fn notify_og_failed(
-        &mut self,
-        url: &str,
-        reason: &str,
-        exit_code: i32,
-        elapsed_ms: i64,
-    ) {
-        let frame = WrapperEventNotify {
-            action: action::WRAPPER_OG_FAILED.to_owned(),
-            url: Some(url.to_owned()),
-            reason: Some(reason.to_owned()),
-            elapsed_ms,
-            rid: Some(self.log.rid().to_owned()),
-            exit_code,
-            error_preview: None,
-            public_message: None,
-        };
-        self.send_notify(&frame).await;
+            ..WrapperEventNotify::default()
+        }
     }
 
     fn wrap_for_gateway(&self, url: &str, probe: bool) -> String {
-        trust_gateway::wrap_for_relay(&self.policy, &self.cfg.state_root, url, |port| {
-            !probe || relay::is_listening(port, relay::DEFAULT_PROBE_TIMEOUT)
-        })
+        trust_gateway::wrap_for_relay_session(
+            &self.policy,
+            &self.cfg.state_root,
+            url,
+            self.last_request_id.as_deref(),
+            |port| !probe || relay::is_listening(port, relay::DEFAULT_PROBE_TIMEOUT),
+        )
     }
 
     fn write_url(&mut self, url: &str) {
@@ -583,6 +582,16 @@ impl Shim {
         if let Err(e) = written {
             self.log(&format!("stdout write failed: {:?}: {e}", e.kind()));
         }
+    }
+}
+
+fn rejected_reason(url: &str, player: Player) -> Option<&'static str> {
+    if player == Player::AvPro && !url_guard::is_avpro_compatible_url(url) {
+        Some(og_reason::AVPRO_INCOMPATIBLE)
+    } else if !url_guard::is_safe_to_emit(Some(url)) {
+        Some(og_reason::RESOLVED_URL_REJECTED)
+    } else {
+        None
     }
 }
 

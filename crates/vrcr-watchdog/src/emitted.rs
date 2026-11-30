@@ -3,9 +3,11 @@ use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
 use vrcr_shared::source_url;
-use vrcr_shared::trust_gateway::extract_target;
+use vrcr_shared::trust_gateway::{extract_target, session, session_id};
+use vrcr_shared::wire::Player;
 
 use crate::clock::{self, Now};
+use crate::resolve_cache::{CacheCandidate, ResolveCache};
 
 pub const MAX_ENTRIES: usize = 256;
 pub const MAX_IDS: usize = 256;
@@ -15,6 +17,31 @@ pub const ENTRY_TTL: Duration = Duration::from_secs(6 * 60 * 60);
 pub struct Origin {
     pub source_url: String,
     pub correlation_id: Option<String>,
+}
+
+#[derive(Clone)]
+pub(crate) struct ServedDelivery {
+    pub(crate) source_url: String,
+    pub(crate) resolved_url: String,
+    pub(crate) correlation_id: Option<String>,
+    pub(crate) candidate: Option<CacheCandidate>,
+}
+
+impl ServedDelivery {
+    pub(crate) fn origin(&self) -> Origin {
+        Origin {
+            source_url: self.source_url.clone(),
+            correlation_id: self.correlation_id.clone(),
+        }
+    }
+
+    pub(crate) fn evict(&self, cache: Option<&ResolveCache>) -> usize {
+        cache
+            .zip(self.candidate.as_ref())
+            .map_or(0, |(cache, candidate)| {
+                cache.evict_candidate(candidate, &self.resolved_url)
+            })
+    }
 }
 
 struct Entry {
@@ -30,10 +57,18 @@ struct IdEntry {
     at: SystemTime,
 }
 
+struct SessionEntry {
+    session: String,
+    player: Player,
+    delivery: ServedDelivery,
+    at: SystemTime,
+}
+
 #[derive(Default)]
 struct State {
     urls: VecDeque<Entry>,
     ids: VecDeque<IdEntry>,
+    sessions: VecDeque<SessionEntry>,
 }
 
 pub struct EmittedUrls {
@@ -57,6 +92,46 @@ impl EmittedUrls {
 
     fn state(&self) -> std::sync::MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub(crate) fn remember_delivery(&self, id: &str, player: Player, delivery: ServedDelivery) {
+        let session = session_id(id);
+        if session.is_empty() {
+            return;
+        }
+        let now = (self.now)();
+        let mut state = self.state();
+        state.sessions.retain(|entry| {
+            !expired(entry.at, now)
+                && (entry.session != session
+                    || entry.delivery.resolved_url != delivery.resolved_url)
+        });
+        state.sessions.push_back(SessionEntry {
+            session,
+            player,
+            delivery,
+            at: now,
+        });
+        while state.sessions.len() > MAX_IDS {
+            state.sessions.pop_front();
+        }
+        drop(state);
+    }
+
+    pub(crate) fn delivery_by_url(&self, url: &str) -> Option<(Player, ServedDelivery)> {
+        let session = session(url)?;
+        let target = extract_target(url)?;
+        let now = (self.now)();
+        self.state()
+            .sessions
+            .iter()
+            .rev()
+            .find(|entry| {
+                !expired(entry.at, now)
+                    && entry.session == session
+                    && entry.delivery.resolved_url == target
+            })
+            .map(|entry| (entry.player, entry.delivery.clone()))
     }
 
     pub fn remember(&self, emitted: &str, origin: &Origin) {

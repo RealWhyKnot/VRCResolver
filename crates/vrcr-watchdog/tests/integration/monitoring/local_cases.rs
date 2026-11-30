@@ -100,8 +100,7 @@ fn a_local_play_that_starts_clears_the_failure_count() {
         r.fail();
     }
     r.open();
-    r.rig
-        .feed(&mut r.monitor, "[AVProVideo] Using playback path: x\n");
+    r.rig.feed(&mut r.monitor, "fwidth=1920 fheight=1080\n");
     for _ in 1..FAILURES_BEFORE_REST {
         r.fail();
     }

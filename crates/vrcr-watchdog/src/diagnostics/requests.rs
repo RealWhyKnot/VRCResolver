@@ -1,6 +1,44 @@
 use super::*;
 
 impl PlaybackLog {
+    pub(crate) fn gateway_delivered(&self, id: &str, caller_id: &str, correlation: Option<&str>) {
+        let session = vrcr_shared::trust_gateway::session_id(caller_id);
+        if !session.is_empty()
+            && let Some(play) = self.lock().get_mut(&token(id))
+        {
+            let alias = format!("play-{session}");
+            play.alias(alias.clone());
+            play.gateway_session = Some(alias);
+            play.correlation_id = correlation.map(str::to_owned);
+        }
+    }
+
+    pub fn trusts_origin(&self, path: &str, target: &str) -> bool {
+        let Some(id) = crate::relay::activity::play_id(path) else {
+            return false;
+        };
+        let Ok(url) = Url::parse(target) else {
+            return false;
+        };
+        let alias = format!("play-{}", token(id));
+        self.lock()
+            .values()
+            .filter(|play| play.aliases.contains(&alias))
+            .max_by_key(|play| play.relay_priority(&alias))
+            .is_some_and(|play| {
+                play.resolver_origin.as_deref() == Some(url.origin().ascii_serialization().as_str())
+            })
+    }
+
+    pub fn source_for_path(&self, path: &str) -> Option<String> {
+        let alias = format!("play-{}", token(crate::relay::activity::play_id(path)?));
+        self.lock()
+            .values()
+            .filter(|play| play.aliases.contains(&alias))
+            .max_by_key(|play| play.relay_priority(&alias))
+            .map(|play| play.source_url.clone())
+    }
+
     pub fn playback_error(&self, path: &str, error: &PlaybackError, ux: &Ux) {
         let Some(playback) = crate::relay::activity::play_id(path) else {
             return;
@@ -10,7 +48,7 @@ impl PlaybackLog {
         let Some(play) = plays
             .values_mut()
             .filter(|play| play.aliases.contains(&alias))
-            .max_by_key(|play| play.started)
+            .max_by_key(|play| play.relay_priority(&alias))
         else {
             return;
         };
@@ -42,7 +80,7 @@ impl PlaybackLog {
         let key = plays
             .iter()
             .filter(|(_, play)| play.aliases.contains(&alias) || play.aliases.contains(&target_key))
-            .max_by_key(|(_, play)| (play.aliases.contains(&alias), play.started))
+            .max_by_key(|(_, play)| play.relay_priority(&alias))
             .map_or_else(|| playback.clone(), |(key, _)| key.clone());
         let lines = if plays.contains_key(&key) {
             Vec::new()
@@ -69,7 +107,7 @@ impl PlaybackLog {
         let key = plays
             .iter()
             .filter(|(_, play)| play.aliases.contains(&alias) || play.aliases.contains(&target))
-            .max_by_key(|(_, play)| (play.aliases.contains(&alias), play.started))
+            .max_by_key(|(_, play)| play.relay_priority(&alias))
             .map_or_else(|| playback.clone(), |(key, _)| key.clone());
         let mut lines = if plays.contains_key(&key) {
             Vec::new()

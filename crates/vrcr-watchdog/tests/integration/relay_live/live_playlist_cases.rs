@@ -129,7 +129,9 @@ async fn large_live_playlist_is_trimmed_before_localizing_and_segments_still_rel
         .rfind(|line| !line.starts_with('#') && !line.is_empty())
         .expect("last segment");
     assert!(last.contains("seg_002879.ts"));
-    let segment = connection.get(&format!("/play/live/{last}")).await;
+    let segment = connection
+        .get(&local_child("/play/live/index.m3u8", last))
+        .await;
     assert_eq!(segment.status, 200);
     assert!(segment.complete);
     assert_eq!(segment.body, vec![b's'; 1000]);
@@ -203,7 +205,9 @@ async fn live_fifty_reloads_log_one_quiet_trim_and_old_segments_survive_window_a
     let body = String::from_utf8(reply.body).expect("text");
     assert!(body.contains("#EXT-X-MEDIA-SEQUENCE:2898"));
     assert!(!body.contains("seg_002868.ts"));
-    let reply = connection.get(&format!("/play/reloads/{oldest}")).await;
+    let reply = connection
+        .get(&local_child("/play/reloads/index.m3u8", &oldest))
+        .await;
     assert_eq!(reply.status, 200);
     assert!(reply.complete);
     assert_eq!(reply.body, vec![b's'; 1000]);

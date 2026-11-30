@@ -24,6 +24,33 @@ pub struct Hooks {
     pub failed: Option<Failer>,
 }
 
+pub fn route_failure_handler(
+    cache: Arc<crate::resolve_cache::ResolveCache>,
+    hint: Arc<crate::og_hint::OgFallbackHint>,
+    emitted: Arc<crate::emitted::EmittedUrls>,
+    ux: vrcr_shared::console::Ux,
+) -> Failer {
+    Arc::new(move |failure| {
+        let source = failure.source_url.clone().or_else(|| {
+            emitted
+                .origin_by_url(&failure.target_url)
+                .map(|origin| origin.source_url)
+        });
+        let source = source.as_deref().unwrap_or(&failure.target_url);
+        let (evicted, lease) = crate::og_hint::arm(Some(&cache), Some(&hint), source);
+        let evicted = evicted + cache.evict_by_url(&failure.target_url);
+        ux.log_write(
+            vrcr_shared::console::Component::Relay,
+            &format!(
+                "relay route failed host={} reason={} evicted={evicted} og_hint={}",
+                vrcr_shared::logutil::bare_host(source),
+                failure.reason,
+                crate::og_hint::lease_label(lease)
+            ),
+        );
+    })
+}
+
 pub const TERMINAL_STATUSES: [u16; 7] = [401, 403, 404, 410, 502, 503, 504];
 pub const MAX_FAILED_PLAYS: usize = 128;
 
@@ -39,9 +66,20 @@ pub fn terminal_failure(sample: &crate::relay::hitch::TimingSample) -> Option<St
     } else {
         sample.status
     };
-    TERMINAL_STATUSES
-        .contains(&status)
-        .then(|| format!("http_{status}"))
+    if TERMINAL_STATUSES.contains(&status) {
+        return Some(format!("http_{status}"));
+    }
+    sample
+        .failure
+        .as_deref()
+        .filter(|reason| {
+            (200..300).contains(&status)
+                && matches!(
+                    *reason,
+                    "body_idle_timeout" | "upstream_short_body" | "upstream_body_error"
+                )
+        })
+        .map(str::to_owned)
 }
 
 pub const CAPACITY: usize = 256;
@@ -62,6 +100,68 @@ pub struct RetryMemory {
     answers: Mutex<HashMap<String, Answer>>,
     recent: Mutex<HashMap<String, (String, SystemTime, bool)>>,
     retired: Mutex<HashMap<String, SystemTime>>,
+    flights: Mutex<HashMap<String, Flights>>,
+}
+
+#[derive(Default)]
+struct Flights {
+    in_flight: usize,
+    latest: u64,
+    latest_success: u64,
+}
+
+pub(crate) struct RetryAttempt {
+    memory: Arc<RetryMemory>,
+    key: String,
+    playback: String,
+    sequence: u64,
+}
+
+impl RetryAttempt {
+    pub(crate) fn while_current<T>(&self, operation: impl FnOnce() -> T) -> Option<T> {
+        let flights = self.memory.flights();
+        let current = flights
+            .get(&self.playback)
+            .is_some_and(|flight| self.sequence >= flight.latest_success);
+        let result = current.then(operation);
+        drop(flights);
+        result
+    }
+
+    pub(crate) fn succeeded(&self, operation: impl FnOnce()) {
+        let mut flights = self.memory.flights();
+        if let Some(flight) = flights.get_mut(&self.playback) {
+            flight.latest_success = flight.latest_success.max(self.sequence);
+            self.memory.clear(&self.key);
+            operation();
+        }
+        drop(flights);
+    }
+
+    pub(crate) fn failed(&self, answer: Answer, now: SystemTime) {
+        let flights = self.memory.flights();
+        if flights
+            .get(&self.playback)
+            .is_some_and(|flight| self.sequence > flight.latest_success)
+            && self.memory.confirmed(&self.key, &answer, now)
+        {
+            self.memory.put(self.key.to_owned(), answer, now);
+        }
+        drop(flights);
+    }
+}
+
+impl Drop for RetryAttempt {
+    fn drop(&mut self) {
+        let mut flights = self.memory.flights();
+        if let Some(flight) = flights.get_mut(&self.playback) {
+            flight.in_flight -= 1;
+            if flight.in_flight == 0 {
+                flights.remove(&self.playback);
+            }
+        }
+        drop(flights);
+    }
 }
 
 pub fn key(playback: &str, target: &str, method: &Method, headers: &HeaderMap) -> String {
@@ -175,6 +275,27 @@ pub fn delay(status: u16, reason: &str, headers: &HeaderMap, now: SystemTime) ->
 }
 
 impl RetryMemory {
+    fn flights(&self) -> std::sync::MutexGuard<'_, HashMap<String, Flights>> {
+        self.flights
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+    }
+
+    pub(crate) fn begin(self: &Arc<Self>, key: &str, playback: &str) -> RetryAttempt {
+        let mut flights = self.flights();
+        let flight = flights.entry(playback.to_owned()).or_default();
+        flight.in_flight += 1;
+        flight.latest += 1;
+        let sequence = flight.latest;
+        drop(flights);
+        RetryAttempt {
+            memory: Arc::clone(self),
+            key: key.to_owned(),
+            playback: playback.to_owned(),
+            sequence,
+        }
+    }
+
     pub fn get(&self, key: &str, now: SystemTime) -> Option<Answer> {
         let mut answers = self.answers.lock().unwrap_or_else(|e| e.into_inner());
         answers.retain(|_, answer| answer.until > now);
