@@ -11,6 +11,24 @@ fn encode_target_param_round_trips() {
 }
 
 #[test]
+fn explicit_target_reload_replaces_delivery_directives_and_preserves_signed_query_bytes() {
+    let upstream = "https://us1.vrcresolver.com/api/proxy/index.m3u8?token=a%2Fb%2Bc&_HLS_msn=3";
+    let param = encode_target_param(upstream);
+    let target = TargetResolver::new()
+        .resolve(
+            &policy(),
+            "/play/reload/index.m3u8",
+            &format!("?target={param}&_HLS_msn=7&_HLS_part=1&_HLS_skip=v2"),
+            Some(&param),
+        )
+        .expect("target");
+    assert_eq!(
+        target.url,
+        "https://us1.vrcresolver.com/api/proxy/index.m3u8?token=a%2Fb%2Bc&_HLS_msn=7&_HLS_part=1&_HLS_skip=v2"
+    );
+}
+
+#[test]
 fn local_prefix_is_the_directory_of_the_play_path() {
     for (path, expected) in [
         ("/play/7f8a9b0c1d2e/manifest.m3u8", "/play/7f8a9b0c1d2e/"),

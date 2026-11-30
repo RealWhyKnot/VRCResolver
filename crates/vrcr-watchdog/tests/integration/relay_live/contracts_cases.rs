@@ -2,10 +2,10 @@ use super::*;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn thirty_back_to_back_plays_share_one_connection() {
-    let h = harness(None).await;
-    let mut c = Conn::open(h.server.port()).await;
+    let harness = harness(None).await;
+    let mut connection = Conn::open(harness.server.port()).await;
     for i in 0..30 {
-        let r = c
+        let reply = connection
             .get(&play(
                 &format!("p{i}"),
                 "video.mp4",
@@ -13,59 +13,81 @@ async fn thirty_back_to_back_plays_share_one_connection() {
             ))
             .await;
         assert_eq!(
-            (r.status, r.body.len(), r.complete),
+            (reply.status, reply.body.len(), reply.complete),
             (200, 20000, true),
             "play {i}"
         );
     }
-    assert_eq!(h.script.seen_urls().len(), 30);
-    assert!(eventually(|| h.script.open() == 0 && h.server.in_flight() == 0, WITHIN).await);
+    assert_eq!(harness.script.seen_urls().len(), 30);
+    assert!(
+        eventually(
+            || harness.script.open() == 0 && harness.server.in_flight() == 0,
+            WITHIN
+        )
+        .await
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn perf_window_counts_relay_traffic_only_when_enabled() {
-    let h = harness(None).await;
-    let mut c = Conn::open(h.server.port()).await;
-    let r = c
+    let harness = harness(None).await;
+    let mut connection = Conn::open(harness.server.port()).await;
+    let reply = connection
         .get(&play(
             "perf0",
             "manifest.m3u8",
             &upstream_url("hls", "index.m3u8"),
         ))
         .await;
-    assert_eq!(r.status, 200);
-    assert!(eventually(|| h.server.in_flight() == 0, WITHIN).await);
-    assert!(!h.stats.perf.take().is_active());
+    assert_eq!(reply.status, 200);
+    assert!(eventually(|| harness.server.in_flight() == 0, WITHIN).await);
+    assert!(!harness.stats.perf.take().is_active());
 
-    h.stats.perf.enable();
-    let r = c
+    harness.stats.perf.enable();
+    let reply = connection
         .get(&play(
             "perf1",
             "manifest.m3u8",
             &upstream_url("hls", "index.m3u8"),
         ))
         .await;
-    let text = String::from_utf8(r.body).unwrap_or_else(|e| panic!("{e}"));
+    let text = String::from_utf8(reply.body).unwrap_or_else(|error| panic!("{error}"));
     let segments: Vec<&str> = text
         .lines()
-        .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
+        .filter(|line| !line.starts_with('#') && !line.trim().is_empty())
         .collect();
     for seg in &segments {
-        let r = c.get(&format!("/play/perf1/{seg}")).await;
-        assert_eq!(r.status, 200, "{seg}");
+        let reply = connection
+            .get(&local_child("/play/perf1/manifest.m3u8", seg))
+            .await;
+        assert_eq!(reply.status, 200, "{seg}");
     }
-    c.send("HEAD", &format!("/play/perf1/{}", segments[0]), &[])
+    connection
+        .send(
+            "HEAD",
+            &local_child("/play/perf1/manifest.m3u8", segments[0]),
+            &[],
+        )
         .await;
-    assert_eq!(c.reply(true).await.status, 200);
-    assert!(eventually(|| h.server.in_flight() == 0, WITHIN).await);
-    let mut snap = h.stats.perf.take();
+    assert_eq!(connection.reply(true).await.status, 200);
+    assert!(eventually(|| harness.server.in_flight() == 0, WITHIN).await);
+    let mut snap = harness.stats.perf.take();
     assert_eq!(snap.relay_requests, 4);
     assert_eq!(snap.relay_errors, 0);
     assert!(snap.relay_bytes >= 3000, "{}", snap.relay_bytes);
-    assert_eq!(snap.segment_total.spread().map(|s| s.count), Some(3));
-    assert_eq!(snap.segment_header.spread().map(|s| s.count), Some(3));
-    assert_eq!(snap.manifest_total.spread().map(|s| s.count), Some(1));
-    assert!(!h.stats.perf.take().is_active());
+    assert_eq!(
+        snap.segment_total.spread().map(|spread| spread.count),
+        Some(3)
+    );
+    assert_eq!(
+        snap.segment_header.spread().map(|spread| spread.count),
+        Some(3)
+    );
+    assert_eq!(
+        snap.manifest_total.spread().map(|spread| spread.count),
+        Some(1)
+    );
+    assert!(!harness.stats.perf.take().is_active());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

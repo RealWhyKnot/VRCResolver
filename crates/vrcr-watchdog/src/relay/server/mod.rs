@@ -1,4 +1,5 @@
 mod request;
+mod validators;
 
 use request::handle;
 
@@ -34,6 +35,7 @@ use vrcr_shared::trust_gateway;
 use super::activity::RelayActivity;
 use super::headers::{self, content_length};
 use super::hitch::{self, HitchDetector, TimingSample};
+use super::hls;
 use super::manifest::{self, ManifestSink};
 use super::security;
 use super::targets::{self, TargetResolver};
@@ -96,7 +98,8 @@ struct Inner {
     deps: RelayDeps,
     targets: TargetResolver,
     live_playlists: super::live::history::History,
-    retries: super::retry::RetryMemory,
+    validators: validators::MediaValidators,
+    retries: Arc<super::retry::RetryMemory>,
     slow: super::direct::SlowStreams,
     failed_plays: Mutex<HashMap<String, SystemTime>>,
     served_plays: Mutex<HashMap<String, SystemTime>>,
@@ -149,7 +152,8 @@ impl RelayServer {
             deps,
             targets: TargetResolver::new(),
             live_playlists: super::live::history::History::default(),
-            retries: super::retry::RetryMemory::default(),
+            validators: validators::MediaValidators::default(),
+            retries: Arc::new(super::retry::RetryMemory::default()),
             slow: super::direct::SlowStreams::default(),
             failed_plays: Mutex::new(HashMap::new()),
             served_plays: Mutex::new(HashMap::new()),
@@ -285,8 +289,11 @@ impl Drop for InFlight {
 }
 
 struct Exchange {
+    retry_attempt: Option<super::retry::RetryAttempt>,
+    response_kind: Option<crate::stats::RelayKind>,
     method: Method,
     path: String,
+    player_query: String,
     target: String,
     upstream_class: bool,
     started: Instant,
@@ -479,6 +486,22 @@ impl Inner {
     }
 
     fn record_hitch(&self, sample: &TimingSample) {
+        self.record_ordered_hitch(sample, None, hitch::relay_kind(sample));
+    }
+
+    fn record_exchange(&self, ex: &Exchange, sample: &TimingSample) {
+        let kind = ex
+            .response_kind
+            .unwrap_or_else(|| hitch::relay_kind(sample));
+        self.record_ordered_hitch(sample, ex.retry_attempt.as_ref(), kind);
+    }
+
+    fn record_ordered_hitch(
+        &self,
+        sample: &TimingSample,
+        attempt: Option<&super::retry::RetryAttempt>,
+        kind: crate::stats::RelayKind,
+    ) {
         let perf = &self.deps.stats.perf;
         if perf.enabled() && sample.method.eq_ignore_ascii_case("GET") {
             let failed = sample.status >= 400
@@ -487,7 +510,7 @@ impl Inner {
                     .as_deref()
                     .is_some_and(|f| !f.trim().is_empty());
             perf.record_relay(
-                hitch::relay_kind(sample),
+                kind,
                 failed,
                 sample.header_ms,
                 sample.total_ms,
@@ -495,6 +518,18 @@ impl Inner {
             );
         }
         let now = (self.deps.now)();
+        if sample.method.eq_ignore_ascii_case("GET")
+            && matches!(sample.player_status, 200 | 206)
+            && sample.bytes_out > 0
+            && sample.failure.is_none()
+        {
+            let succeeded = || self.route_succeeded(sample, kind, now);
+            if let Some(attempt) = attempt {
+                attempt.succeeded(succeeded);
+            } else {
+                succeeded();
+            }
+        }
         let diagnostic = self.deps.hitch.analyze(sample, now);
         self.deps.stats.perf.record_diagnostics(
             diagnostic
@@ -511,9 +546,16 @@ impl Inner {
             &self.deps.ux,
         );
         self.report_retries(false);
-        let slow = self.slow.observe(sample, &self.deps.ux);
-        if let Some(reason) = self.route_failure(sample, slow, now) {
-            self.route_failed(sample, reason, now);
+        let recover = || {
+            let slow = self.slow.observe(sample, &self.deps.ux);
+            if let Some(reason) = self.route_failure(sample, kind, slow) {
+                self.route_failed(sample, reason, now);
+            }
+        };
+        if let Some(attempt) = attempt {
+            attempt.while_current(recover);
+        } else {
+            recover();
         }
         if sample.status < 300 && sample.failure.is_none() {
             self.deps.hitch.record_diagnostic(
@@ -524,7 +566,7 @@ impl Inner {
                 diagnostic,
             );
             if self.verbose {
-                self.deps.log.line(&format!("[relay][debug] req={} kind={} host={} status={} elapsed_ms={} bytes={} sent={}", sample.request_id, match hitch::relay_kind(sample) { crate::stats::RelayKind::Manifest => "manifest", crate::stats::RelayKind::Segment => "segment", crate::stats::RelayKind::Other => "other" }, crate::diagnostics::host(&sample.target_url), sample.status, sample.total_ms, sample.bytes_out, sample.player_status));
+                self.deps.log.line(&format!("[relay][debug] req={} kind={} host={} status={} elapsed_ms={} bytes={} sent={}", sample.request_id, match kind { crate::stats::RelayKind::Manifest => "manifest", crate::stats::RelayKind::Segment => "segment", crate::stats::RelayKind::Other => "other" }, crate::diagnostics::host(&sample.target_url), sample.status, sample.total_ms, sample.bytes_out, sample.player_status));
             }
         }
     }
@@ -537,6 +579,7 @@ pub fn play_url(port: u16, scheme: &str, play_id: &str, file: &str, target: &str
     )
 }
 
+mod range;
 mod streaming;
 use streaming::*;
 

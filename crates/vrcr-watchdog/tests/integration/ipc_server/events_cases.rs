@@ -338,6 +338,64 @@ async fn og_failed_notify_evicts_the_cached_url() {
 }
 
 #[tokio::test]
+async fn a_rejected_cache_hit_evicts_only_its_result_after_bundled_fallback() {
+    let directory = TempDir::new().expect("cache directory");
+    let cache = Arc::new(ResolveCache::new(
+        directory.path().join("resolve_cache.json"),
+        vrcr_watchdog::clock::system(),
+        Log::disabled(),
+    ));
+    let rejected = "https://us1.vrcresolver.com/api/proxy/video.mp4?q=rejected";
+    let mesh = FakeMesh::connected(vec![
+        Step::Raw(Box::new(ResolveResponse {
+            action: action::RESOLVED.to_owned(),
+            url: Some(rejected.to_owned()),
+            ..ResolveResponse::default()
+        })),
+        resolved_step(),
+        resolved_step(),
+    ]);
+    let ipc = Ipc::builder(Arc::clone(&mesh), Ux::sink(), Log::disabled())
+        .cache(Arc::clone(&cache))
+        .emitted(Arc::new(vrcr_watchdog::emitted::EmittedUrls::default()))
+        .build();
+    let original = UNITY_720.replace("probe1", "original").replace(
+        "\"maxHeight\":720",
+        "\"maxHeight\":720,\"correlation_id\":\"original-correlation\"",
+    );
+    assert_eq!(ask(&ipc, &original).await["url"], rejected);
+    let hit = ask(&ipc, UNITY_720).await;
+    assert_eq!(hit["url"], rejected);
+    assert_eq!(mesh.resolves().len(), 1);
+    let other = UNITY_720.replace("probe1", "other").replace("720", "360");
+    assert_eq!(ask(&ipc, &other).await["url"], MESH_MEDIA);
+    let event = serde_json::json!({"action": "og_fallback_notify", "url": URL, "resolved_url": rejected, "request_id": "probe1", "rid": "unrelated-log-id", "reason": "avpro_incompatible"});
+    assert_eq!(exchange(&ipc, &event.to_string()).await, "");
+    assert_eq!(cache.count(), 1);
+    assert!(cache.source_url_for_resolved(rejected).is_none());
+    assert_eq!(
+        cache.source_url_for_resolved(MESH_MEDIA).as_deref(),
+        Some(URL)
+    );
+    let reports = mesh.feedback();
+    let feedback = reports
+        .iter()
+        .find(|event| event.kind == feedback::RESOLVED_REJECTED)
+        .expect("rejection feedback");
+    assert_eq!(feedback.url, rejected);
+    assert_eq!(feedback.source_url.as_deref(), Some(URL));
+    assert_eq!(
+        feedback.correlation_id.as_deref(),
+        Some("original-correlation")
+    );
+    assert_eq!(
+        ask(&ipc, &UNITY_720.replace("probe1", "next")).await["url"],
+        MESH_MEDIA
+    );
+    assert_eq!(mesh.resolves().len(), 3);
+}
+
+#[tokio::test]
 async fn og_fallback_notify_reports_rejected_urls_only() {
     for (why, reported) in [
         (og_reason::RESOLVED_URL_REJECTED, true),

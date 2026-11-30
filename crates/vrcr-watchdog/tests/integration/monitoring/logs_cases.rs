@@ -31,6 +31,21 @@ fn offset_rescan_and_resolution_tables() {
             "[Video Playback] switched to resolution 640x360",
             Some((640, 360)),
         ),
+        (
+            "[AVProVideo] Using playback path: MF-MediaEngine-Hardware (1280x720@0.00)",
+            Some((1280, 720)),
+        ),
+        (
+            "[AVProVideo] Using playback path: MF-MediaEngine-Hardware (1920x1080@30.00)",
+            Some((1920, 1080)),
+        ),
+        ("[AVProVideo] Using playback path: MF (0x0@0.00)", None),
+        ("[AVProVideo] Using playback path: MF (1920x0@30.00)", None),
+        ("[AVProVideo] Using playback path: MF (1280x720)", None),
+        (
+            "[OtherPlayer] Using playback path: MF (1280x720@30.00)",
+            None,
+        ),
         ("Switched to 8x8", None),
         ("Switched to 1920x9999", None),
         ("Switched to 99999x1080", None),

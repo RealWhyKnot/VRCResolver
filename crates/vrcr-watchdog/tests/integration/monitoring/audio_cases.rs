@@ -12,9 +12,7 @@ fn a_closed_gate_announces_recovery() {
     let _ = r.gate.as_ref().map(|g| g.should_short_circuit(true));
     r.feed(
         &mut m,
-        &format!(
-            "[AVProVideo] Opening {PLAYBACK}\n[AVProVideo] Using playback path: MediaFoundation\n"
-        ),
+        &format!("[AVProVideo] Opening {PLAYBACK}\nfwidth=1280 fheight=720\n"),
     );
     assert!(
         r.out

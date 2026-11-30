@@ -33,6 +33,8 @@ pub struct PlaybackLog {
 struct Play {
     id: String,
     aliases: HashSet<String>,
+    gateway_session: Option<String>,
+    correlation_id: Option<String>,
     host: String,
     resolver_origin: Option<String>,
     source_url: String,
@@ -243,6 +245,8 @@ impl Play {
             },
             id,
             aliases: HashSet::from([url_key(target)]),
+            gateway_session: None,
+            correlation_id: None,
             host: host(target),
             resolver_origin: None,
             source_url: target.to_owned(),
@@ -276,6 +280,14 @@ impl Play {
         if self.aliases.len() < 16 {
             self.aliases.insert(key);
         }
+    }
+
+    fn relay_priority(&self, alias: &str) -> (bool, bool, SystemTime) {
+        (
+            self.gateway_session.as_deref() == Some(alias),
+            self.aliases.contains(alias),
+            self.started,
+        )
     }
 
     fn close(self, reason: &str, now: SystemTime) -> Vec<String> {
@@ -438,32 +450,6 @@ impl PlaybackLog {
         }
     }
 
-    pub fn trusts_origin(&self, path: &str, target: &str) -> bool {
-        let Some(id) = crate::relay::activity::play_id(path) else {
-            return false;
-        };
-        let Ok(url) = Url::parse(target) else {
-            return false;
-        };
-        let alias = format!("play-{}", token(id));
-        self.lock()
-            .values()
-            .filter(|play| play.aliases.contains(&alias))
-            .max_by_key(|play| play.started)
-            .is_some_and(|play| {
-                play.resolver_origin.as_deref() == Some(url.origin().ascii_serialization().as_str())
-            })
-    }
-
-    pub fn source_for_path(&self, path: &str) -> Option<String> {
-        let alias = format!("play-{}", token(crate::relay::activity::play_id(path)?));
-        self.lock()
-            .values()
-            .filter(|play| play.aliases.contains(&alias))
-            .max_by_key(|play| play.started)
-            .map(|play| play.source_url.clone())
-    }
-
     pub fn retry_reports(&self, now: SystemTime, force: bool) -> Vec<crate::ipc::Feedback> {
         let mut plays = self.lock();
         plays
@@ -494,7 +480,10 @@ impl PlaybackLog {
                     ms_since_open: i32::try_from(elapsed(play.started, now)).unwrap_or(i32::MAX),
                     delivered_height: None,
                     detail: Some(context.retry_reason.clone()),
-                    correlation_id: Some(play.id.clone()),
+                    correlation_id: play
+                        .correlation_id
+                        .clone()
+                        .or_else(|| Some(play.id.clone())),
                     source_url: Some(play.source_url.clone()),
                 })
             })
@@ -502,12 +491,15 @@ impl PlaybackLog {
     }
 
     pub fn context(&self, url: &str) -> Option<FailureContext> {
-        let key = url_key(url);
+        let key = vrcr_shared::trust_gateway::session(url).map_or_else(
+            || url_key(url),
+            |session| format!("play-{}", token(&session)),
+        );
         let plays = self.lock();
         let result = plays
             .values()
             .filter(|play| play.aliases.contains(&key))
-            .max_by_key(|play| play.started)
+            .max_by_key(|play| play.relay_priority(&key))
             .map(|play| play.context.clone());
         drop(plays);
         result

@@ -1,6 +1,13 @@
 use super::*;
 
 #[test]
+fn variable_definitions_keep_the_original_uri_value() {
+    let definition =
+        "#EXT-X-DEFINE:NAME=\"origin\",VALUE=\"https://us1.vrcresolver.com/api/proxy/media/\"";
+    assert_eq!(localize(&policy(), definition), definition);
+}
+
+#[test]
 fn manifest_golden_output_for_lf_and_crlf_at_every_chunk_size() {
     let expected = golden_expected();
     for nl in ["\n", "\r\n", "\r"] {

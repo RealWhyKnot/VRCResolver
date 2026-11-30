@@ -304,13 +304,30 @@ impl<M: Mesh> Ipc<M> {
                 Some(og_reason::RESOLVED_URL_REJECTED | og_reason::AVPRO_INCOMPATIBLE)
             )
         {
+            let origin = n
+                .request_id
+                .as_deref()
+                .and_then(|id| self.emitted.as_deref()?.origin_by_id(id))
+                .filter(|origin| origin.source_url == url);
+            let correlation = origin.and_then(|origin| origin.correlation_id);
+            let rejected = n
+                .resolved_url
+                .as_deref()
+                .filter(|resolved| !resolved.is_empty());
+            if let Some(resolved) = rejected
+                && let Some(cache) = &self.cache
+            {
+                cache.evict_rejected(url, resolved, correlation.as_deref());
+            }
             self.mesh.send_playback_feedback(Feedback {
-                url: url.to_owned(),
+                url: rejected.unwrap_or(url).to_owned(),
                 kind: feedback::RESOLVED_REJECTED,
                 ms_since_open: 0,
                 delivered_height: None,
                 detail: n.reason.clone(),
-                correlation_id: n.rid.clone(),
+                correlation_id: correlation
+                    .or_else(|| n.request_id.clone())
+                    .or_else(|| n.rid.clone()),
                 source_url: Some(url.to_owned()),
             });
         }

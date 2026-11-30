@@ -18,6 +18,97 @@ async fn first_failure(failures: &Arc<Mutex<Vec<RouteFailure>>>) -> RouteFailure
     );
     failures.lock().expect("failures")[0].clone()
 }
+
+#[tokio::test]
+async fn head_does_not_hide_a_failed_first_get() {
+    let upstream = origin(200, None, None, b"");
+    let output = Capture::default();
+    let (mut dependencies, _) = timed_deps(&upstream, &output);
+    let failures = recording(&mut dependencies);
+    let server = RelayServer::start(RelayConfig::http(0), dependencies)
+        .await
+        .expect("relay");
+    let path = play("first", "video.mp4", &upstream_url("head", "video.mp4"));
+    let mut client = Conn::open(server.port()).await;
+    client.send("HEAD", &path, &[]).await;
+    let head = client.reply(true).await;
+    assert_eq!(head.status, 200);
+    assert_eq!(head.body, Vec::<u8>::new());
+    upstream.status.store(403, Ordering::SeqCst);
+    assert_eq!(client.get(&path).await.status, 403);
+    assert_eq!(first_failure(&failures).await.reason, "http_403");
+    server.stop().await;
+}
+
+#[tokio::test]
+async fn incomplete_first_media_bodies_fail_the_route() {
+    for (mode, reason, status) in [
+        ("short", "upstream_short_body", 200),
+        ("short", "upstream_short_body", 206),
+        ("stall-body", "body_idle_timeout", 200),
+        ("throw", "upstream_body_error", 200),
+    ] {
+        let script = Arc::new(Script::default());
+        let output = Capture::default();
+        let (mut dependencies, _, _) = deps(script, &output);
+        let failures = recording(&mut dependencies);
+        let mut config = RelayConfig::http(0);
+        config.timeout = Some(Duration::from_millis(250));
+        let server = RelayServer::start(config, dependencies)
+            .await
+            .expect("relay");
+        let path = play("first", "video.mp4", &upstream_url(mode, "video.mp4"));
+        let mut client = Conn::open(server.port()).await;
+        let extra = if status == 206 {
+            &[("Range", "bytes=0-999")][..]
+        } else {
+            &[]
+        };
+        client.send("GET", &path, extra).await;
+        let reply = client.reply(false).await;
+        assert_eq!(reply.status, status, "{mode}");
+        assert!(!reply.complete, "{mode}");
+        assert_eq!(first_failure(&failures).await.reason, reason, "{mode}");
+        server.stop().await;
+    }
+}
+
+#[tokio::test]
+async fn a_cancelled_seek_neither_fails_nor_confirms_a_play() {
+    let script = Arc::new(Script::default());
+    let output = Capture::default();
+    let (mut dependencies, _, _) = deps(Arc::<Script>::clone(&script), &output);
+    let failures = recording(&mut dependencies);
+    let server = RelayServer::start(RelayConfig::http(0), dependencies)
+        .await
+        .expect("relay");
+    let mut client = Conn::open(server.port()).await;
+    let path = play("seek", "video.mp4", &upstream_url("endless", "video.mp4"));
+    client.send("GET", &path, &[("Range", "bytes=2000-")]).await;
+    let status = tokio::time::timeout(WITHIN, client.line())
+        .await
+        .expect("seek headers deadline");
+    assert!(
+        status
+            .expect("seek response headers")
+            .starts_with("HTTP/1.1 200")
+    );
+    drop(client);
+    assert!(eventually(|| script.open() == 0 && server.in_flight() == 0, WITHIN).await);
+    assert_eq!(
+        *failures.lock().expect("failed routes"),
+        Vec::<RouteFailure>::new()
+    );
+
+    let path = play(
+        "seek",
+        "video.mp4",
+        &upstream_url("startup-rejected", "video.mp4"),
+    );
+    assert_eq!(Conn::open(server.port()).await.get(&path).await.status, 403);
+    assert_eq!(first_failure(&failures).await.reason, "http_403");
+    server.stop().await;
+}
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_vrcdn_style_401_fails_the_route_once_and_arms_the_failure_hint() {
     let upstream = origin(401, None, None, b"");

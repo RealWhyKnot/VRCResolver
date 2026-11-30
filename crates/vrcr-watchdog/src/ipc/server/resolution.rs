@@ -1,3 +1,4 @@
+use super::delivery::Delivery;
 use super::*;
 use crate::mesh::frames::i32_field;
 
@@ -85,35 +86,16 @@ impl<M: Mesh> Ipc<M> {
         let node_host = self.mesh.current_node_host();
         let hint = self.hint.as_deref();
 
-        if self.is_first_party_playback(&req.url) {
-            let frame = ResolveResponse {
-                action: action::RESOLVED.to_owned(),
-                id: id.clone(),
-                url: Some(req.url.clone()),
-                ..ResolveResponse::default()
-            };
-            self.remember_emitted(&req, &req.url, cid.as_deref());
-            if let Ok(frame) = serde_json::to_vec(&frame) {
-                trace.reply(&frame, false);
-                let _ = framing::write_frame(pipe, &frame).await;
-            }
-            self.ux.log_write(
-                Component::Ipc,
-                &format!(
-                    "first-party playback URL passed through id={id}{} host={host}",
-                    cid_suffix(cid.as_deref())
-                ),
-            );
-            return;
-        }
-
-        if self.is_native_fallback_host(&req.url) {
+        let first_party = self.is_first_party_playback(&req.url);
+        if !first_party && self.is_native_fallback_host(&req.url) {
             self.answer_native_fallback(pipe, &mut trace, &host, cid.as_deref())
                 .await;
             return;
         }
 
-        if hint.is_some_and(|h| h.should_prefer_og(&req.url)) {
+        if (!first_party || req.player == Some(Player::Unity))
+            && hint.is_some_and(|hint| hint.should_prefer_og(&req.url))
+        {
             self.ux.skipped(&host, "prior_load_failure", None);
             framing::write_fallback(pipe, &id, og_reason::PRIOR_LOAD_FAILURE).await;
             trace.fallback("prior_load_failure");
@@ -124,6 +106,38 @@ impl<M: Mesh> Ipc<M> {
                     cid_suffix(cid.as_deref())
                 ),
             );
+            return;
+        }
+
+        if first_party {
+            let frame = ResolveResponse {
+                action: action::RESOLVED.to_owned(),
+                id: id.clone(),
+                url: Some(req.url.clone()),
+                ..ResolveResponse::default()
+            };
+            if let Ok(frame) = serde_json::to_vec(&frame)
+                && self
+                    .deliver_frame(
+                        pipe,
+                        &req,
+                        &frame,
+                        &mut trace,
+                        Delivery {
+                            correlation: cid.as_deref(),
+                            ..Delivery::default()
+                        },
+                    )
+                    .await
+            {
+                self.ux.log_write(
+                    Component::Ipc,
+                    &format!(
+                        "first-party playback URL passed through id={id}{} host={host}",
+                        cid_suffix(cid.as_deref())
+                    ),
+                );
+            }
             return;
         }
 
@@ -149,7 +163,6 @@ impl<M: Mesh> Ipc<M> {
                 );
             } else if paused {
                 if let Some(frame) = self.local_frame(&req, &id, deadline).await {
-                    self.remember_frame(&req, &frame, cid.as_deref());
                     self.ux.resolve_outcome(&Outcome {
                         host: &host,
                         player: &player_label,
@@ -161,8 +174,17 @@ impl<M: Mesh> Ipc<M> {
                         reason: None,
                         public_message: None,
                     });
-                    trace.reply(&frame, false);
-                    let _ = framing::write_frame(pipe, &frame).await;
+                    self.deliver_frame(
+                        pipe,
+                        &req,
+                        &frame,
+                        &mut trace,
+                        Delivery {
+                            correlation: cid.as_deref(),
+                            ..Delivery::default()
+                        },
+                    )
+                    .await;
                     self.ux.log_write(
                         Component::Ipc,
                         &format!(
@@ -187,7 +209,6 @@ impl<M: Mesh> Ipc<M> {
             is_probe = gate.awaiting_probe_verdict();
         }
 
-        let key_player = req.player.map(Player::as_str);
         let mut outcome = "?".to_owned();
         let mut server_reason: Option<String> = None;
         let mut public_message = None;
@@ -199,29 +220,26 @@ impl<M: Mesh> Ipc<M> {
         let cached = if is_probe {
             None
         } else {
-            self.cache.as_deref().and_then(|c| {
-                c.lookup(
-                    &Key {
-                        node: &node_host,
-                        url: &req.url,
-                        player: key_player,
-                        format_arg: req.vrchat_format_arg.as_deref(),
-                        max_height: req.max_height,
-                    },
-                    &req.id,
-                )
+            self.cache.as_deref().and_then(|cache| {
+                cache.lookup_attributed(&Key::for_request(&node_host, &req), &req.id)
             })
         };
 
-        if let Some(hit) = cached {
+        if let Some((hit, candidate)) = cached {
             height = response_height(&hit.frame);
-            self.remember_frame(&req, &hit.frame, cid.as_deref());
-            trace.reply(&hit.frame, true);
-            if framing::write_frame(pipe, &hit.frame).await.is_err() {
-                trace.finished = false;
-                trace.reason = "wrapper_disconnected";
-                trace.sent = "partial_or_none";
-            }
+            let delivered = self
+                .deliver_frame(
+                    pipe,
+                    &req,
+                    &hit.frame,
+                    &mut trace,
+                    Delivery {
+                        correlation: hit.correlation_id.as_deref().or(cid.as_deref()),
+                        candidate: Some(candidate),
+                        cached: true,
+                    },
+                )
+                .await;
             outcome = hit.action;
             server_reason = hit.reason;
             public_message = hit.public_message;
@@ -231,19 +249,21 @@ impl<M: Mesh> Ipc<M> {
                 "[resolve-cache] hit id={id} host={host} bytes={}",
                 hit.frame.len()
             ));
-            self.mesh.send_playback_feedback(Feedback {
-                url: req.url.clone(),
-                kind: feedback::CACHE_PLAY,
-                ms_since_open: 0,
-                delivered_height: None,
-                detail: None,
-                correlation_id: Some(
-                    cid.clone()
-                        .filter(|c| !c.is_empty())
-                        .unwrap_or_else(|| id.clone()),
-                ),
-                source_url: Some(req.url.clone()),
-            });
+            if delivered {
+                self.mesh.send_playback_feedback(Feedback {
+                    url: req.url.clone(),
+                    kind: feedback::CACHE_PLAY,
+                    ms_since_open: 0,
+                    delivered_height: None,
+                    detail: None,
+                    correlation_id: Some(
+                        cid.clone()
+                            .filter(|correlation| !correlation.is_empty())
+                            .unwrap_or_else(|| id.clone()),
+                    ),
+                    source_url: Some(req.url.clone()),
+                });
+            }
         } else {
             if req.correlation_id.as_deref().unwrap_or_default().is_empty()
                 && caller_opted_into_v2(&req)
@@ -264,11 +284,7 @@ impl<M: Mesh> Ipc<M> {
                     let mut response =
                         serde_json::from_slice::<serde_json::Value>(&result.frame).ok();
                     let shim_frame = response.as_mut().and_then(|response| {
-                        let message = response.as_object_mut()?.remove("public_message")?;
-                        if let serde_json::Value::String(message) = message {
-                            public_message = Some(message);
-                        }
-                        serde_json::to_vec(response).ok()
+                        super::delivery::caller_frame(response, &id, &mut public_message)
                     });
                     let local = if result.action == action::FALLBACK_NATIVE {
                         self.local_frame(&req, &id, deadline).await
@@ -285,18 +301,23 @@ impl<M: Mesh> Ipc<M> {
                         || i32_field(response.as_ref()?, "resolved_height"),
                         response_height,
                     );
-                    self.remember_frame(&req, frame, cid.as_deref());
-                    trace.reply(frame, false);
-                    if framing::write_frame(pipe, frame).await.is_err() {
-                        trace.finished = false;
-                        trace.reason = "wrapper_disconnected";
-                        trace.sent = "partial_or_none";
-                    }
                     outcome = result.action;
                     server_reason = result.reason;
-                    if outcome == action::RESOLVED && !node_host.is_empty() {
-                        self.store_in_cache(&req, &node_host, &result.frame, &id, &host);
-                    }
+                    let candidate = (outcome == action::RESOLVED && !node_host.is_empty())
+                        .then(|| self.store_in_cache(&req, &node_host, &result.frame, &id, &host))
+                        .flatten();
+                    self.deliver_frame(
+                        pipe,
+                        &req,
+                        frame,
+                        &mut trace,
+                        Delivery {
+                            correlation: cid.as_deref(),
+                            candidate,
+                            cached: false,
+                        },
+                    )
+                    .await;
                 }
                 Err(f) => failure = Some(f),
             }
@@ -317,17 +338,24 @@ impl<M: Mesh> Ipc<M> {
                 Some(frame) => {
                     via_local = true;
                     height = response_height(&frame);
-                    self.remember_frame(&req, &frame, cid.as_deref());
-                    trace.reply(&frame, false);
-                    let _ = framing::write_frame(pipe, &frame).await;
+                    self.deliver_frame(
+                        pipe,
+                        &req,
+                        &frame,
+                        &mut trace,
+                        Delivery {
+                            correlation: cid.as_deref(),
+                            ..Delivery::default()
+                        },
+                    )
+                    .await;
                 }
                 None => framing::write_fallback(pipe, &id, reason).await,
             }
             (self.report_fallback)(&req, reason);
-        } else if let Some(reason) = outcome
-            .strip_prefix(action::FALLBACK_NATIVE)
-            .and_then(|r| r.strip_prefix('/'))
-            .filter(|r| !r.is_empty())
+        } else if !via_local
+            && outcome == action::FALLBACK_NATIVE
+            && let Some(reason) = server_reason.as_deref().filter(|reason| !reason.is_empty())
         {
             (self.report_fallback)(&req, reason);
         }
@@ -518,60 +546,6 @@ impl<M: Mesh> Ipc<M> {
             Ok(Ok(r)) => Ok(r),
             Ok(Err(_)) => Err(Failure::Internal),
             Err(_) => Err(Failure::Deadline),
-        }
-    }
-
-    pub(super) fn store_in_cache(
-        &self,
-        req: &ResolveRequest,
-        node_host: &str,
-        frame: &[u8],
-        id: &str,
-        host: &str,
-    ) {
-        let Some(cache) = self.cache.as_deref() else {
-            return;
-        };
-        if self
-            .hint
-            .as_deref()
-            .is_some_and(|h| h.should_prefer_og(&req.url))
-        {
-            self.log.line(&format!(
-                "[resolve-cache] store skipped id={id} host={host} reason=failure_hint_active"
-            ));
-            return;
-        }
-        match serde_json::from_slice::<ResolveResponse>(frame) {
-            Ok(parsed) if parsed.live == Some(true) && parsed.validated == Some(false) => {
-                self.log.line(&format!(
-                    "[resolve-cache] store skipped id={id} host={host} reason=unvalidated_live"
-                ));
-            }
-            Ok(parsed) => {
-                let default_ttl = parsed.expires_at.as_deref().unwrap_or_default().is_empty();
-                cache.store(
-                    &Key {
-                        node: node_host,
-                        url: &req.url,
-                        player: req.player.map(Player::as_str),
-                        format_arg: req.vrchat_format_arg.as_deref(),
-                        max_height: req.max_height,
-                    },
-                    &parsed,
-                );
-                self.log.line(&format!(
-                    "[resolve-cache] stored id={id} host={host}{}",
-                    if default_ttl {
-                        " ttl=default"
-                    } else {
-                        " ttl=server"
-                    }
-                ));
-            }
-            Err(e) => self
-                .log
-                .line(&format!("[resolve-cache] store failed id={id}: {e}")),
         }
     }
 }

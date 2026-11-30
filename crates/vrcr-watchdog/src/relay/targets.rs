@@ -1,11 +1,11 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Mutex;
 
 use url::Url;
 use vrcr_shared::b64;
 use vrcr_shared::first_party::FirstPartyPolicy;
 
-use super::security;
+use super::{hls, security};
 
 const RELATIVE_BASE_SOFT_CAP: usize = 256;
 const RELATIVE_BASE_HARD_CAP: usize = 512;
@@ -54,10 +54,22 @@ impl TargetResolver {
         query: &str,
         target_param: Option<&str>,
     ) -> Option<RelayTarget> {
+        if let Some(bound) = hls::route(path) {
+            let mut url = hls::bound_target(bound, query)?;
+            deduplicate_hls_directives(&mut url);
+            return Some(RelayTarget {
+                url: url.to_string(),
+                kind: TargetKind::Target,
+            });
+        }
         if let Some(param) = target_param.filter(|p| !p.is_empty()) {
-            let url = b64::decode(param).unwrap_or_default();
+            let mut url = b64::decode(param).unwrap_or_default();
+            if let Ok(mut parsed) = Url::parse(&url) {
+                forward_hls_directives(&mut parsed, query);
+                url = parsed.to_string();
+            }
             if let Ok(parsed) = security::check_target_url(policy, &url) {
-                self.remember_base(path, &parsed);
+                self.save_base(path, &parsed);
             }
             return Some(RelayTarget {
                 url,
@@ -80,16 +92,17 @@ impl TargetResolver {
             .len()
     }
 
-    fn remember_base(&self, local_path: &str, target: &Url) {
+    fn save_base(&self, local_path: &str, target: &Url) {
         let Ok(base) = target.join(".") else {
             return;
         };
         let prefix = local_prefix_for_path(local_path);
         let key = prefix.to_ascii_lowercase();
         let mut bases = self.bases.lock().unwrap_or_else(|e| e.into_inner());
-        if !bases.by_prefix.contains_key(&key) {
-            bases.order.push_back(key.clone());
+        if bases.by_prefix.contains_key(&key) {
+            return;
         }
+        bases.order.push_back(key.clone());
         bases.by_prefix.insert(key, (prefix, base.to_string()));
         while bases.by_prefix.len() > RELATIVE_BASE_HARD_CAP {
             let Some(old) = bases.order.pop_front() else {
@@ -112,6 +125,51 @@ impl TargetResolver {
             .max_by_key(|(prefix, _)| prefix.len())
             .cloned()
     }
+}
+
+fn forward_hls_directives(url: &mut Url, query: &str) {
+    let directives: Vec<_> = query
+        .trim_start_matches('?')
+        .split('&')
+        .filter(|field| hls::directive(field).is_some())
+        .collect();
+    if directives.is_empty() {
+        return;
+    }
+    let mut fields: Vec<_> = url
+        .query()
+        .into_iter()
+        .flat_map(|query| query.split('&'))
+        .filter(|field| {
+            hls::directive(field).is_none_or(|name| {
+                !directives
+                    .iter()
+                    .any(|new| hls::directive(new) == Some(name))
+            })
+        })
+        .collect();
+    fields.extend(directives);
+    let merged = fields.join("&");
+    url.set_query(Some(&merged));
+    deduplicate_hls_directives(url);
+}
+
+fn deduplicate_hls_directives(url: &mut Url) {
+    let Some(query) = url
+        .query()
+        .filter(|query| query.contains("_HLS_") || query.contains('%'))
+    else {
+        return;
+    };
+    let mut seen = HashSet::new();
+    let mut fields: Vec<_> = query
+        .split('&')
+        .rev()
+        .filter(|field| hls::directive(field).is_none_or(|name| seen.insert(name)))
+        .collect();
+    fields.reverse();
+    let query = fields.join("&");
+    url.set_query(Some(&query));
 }
 
 pub fn local_prefix_for_path(path: &str) -> String {

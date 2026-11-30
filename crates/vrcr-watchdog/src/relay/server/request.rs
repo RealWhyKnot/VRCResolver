@@ -1,5 +1,7 @@
 use super::*;
 use crate::relay::upstream::UpstreamError;
+use crate::stats::RelayKind;
+use http::header::{IF_MODIFIED_SINCE, IF_NONE_MATCH};
 
 const DIRECT_HEADER_DEADLINE: Duration = Duration::from_secs(3);
 
@@ -69,6 +71,9 @@ pub(super) async fn handle(
 
         return match manifest {
             Some(body) => {
+                if method == Method::GET {
+                    inner.deps.activity.record_get(&path, (inner.deps.now)());
+                }
                 let size = u64::try_from(body.len()).unwrap_or(u64::MAX);
                 let shape = manifest::LocalizeResult {
                     bytes_in: size,
@@ -114,14 +119,13 @@ pub(super) async fn handle(
         .deps
         .policy
         .read()
-        .unwrap_or_else(|e| e.into_inner())
+        .unwrap_or_else(|error| error.into_inner())
         .clone();
     let raw_query = req.uri().query().unwrap_or_default();
-    let query = if raw_query.is_empty() {
-        String::new()
-    } else {
-        format!("?{raw_query}")
-    };
+    let query = req
+        .uri()
+        .query()
+        .map_or_else(String::new, |query| format!("?{query}"));
     let target_param = query_value(raw_query, "target");
     let Some(target) = inner
         .targets
@@ -146,10 +150,16 @@ pub(super) async fn handle(
         .host_str()
         .is_some_and(|h| policy.is_first_party_host(h));
     inner.deps.stats.record_relay_request(upstream_class);
+    if method == Method::GET {
+        inner.deps.activity.record_get(&path, (inner.deps.now)());
+    }
 
     let mut ex = Exchange {
+        retry_attempt: None,
+        response_kind: None,
         method: method.clone(),
         path,
+        player_query: raw_query.to_owned(),
         target: target.url.clone(),
         upstream_class,
         started,
@@ -178,22 +188,30 @@ pub(super) async fn handle(
         url: target_url,
         headers: headers::forward_request_headers(req.headers()),
     };
-    let eligible = matches!(
-        hitch::relay_kind(&ex.sample(0, None)),
-        crate::stats::RelayKind::Manifest | crate::stats::RelayKind::Segment
-    );
+    if hls::route(&ex.path).is_some() {
+        headers::retain_playback_headers(&mut outbound.headers);
+    }
+    let request_kind = hitch::relay_kind(&ex.sample(0, None));
+    let known_playback_type = request_kind != crate::stats::RelayKind::Other;
     let playback = crate::relay::activity::play_id(&ex.path)
         .unwrap_or_default()
         .to_owned();
     let key = crate::relay::retry::key(&playback, &ex.target, &method, &outbound.headers);
-    let direct = eligible
+    let direct = known_playback_type
         .then(|| inner.slow.direct_origin(&playback, &ex.target))
         .flatten()
-        .map(|url| UpstreamRequest {
-            method: method.clone(),
-            url,
-            headers: outbound.headers.clone(),
+        .map(|url| {
+            let mut headers = outbound.headers.clone();
+            if url.origin() != outbound.url.origin() {
+                super::headers::retain_playback_headers(&mut headers);
+            }
+            UpstreamRequest {
+                method: method.clone(),
+                url,
+                headers,
+            }
         });
+    let variant_headers = outbound.headers.clone();
     outbound.headers.insert(
         "x-request-id",
         HeaderValue::from_str(&ex.req_id).expect("generated request id"),
@@ -205,8 +223,9 @@ pub(super) async fn handle(
         complete: false,
     };
     let now = (inner.deps.now)();
-    let retired = eligible && inner.retries.is_retired(&playback, now);
-    let cached = eligible.then(|| inner.retries.get(&key, now)).flatten();
+    let retired = inner.retries.is_retired(&playback, now);
+    let cached = inner.retries.get(&key, now);
+    let mut prepared_manifest = false;
     let mut resp = if retired {
         ex.suppressed = true;
         ex.retry_reason = Some(crate::relay::retry::RECREATE.to_owned());
@@ -216,43 +235,43 @@ pub(super) async fn handle(
         ex.retry_reason = Some(answer.reason.to_owned());
         retry::response(answer)
     } else {
+        ex.retry_attempt = Some(inner.retries.begin(&key, &playback));
         let sent = tokio::select! {
             () = inner.shutdown.cancelled() => { attempt.sample.failure = Some("shutdown".to_owned()); attempt.sample.player_status = 503; return status_only(StatusCode::SERVICE_UNAVAILABLE) },
-            r = tokio::time::timeout(inner.header_deadline, send_preferring_direct(&inner, direct, outbound, &playback)) => r,
+            response = tokio::time::timeout(inner.header_deadline, send_player_response(&inner, direct, outbound, &playback, &ex, request_kind)) => response,
         };
         match sent {
             Err(_) => {
                 attempt.complete = true;
                 ex.player_status = 504;
                 if upstream_class {
-                    inner.deps.stats.playback.playback_error(
-                        &ex.path,
+                    report_playback_error(
+                        &inner,
+                        &ex,
                         &vrcr_shared::console::PlaybackError::Timeout,
-                        &inner.deps.ux,
                     );
                 }
-                inner.record_hitch(&ex.sample(0, Some("upstream_timeout")));
+                inner.record_exchange(&ex, &ex.sample(0, Some("upstream_timeout")));
                 return status_only(StatusCode::GATEWAY_TIMEOUT);
             }
-            Ok(Err(e)) => {
+            Ok(Err(error)) => {
                 attempt.complete = true;
                 ex.player_status = 502;
                 if upstream_class {
-                    let error = match e.kind {
+                    let error = match error.kind {
                         "timeout" => vrcr_shared::console::PlaybackError::Timeout,
                         "connect_error" => vrcr_shared::console::PlaybackError::Unreachable,
                         _ => vrcr_shared::console::PlaybackError::proxy("request_failed"),
                     };
-                    inner
-                        .deps
-                        .stats
-                        .playback
-                        .playback_error(&ex.path, &error, &inner.deps.ux);
+                    report_playback_error(&inner, &ex, &error);
                 }
-                inner.record_hitch(&ex.sample(0, Some(e.kind)));
+                inner.record_exchange(&ex, &ex.sample(0, Some(error.kind)));
                 return status_only(StatusCode::BAD_GATEWAY);
             }
-            Ok(Ok(r)) => r,
+            Ok(Ok((response, prepared))) => {
+                prepared_manifest = prepared;
+                response
+            }
         }
     };
     let playback_error = if !ex.suppressed
@@ -266,75 +285,91 @@ pub(super) async fn handle(
     } else {
         None
     };
-    if eligible && !ex.suppressed {
-        if resp.status.is_success() {
-            inner.retries.clear(&key);
-        } else if matches!(resp.status.as_u16(), 404 | 410 | 429 | 502 | 503 | 504) {
-            ex.status = resp.status.as_u16();
-            if let Some(id) = headers::first_header(&resp.headers, "x-stream-id") {
-                ex.stream_id = crate::diagnostics::token(&id);
+    let content_type = headers::first_header(&resp.headers, "content-type");
+    let media_type = if resp.status.is_success() {
+        content_type.as_deref()
+    } else {
+        None
+    };
+    let response_kind = response_kind(&ex, media_type, request_kind);
+    if resp.status.is_success() {
+        inner.validators.observe(
+            &playback,
+            &ex.target,
+            &variant_headers,
+            &resp.headers,
+            response_kind != RelayKind::Manifest,
+        );
+    }
+    let retry_attempt = ex.retry_attempt.take();
+    if let Some(retry_attempt) = &retry_attempt
+        && matches!(resp.status.as_u16(), 404 | 410 | 429 | 502 | 503 | 504)
+    {
+        ex.status = resp.status.as_u16();
+        if let Some(id) = headers::first_header(&resp.headers, "x-stream-id") {
+            ex.stream_id = crate::diagnostics::token(&id);
+        }
+        let trusted = resp.direct
+            && inner
+                .deps
+                .stats
+                .playback
+                .trusts_origin(&ex.path, &ex.target);
+        let header_reason = if trusted {
+            crate::relay::retry::reason(&resp.headers, &[])
+        } else {
+            "upstream_status"
+        };
+        let can_inspect = trusted || response_kind != crate::stats::RelayKind::Other;
+        let (received, body) = if !can_inspect {
+            (resp, None)
+        } else if method == Method::HEAD || header_reason == crate::relay::retry::RECREATE {
+            (resp, (method == Method::HEAD).then(Bytes::new))
+        } else {
+            tokio::select! {
+                () = inner.shutdown.cancelled() => return status_only(StatusCode::SERVICE_UNAVAILABLE),
+                inspected = retry::inspect(resp) => inspected,
             }
-            let trusted = resp.direct
-                && inner
-                    .deps
-                    .stats
-                    .playback
-                    .trusts_origin(&ex.path, &ex.target);
-            let header_reason = if trusted {
-                crate::relay::retry::reason(&resp.headers, &[])
-            } else {
-                "upstream_status"
-            };
-            let (received, body) = if method == Method::HEAD
-                || header_reason == crate::relay::retry::RECREATE
+        };
+        resp = received;
+        let reason = if trusted {
+            crate::relay::retry::reason(&resp.headers, body.as_deref().unwrap_or_default())
+        } else {
+            "upstream_status"
+        };
+        if reason != "upstream_status" || matches!(resp.status.as_u16(), 429 | 502 | 503 | 504) {
+            ex.retry_reason = Some(reason.to_owned());
+        }
+        if reason == crate::relay::retry::RECREATE {
+            if retry_attempt
+                .while_current(|| inner.retire(&mut ex, &playback))
+                .is_some()
             {
-                (resp, (method == Method::HEAD).then(Bytes::new))
-            } else {
-                tokio::select! {
-                    () = inner.shutdown.cancelled() => return status_only(StatusCode::SERVICE_UNAVAILABLE),
-                    inspected = retry::inspect(resp) => inspected,
-                }
-            };
-            resp = received;
-            let reason = if trusted {
-                crate::relay::retry::reason(&resp.headers, body.as_deref().unwrap_or_default())
-            } else {
-                "upstream_status"
-            };
-            if reason != "upstream_status" || matches!(resp.status.as_u16(), 429 | 502 | 503 | 504)
-            {
-                ex.retry_reason = Some(reason.to_owned());
-            }
-            if reason == crate::relay::retry::RECREATE {
-                inner.retire(&mut ex, &playback);
                 resp = retry::terminal();
-            } else if let Some(body) = body {
-                let now = (inner.deps.now)();
-                if let Some(delay) =
-                    crate::relay::retry::delay(resp.status.as_u16(), reason, &resp.headers, now)
-                {
-                    let answer = crate::relay::retry::Answer {
-                        status: resp.status,
-                        headers: resp.headers.clone(),
-                        body,
-                        reason,
-                        until: now + delay,
-                    };
-                    if inner.retries.confirmed(&key, &answer, now) {
-                        inner.retries.put(key, answer, now);
-                    }
-                }
+            }
+        } else if let Some(body) = body
+            && (response_kind != crate::stats::RelayKind::Other || reason != "upstream_status")
+        {
+            let now = (inner.deps.now)();
+            if let Some(delay) =
+                crate::relay::retry::delay(resp.status.as_u16(), reason, &resp.headers, now)
+            {
+                let answer = crate::relay::retry::Answer {
+                    status: resp.status,
+                    headers: resp.headers.clone(),
+                    body,
+                    reason,
+                    until: now + delay,
+                };
+                retry_attempt.failed(answer, now);
             }
         }
     }
+    ex.retry_attempt = retry_attempt;
     if (resp.status.is_client_error() || resp.status.is_server_error())
         && let Some(error) = playback_error
     {
-        inner
-            .deps
-            .stats
-            .playback
-            .playback_error(&ex.path, &error, &inner.deps.ux);
+        report_playback_error(&inner, &ex, &error);
     }
     attempt.complete = true;
     ex.header_ms = ms(ex.started.elapsed());
@@ -350,15 +385,135 @@ pub(super) async fn handle(
     ex.lazy_wait_ms = headers::long_header(&resp.headers, "x-lazy-hls-wait-ms");
     ex.lazy_generator = headers::first_header(&resp.headers, "x-lazy-hls-generator");
 
-    let is_head = method == Method::HEAD;
+    ex.response_kind = Some(response_kind);
     let content_type = headers::first_header(&resp.headers, "content-type");
-    if !is_head
-        && resp.status.is_success()
-        && manifest::is_likely_manifest(&ex.path, &ex.target, content_type.as_deref())
-    {
-        return respond_manifest(&inner, ex, resp, policy, content_type, guard, abort);
+    if method == Method::GET && response_kind == crate::stats::RelayKind::Manifest {
+        let localize = prepared_manifest
+            || tokio::select! {
+                () = inner.shutdown.cancelled() => return status_only(StatusCode::SERVICE_UNAVAILABLE),
+                localize = prepare_manifest(&mut resp, inner.manifest_deadline) => localize,
+            };
+        if localize {
+            resp.status = StatusCode::OK;
+            ex.player_status = StatusCode::OK.as_u16();
+            return respond_manifest(&inner, ex, resp, policy, content_type, guard, abort);
+        }
     }
-    respond_stream(&inner, ex, resp, content_type, is_head, guard, abort)
+    let has_body = method != Method::HEAD
+        && !matches!(
+            resp.status,
+            StatusCode::NOT_MODIFIED | StatusCode::NO_CONTENT
+        );
+    respond_stream(&inner, ex, resp, content_type, has_body, guard, abort)
+}
+
+fn report_playback_error(
+    inner: &Inner,
+    exchange: &Exchange,
+    error: &vrcr_shared::console::PlaybackError,
+) {
+    let report = || {
+        inner
+            .deps
+            .stats
+            .playback
+            .playback_error(&exchange.path, error, &inner.deps.ux)
+    };
+    if let Some(attempt) = &exchange.retry_attempt {
+        attempt.while_current(report);
+    } else {
+        report();
+    }
+}
+
+async fn prepare_manifest(response: &mut UpstreamResponse, deadline: Duration) -> bool {
+    if response.status == StatusCode::PARTIAL_CONTENT
+        && let Some(length) = range::complete_length(&response.headers)
+    {
+        return range::prepare_manifest(response, length, deadline.min(Duration::from_secs(1)))
+            .await;
+    }
+    response.status == StatusCode::OK
+}
+
+fn response_kind(
+    exchange: &Exchange,
+    content_type: Option<&str>,
+    fallback: RelayKind,
+) -> RelayKind {
+    let media = content_type
+        .and_then(|kind| kind.split(';').next())
+        .map(str::trim)
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if manifest::is_likely_manifest("", "", Some(&media)) {
+        RelayKind::Manifest
+    } else if media.starts_with("video/") || media.starts_with("audio/") {
+        RelayKind::Segment
+    } else if manifest::is_likely_manifest(&exchange.path, &exchange.target, None) {
+        RelayKind::Manifest
+    } else {
+        fallback
+    }
+}
+
+async fn send_player_response(
+    inner: &Inner,
+    direct: Option<UpstreamRequest>,
+    outbound: UpstreamRequest,
+    playback: &str,
+    exchange: &Exchange,
+    request_kind: RelayKind,
+) -> Result<(UpstreamResponse, bool), UpstreamError> {
+    let conditional_headers = outbound.headers.clone();
+    let unconditional = (outbound.headers.contains_key(IF_NONE_MATCH)
+        || outbound.headers.contains_key(IF_MODIFIED_SINCE))
+    .then(|| {
+        let mut request = outbound.clone();
+        request.headers.remove(IF_NONE_MATCH);
+        request.headers.remove(IF_MODIFIED_SINCE);
+        request
+    });
+    let response = send_preferring_direct(inner, direct, outbound, playback).await?;
+    let Some(unconditional) = unconditional.filter(|_| response.status == StatusCode::NOT_MODIFIED)
+    else {
+        return Ok((response, false));
+    };
+    if let Some(content_type) = headers::first_header(&response.headers, "content-type")
+        && response_kind(exchange, Some(&content_type), request_kind) != RelayKind::Manifest
+    {
+        return Ok((response, false));
+    }
+    if inner.validators.unchanged(
+        playback,
+        &exchange.target,
+        &conditional_headers,
+        &response.headers,
+    ) {
+        return Ok((response, false));
+    }
+    let mut refreshed = inner.deps.upstream.send(unconditional).await?;
+    if refreshed.status == StatusCode::NOT_MODIFIED {
+        return Err(UpstreamError::new(
+            "invalid_revalidation",
+            "upstream returned 304 without a revalidation condition",
+        ));
+    }
+    let content_type = headers::first_header(&refreshed.headers, "content-type");
+    if !refreshed.status.is_success() {
+        return Ok((refreshed, false));
+    }
+    let transformed = response_kind(exchange, content_type.as_deref(), request_kind)
+        == RelayKind::Manifest
+        && if exchange.method == Method::HEAD {
+            refreshed.status == StatusCode::OK
+        } else {
+            prepare_manifest(&mut refreshed, inner.manifest_deadline).await
+        };
+    if transformed {
+        return Ok((refreshed, true));
+    }
+    Ok((response, false))
 }
 
 async fn send_preferring_direct(

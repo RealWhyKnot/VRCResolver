@@ -15,16 +15,11 @@ impl<M: Mesh> Ipc<M> {
                 .playback
                 .take_master_only(&req.url, &req.id, SystemTime::now())
         {
-            let next = match hint.record_non_avpro_rejection(&req.url) {
-                og_hint::Rejection::TryUnity => "unity".to_owned(),
-                og_hint::Rejection::Native(lease) => {
-                    format!("native og_hint={}", og_hint::lease_label(lease))
-                }
-            };
+            hint.record_player_rejection(&req.url, None);
             self.ux.log_write(
                 Component::Ipc,
                 &format!(
-                    "player never asked past the HLS master playlist id={} host={host} next={next}",
+                    "player never asked past the HLS master playlist id={} host={host} next=unity",
                     req.id
                 ),
             );
@@ -40,9 +35,6 @@ impl<M: Mesh> Ipc<M> {
                     req.id
                 ),
             );
-        }
-        if req.player == Some(Player::Unity) {
-            hint.unity_served(&req.url);
         }
     }
 }

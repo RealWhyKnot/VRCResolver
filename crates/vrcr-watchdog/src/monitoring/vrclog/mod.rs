@@ -18,9 +18,10 @@ use vrcr_shared::source_url;
 use vrcr_shared::trust_gateway::{GATEWAY_HOST, extract_target, is_local_gateway_host};
 use vrcr_shared::wire::feedback;
 
+use self::startup::Stall;
 use self::untrusted_url::UntrustedUrlState;
 use crate::clock::Now;
-use crate::emitted::{EmittedUrls, Origin};
+use crate::emitted::{EmittedUrls, Origin, ServedDelivery};
 use crate::health::{self, HealthGate, Transition};
 use crate::ipc::{Feedback, Mesh};
 use crate::local;
@@ -53,6 +54,12 @@ static SWITCHED_RESOLUTION: LazyLock<Regex> = LazyLock::new(|| {
 static AVPRO_STATE_RESOLUTION: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\bfwidth=([0-9]{2,5})\b.*\bfheight=([0-9]{2,5})\b")
         .unwrap_or_else(|e| panic!("{e}"))
+});
+static AVPRO_PLAYBACK_RESOLUTION: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?i)\[AVProVideo\] Using playback path:[^\r\n(]*\(([0-9]{2,5})x([0-9]{2,5})@[0-9]+(?:\.[0-9]+)?\)",
+    )
+    .unwrap_or_else(|error| panic!("{error}"))
 });
 static AUDIO_DEVICE_COUNT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"uSpeak: SetInputDevice [0-9]+ \(([0-9]+) total").unwrap_or_else(|e| panic!("{e}"))
@@ -168,11 +175,6 @@ struct Tail {
     untrusted_urls: UntrustedUrlState,
 }
 
-struct Stall {
-    url: String,
-    at: SystemTime,
-}
-
 struct Playing {
     url: String,
     opened_at: SystemTime,
@@ -201,16 +203,18 @@ fn parse_resolution(w: &str, h: &str) -> Option<(i32, i32)> {
 }
 
 pub fn parse_observed_resolution(line: &str) -> Option<(i32, i32)> {
-    if line.trim().is_empty() {
-        return None;
+    for pattern in [
+        &AVPRO_PLAYBACK_RESOLUTION,
+        &SWITCHED_RESOLUTION,
+        &AVPRO_STATE_RESOLUTION,
+    ] {
+        if let Some(captures) = pattern.captures(line)
+            && let Some(resolution) = parse_resolution(&captures[1], &captures[2])
+        {
+            return Some(resolution);
+        }
     }
-    if let Some(c) = SWITCHED_RESOLUTION.captures(line)
-        && let Some(r) = parse_resolution(&c[1], &c[2])
-    {
-        return Some(r);
-    }
-    let c = AVPRO_STATE_RESOLUTION.captures(line)?;
-    parse_resolution(&c[1], &c[2])
+    None
 }
 
 fn elapsed_ms(start: SystemTime, now: SystemTime) -> i32 {
@@ -323,28 +327,10 @@ impl VrcLogMonitor {
         self.deps.policy.read().unwrap_or_else(|e| e.into_inner())
     }
 
-    pub fn origin(&self, url: &str) -> Option<Origin> {
-        if url.trim().is_empty() {
-            return None;
-        }
-        self.deps
-            .emitted
-            .as_ref()
-            .and_then(|map| map.origin_by_url(url))
-            .or_else(|| {
-                self.deps
-                    .cache
-                    .as_ref()
-                    .and_then(|c| c.source_url_for_resolved(url))
-                    .map(|source_url| Origin {
-                        source_url,
-                        correlation_id: None,
-                    })
-            })
-    }
-
     fn is_attributed(&self, url: &str) -> bool {
-        !url.is_empty() && (self.policy().is_playback_proxy_url(url) || self.origin(url).is_some())
+        !url.is_empty()
+            && (self.policy().is_playback_proxy_url(&self.canonical(url))
+                || self.origin(url).is_some())
     }
 
     fn confirm_route(&self, url: &str) {
@@ -378,10 +364,6 @@ impl VrcLogMonitor {
             .as_ref()?
             .playback
             .source_for_path(parsed.path())
-    }
-
-    fn stall_matches(&self, stall: &Stall, line_url: &str) -> bool {
-        self.opened_matches(&stall.url, line_url)
     }
 
     fn confirm_playback(&self, url: &str) {
@@ -593,4 +575,5 @@ fn read_from(path: &Path, offset: u64) -> Option<Vec<u8>> {
 
 mod non_avpro;
 mod playback;
+mod startup;
 mod untrusted_url;

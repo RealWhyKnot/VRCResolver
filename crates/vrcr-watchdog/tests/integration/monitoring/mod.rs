@@ -189,6 +189,7 @@ impl Rig {
             player: Some("avpro"),
             format_arg: None,
             max_height: Some(1080),
+            ..Key::default()
         };
         assert!(cache.store(&key, &resp).is_some());
     }
@@ -268,4 +269,5 @@ mod performance_cases;
 
 mod playback_cases;
 mod setup_hint_cases;
+mod startup_cases;
 mod untrusted_url_cases;

@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
+use std::time::SystemTime;
 
 use url::Url;
 use vrcr_shared::trust_gateway::GATEWAY_HOST;
@@ -14,7 +15,12 @@ pub struct RelayActivity {
 #[derive(Default)]
 struct Seen {
     order: u64,
-    plays: HashMap<String, u64>,
+    plays: HashMap<String, Visit>,
+}
+
+struct Visit {
+    order: u64,
+    get: Option<SystemTime>,
 }
 
 impl RelayActivity {
@@ -26,19 +32,63 @@ impl RelayActivity {
         let Some(id) = play_id(path) else {
             return;
         };
-        let mut seen = self.seen.lock().unwrap_or_else(|e| e.into_inner());
+        let mut seen = self.seen.lock().unwrap_or_else(|error| error.into_inner());
         seen.order += 1;
         let order = seen.order;
-        seen.plays.insert(id.to_owned(), order);
+        seen.plays
+            .entry(id.to_owned())
+            .and_modify(|visit| visit.order = order)
+            .or_insert(Visit { order, get: None });
         if seen.plays.len() > MAX_TRACKED {
-            let mut by_age: Vec<(u64, String)> =
-                seen.plays.iter().map(|(k, v)| (*v, k.clone())).collect();
+            let mut by_age: Vec<(u64, String)> = seen
+                .plays
+                .iter()
+                .map(|(key, visit)| (visit.order, key.clone()))
+                .collect();
             by_age.sort_unstable();
             let drop = seen.plays.len() - MAX_TRACKED / 2;
             for (_, key) in by_age.into_iter().take(drop) {
                 seen.plays.remove(&key);
             }
         }
+    }
+
+    pub fn record_get(&self, path: &str, now: SystemTime) {
+        self.record(path);
+        let Some(id) = play_id(path) else {
+            return;
+        };
+        if let Some(visit) = self
+            .seen
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .plays
+            .get_mut(id)
+        {
+            visit.get = Some(now);
+        }
+    }
+
+    pub fn get_since(&self, opened_url: &str, since: SystemTime) -> bool {
+        let Ok(url) = Url::parse(opened_url) else {
+            return false;
+        };
+        if !url
+            .host_str()
+            .is_some_and(|host| host.eq_ignore_ascii_case(GATEWAY_HOST))
+        {
+            return false;
+        }
+        let Some(id) = play_id(url.path()) else {
+            return false;
+        };
+        self.seen
+            .lock()
+            .unwrap_or_else(|error| error.into_inner())
+            .plays
+            .get(id)
+            .and_then(|visit| visit.get)
+            .is_some_and(|at| at >= since)
     }
 
     pub fn wedged_port(&self, opened_url: &str) -> Option<u16> {
@@ -48,14 +98,14 @@ impl RelayActivity {
         }
         let id = play_id(url.path())?;
         let port = url.port_or_known_default()?;
-        let seen = self.seen.lock().unwrap_or_else(|e| e.into_inner());
+        let seen = self.seen.lock().unwrap_or_else(|error| error.into_inner());
         (!seen.plays.contains_key(id)).then_some(port)
     }
 
     pub fn tracked(&self) -> usize {
         self.seen
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(|error| error.into_inner())
             .plays
             .len()
     }

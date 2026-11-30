@@ -54,6 +54,7 @@ impl Upstream for PacedPlaylist {
                 headers.insert("content-length", HeaderValue::from(length));
             }
             Ok(UpstreamResponse {
+                final_url: None,
                 direct: false,
                 status: StatusCode::OK,
                 headers,

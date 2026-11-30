@@ -5,6 +5,7 @@ use std::time::{Duration, SystemTime};
 use vrcr_shared::source_url;
 
 use crate::clock::{self, Now};
+use crate::emitted::ServedDelivery;
 
 pub const LEASES: [Duration; 3] = [
     Duration::from_secs(5 * 60),
@@ -29,11 +30,11 @@ struct Entry {
     last_strike: SystemTime,
 }
 
-#[derive(Clone, Copy)]
 struct UnityRoute {
     until: SystemTime,
     rejected: bool,
-    served: bool,
+    served: Option<ServedDelivery>,
+    served_session: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,21 +81,7 @@ impl OgFallbackHint {
         let key = key(source_url)?;
         let now = (self.now)();
         let mut st = self.state();
-        let entry = st.entries.entry(key).or_insert(Entry {
-            until: now,
-            strikes: 0,
-            last_strike: now,
-        });
-        if entry.strikes > 0 && elapsed(entry.last_strike, now) >= STRIKE_MEMORY {
-            entry.strikes = 0;
-        }
-        if entry.strikes == 0 || elapsed(entry.last_strike, now) >= STRIKE_DEBOUNCE {
-            entry.strikes += 1;
-            entry.last_strike = now;
-        }
-        let lease = lease_for(entry.strikes);
-        entry.until = entry.until.max(now + lease);
-        prune(&mut st, now);
+        let lease = st.record_strike(key, now);
         drop(st);
         Some(lease)
     }
@@ -156,29 +143,80 @@ impl OgFallbackHint {
     }
 
     pub fn record_non_avpro_rejection(&self, source_url: &str) -> Rejection {
-        let Some(key) = key(source_url) else {
-            return Rejection::Native(None);
-        };
+        self.record_player_rejection(source_url, Some(source_url))
+            .map_or(Rejection::TryUnity, |(next, _)| next)
+    }
+
+    pub(crate) fn record_current_unity_rejection(
+        &self,
+        observed_url: &str,
+        is_recent: impl FnOnce(&str) -> bool,
+    ) -> Option<(Rejection, ServedDelivery)> {
+        let session = vrcr_shared::trust_gateway::session(observed_url)?;
+        let resolved = vrcr_shared::trust_gateway::extract_target(observed_url)?;
         let now = (self.now)();
         let mut st = self.state();
-        let route = st.unity.get(&key).copied().filter(|r| r.until > now);
-        if route.is_some_and(|r| r.served) {
-            drop(st);
-            return Rejection::Native(self.record_load_failure(source_url));
+        let (key, route) = st.unity.iter_mut().find(|(_, route)| {
+            route.until > now
+                && route.served_session.as_deref() == Some(&session)
+                && route
+                    .served
+                    .as_ref()
+                    .is_some_and(|served| served.resolved_url == resolved)
+        })?;
+        if !is_recent(&route.served.as_ref()?.source_url) {
+            return None;
         }
-        if route.is_none_or(|r| !r.rejected) {
-            st.unity.insert(
-                key,
-                UnityRoute {
-                    until: now + UNITY_ROUTE_TTL,
-                    rejected: true,
-                    served: false,
-                },
-            );
-            prune(&mut st, now);
-        }
+        let key = key.clone();
+        let served = route.served.take()?;
+        let lease = st.record_strike(key, now);
         drop(st);
-        Rejection::TryUnity
+        Some((Rejection::Native(Some(lease)), served))
+    }
+
+    pub(crate) fn record_player_rejection(
+        &self,
+        source_url: &str,
+        observed_url: Option<&str>,
+    ) -> Option<(Rejection, Option<ServedDelivery>)> {
+        let Some(key) = key(source_url) else {
+            return Some((Rejection::Native(None), None));
+        };
+        let now = (self.now)();
+        let session = observed_url.and_then(vrcr_shared::trust_gateway::session);
+        let mut st = self.state();
+        let route = st.unity.entry(key.clone()).or_insert(UnityRoute {
+            until: now + UNITY_ROUTE_TTL,
+            rejected: true,
+            served: None,
+            served_session: None,
+        });
+        if route.served_session.is_some() && session.is_some() {
+            return None;
+        }
+        if route.until <= now {
+            *route = UnityRoute {
+                until: now + UNITY_ROUTE_TTL,
+                rejected: true,
+                served: None,
+                served_session: None,
+            };
+        }
+        if let (Some(observed), Some(served)) = (observed_url, route.served.as_ref()) {
+            let canonical = vrcr_shared::trust_gateway::extract_target(observed);
+            let observed = canonical.as_deref().unwrap_or(observed);
+            if observed != served.resolved_url && !source_url::same_source(observed, source_url) {
+                return None;
+            }
+            let served = route.served.take();
+            let lease = st.record_strike(key, now);
+            drop(st);
+            return Some((Rejection::Native(Some(lease)), served));
+        }
+        route.rejected = true;
+        prune(&mut st, now);
+        drop(st);
+        Some((Rejection::TryUnity, None))
     }
 
     pub fn prefers_unity(&self, source_url: &str) -> bool {
@@ -192,8 +230,24 @@ impl OgFallbackHint {
             .is_some_and(|route| route.until > now && route.rejected)
     }
 
-    pub fn unity_served(&self, source_url: &str) {
-        let Some(key) = key(source_url) else {
+    pub fn unity_served(&self, source_url: &str, resolved_url: &str) {
+        self.unity_served_for_request(
+            ServedDelivery {
+                source_url: source_url.to_owned(),
+                resolved_url: resolved_url.to_owned(),
+                correlation_id: None,
+                candidate: None,
+            },
+            None,
+        );
+    }
+
+    pub(crate) fn unity_served_for_request(
+        &self,
+        delivery: ServedDelivery,
+        request_id: Option<&str>,
+    ) {
+        let Some(key) = key(&delivery.source_url) else {
             return;
         };
         let now = (self.now)();
@@ -201,9 +255,14 @@ impl OgFallbackHint {
         let route = st.unity.entry(key).or_insert(UnityRoute {
             until: now,
             rejected: false,
-            served: false,
+            served: None,
+            served_session: None,
         });
-        route.served = true;
+        if route.until <= now {
+            route.rejected = false;
+        }
+        route.served = Some(delivery);
+        route.served_session = request_id.map(vrcr_shared::trust_gateway::session_id);
         route.until = route.until.max(now + UNITY_ROUTE_TTL);
         prune(&mut st, now);
         drop(st);
@@ -216,6 +275,27 @@ impl OgFallbackHint {
             .values()
             .filter(|e| e.until > now)
             .count()
+    }
+}
+
+impl State {
+    fn record_strike(&mut self, key: String, now: SystemTime) -> Duration {
+        let entry = self.entries.entry(key).or_insert(Entry {
+            until: now,
+            strikes: 0,
+            last_strike: now,
+        });
+        if entry.strikes > 0 && elapsed(entry.last_strike, now) >= STRIKE_MEMORY {
+            entry.strikes = 0;
+        }
+        if entry.strikes == 0 || elapsed(entry.last_strike, now) >= STRIKE_DEBOUNCE {
+            entry.strikes += 1;
+            entry.last_strike = now;
+        }
+        let lease = lease_for(entry.strikes);
+        entry.until = entry.until.max(now + lease);
+        prune(self, now);
+        lease
     }
 }
 

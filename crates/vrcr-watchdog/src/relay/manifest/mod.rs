@@ -1,5 +1,10 @@
+mod bindings;
 mod entities;
+mod lines;
 
+use lines::{LineSplitter, read_lines};
+
+pub(crate) use bindings::Binding;
 pub use entities::html_decode;
 
 use std::borrow::Cow;
@@ -22,7 +27,6 @@ pub const MAX_MANIFEST_BYTES: u64 = 64 * 1024 * 1024;
 pub const DEFAULT_CONTENT_TYPE: &str = "application/vnd.apple.mpegurl";
 
 const FLUSH_THRESHOLD: usize = 8 * 1024;
-const BOM: &[u8] = b"\xEF\xBB\xBF";
 
 static ABSOLUTE_URL: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"(?i)https?://[^\s"'<>]+"#).unwrap_or_else(|e| panic!("{e}")));
@@ -124,7 +128,7 @@ where
     S: Stream<Item = io::Result<Bytes>> + Unpin,
     W: ManifestSink,
 {
-    localize_stream_with_ending(policy, input, out, max_bytes, b"\n").await
+    localize_stream_with_ending(policy, input, out, max_bytes, b"\n", None).await
 }
 
 async fn localize_stream_with_ending<S, W>(
@@ -133,12 +137,14 @@ async fn localize_stream_with_ending<S, W>(
     out: &mut W,
     max_bytes: u64,
     ending: &[u8],
+    binding: Option<Binding<'_>>,
 ) -> io::Result<LocalizeResult>
 where
     S: Stream<Item = io::Result<Bytes>> + Unpin,
     W: ManifestSink,
 {
     let mut result = LocalizeResult::default();
+    let mut binding = binding.map(bindings::PlaylistBinding::new);
     let mut splitter = LineSplitter::default();
     let mut pending = BytesMut::with_capacity(FLUSH_THRESHOLD * 2);
     let mut first = true;
@@ -190,7 +196,11 @@ where
                 }
                 _ => {}
             }
-            let localized = localize_line(policy, &text);
+            let localized = if let Some(binding) = binding.as_mut().filter(|_| hls) {
+                binding.bind_line(policy, &text)
+            } else {
+                localize_line(policy, &text)
+            };
             if matches!(localized, Cow::Owned(_)) {
                 result.changed = true;
             }
@@ -249,6 +259,7 @@ where
         max_bytes,
         Duration::from_secs(1),
         Buffering::Unknown,
+        None,
     )
     .await
 }
@@ -266,6 +277,7 @@ pub(crate) async fn localize_relay_stream_with_budget<S, W>(
     max_bytes: u64,
     budget: Duration,
     buffering: Buffering,
+    binding: Option<Binding<'_>>,
 ) -> io::Result<LocalizeResult>
 where
     S: Stream<Item = io::Result<Bytes>> + Unpin,
@@ -298,18 +310,33 @@ where
             Some(None) => break,
             Some(Some(Err(error))) => {
                 let prefix = futures_util::stream::iter([Ok(buffered.freeze()), Err(error)]);
-                return localize_stream(policy, prefix, out, max_bytes).await;
+                return localize_stream_with_ending(policy, prefix, out, max_bytes, b"\n", binding)
+                    .await;
             }
             None => {
                 let prefix = futures_util::stream::iter([Ok(buffered.freeze())]);
-                return stream_untrimmed(policy, prefix.chain(input), out, max_bytes, "budget")
-                    .await;
+                return stream_untrimmed(
+                    policy,
+                    prefix.chain(input),
+                    out,
+                    max_bytes,
+                    "budget",
+                    binding,
+                )
+                .await;
             }
         };
         if buffered.len().saturating_add(chunk.len()) > live::MAX_INPUT_BYTES {
             let prefix = futures_util::stream::iter([Ok(buffered.freeze()), Ok(chunk)]);
-            return stream_untrimmed(policy, prefix.chain(input), out, max_bytes, "size limit")
-                .await;
+            return stream_untrimmed(
+                policy,
+                prefix.chain(input),
+                out,
+                max_bytes,
+                "size limit",
+                binding,
+            )
+            .await;
         }
         buffered.extend_from_slice(&chunk);
         splitter.push(&chunk, &mut lines);
@@ -364,6 +391,7 @@ where
                 } else {
                     "size limit"
                 },
+                binding,
             )
             .await;
         }
@@ -387,6 +415,7 @@ where
         out,
         max_bytes,
         ending,
+        binding,
     )
     .await?;
     result.bytes_in = u64::try_from(buffered.len()).unwrap_or(u64::MAX);
@@ -403,12 +432,14 @@ async fn stream_untrimmed<S, W>(
     out: &mut W,
     max_bytes: u64,
     reason: &'static str,
+    binding: Option<Binding<'_>>,
 ) -> io::Result<LocalizeResult>
 where
     S: Stream<Item = io::Result<Bytes>> + Unpin,
     W: ManifestSink,
 {
-    let mut result = localize_stream(policy, input, out, max_bytes).await?;
+    let mut result =
+        localize_stream_with_ending(policy, input, out, max_bytes, b"\n", binding).await?;
     if let Some(media) = result.media.as_mut() {
         media.untrimmed = reason;
     }
@@ -416,6 +447,9 @@ where
 }
 
 pub fn localize_line<'a>(policy: &FirstPartyPolicy, line: &'a str) -> Cow<'a, str> {
+    if line.trim_start().starts_with("#EXT-X-DEFINE:") {
+        return Cow::Borrowed(line);
+    }
     let mut localized: Cow<'a, str> = if line.contains("://") {
         rewrite_absolute_urls(policy, line)
     } else {
@@ -500,90 +534,4 @@ fn starts_with_ignore_case(s: &str, prefix: &str) -> bool {
     s.len() >= prefix.len()
         && s.is_char_boundary(prefix.len())
         && s[..prefix.len()].eq_ignore_ascii_case(prefix)
-}
-
-fn read_lines(content: &str) -> impl Iterator<Item = &str> {
-    let mut rest = content;
-    std::iter::from_fn(move || {
-        if rest.is_empty() {
-            return None;
-        }
-        match rest.find(['\r', '\n']) {
-            Some(i) => {
-                let line = &rest[..i];
-                let skip = if rest[i..].starts_with("\r\n") { 2 } else { 1 };
-                rest = &rest[i + skip..];
-                Some(line)
-            }
-            None => {
-                let line = rest;
-                rest = "";
-                Some(line)
-            }
-        }
-    })
-}
-
-#[derive(Default)]
-struct LineSplitter {
-    buf: Vec<u8>,
-    started: bool,
-    skip_lf: bool,
-}
-
-impl LineSplitter {
-    fn push(&mut self, chunk: &[u8], lines: &mut Vec<Vec<u8>>) {
-        let mut chunk = chunk;
-        if !self.started {
-            let have = self.buf.len() + chunk.len();
-            if have < BOM.len() && BOM.starts_with(&[self.buf.as_slice(), chunk].concat()) {
-                self.buf.extend_from_slice(chunk);
-                return;
-            }
-            self.started = true;
-            let mut head = std::mem::take(&mut self.buf);
-            head.extend_from_slice(chunk);
-            let body = head.strip_prefix(BOM).unwrap_or(&head).to_vec();
-            self.scan(&body, lines);
-            return;
-        }
-        if self.skip_lf {
-            self.skip_lf = false;
-            if let Some(rest) = chunk.strip_prefix(b"\n") {
-                chunk = rest;
-            }
-        }
-        self.scan(chunk, lines);
-    }
-
-    fn scan(&mut self, mut chunk: &[u8], lines: &mut Vec<Vec<u8>>) {
-        while let Some(i) = chunk.iter().position(|b| *b == b'\r' || *b == b'\n') {
-            let mut line = std::mem::take(&mut self.buf);
-            line.extend_from_slice(&chunk[..i]);
-            lines.push(line);
-            let was_cr = chunk[i] == b'\r';
-            chunk = &chunk[i + 1..];
-            if was_cr {
-                match chunk.first() {
-                    Some(b'\n') => chunk = &chunk[1..],
-                    Some(_) => {}
-                    None => self.skip_lf = true,
-                }
-            }
-        }
-        self.buf.extend_from_slice(chunk);
-    }
-
-    fn finish(&mut self, lines: &mut Vec<Vec<u8>>) {
-        if !self.started {
-            self.started = true;
-            let head = std::mem::take(&mut self.buf);
-            if head.as_slice() != BOM && !head.is_empty() {
-                self.scan(&head, lines);
-            }
-        }
-        if !self.buf.is_empty() {
-            lines.push(std::mem::take(&mut self.buf));
-        }
-    }
 }
