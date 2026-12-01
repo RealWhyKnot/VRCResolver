@@ -324,6 +324,43 @@ async fn run_prints_exactly_the_resolved_url_and_exits_zero() {
 }
 
 #[tokio::test]
+async fn run_sends_the_player_vrchat_asked_for_at_a_720_cap() {
+    for (fmt, player) in [
+        ("(mp4/best)[height<=?720][height>=?64][width>=?64]", "avpro"),
+        (
+            "(mp4/best)[height<=?720][height>=?64][width>=?64][protocol^=http]",
+            "unity",
+        ),
+        (
+            "(mp4/best)[height<=?1080][height>=?64][width>=?64][protocol^=http]",
+            "unity",
+        ),
+    ] {
+        let rig = Rig::new();
+        let mut server = StubPipe::start(
+            &rig.pipe_name,
+            Some(&resolved_line(RESOLVED)),
+            Duration::ZERO,
+        );
+        let args: Vec<String> = [
+            "--no-cache-dir",
+            "--rm-cache-dir",
+            "-f",
+            fmt,
+            "--get-url",
+            URL,
+        ]
+        .iter()
+        .map(|s| (*s).to_owned())
+        .collect();
+        assert_eq!(rig.shim().run(&args).await, 0, "{fmt}");
+        let req = server.next_line().await;
+        assert_eq!(req["player"], player, "{fmt}");
+        assert_eq!(req["vrchat_format_arg"], fmt);
+    }
+}
+
+#[tokio::test]
 async fn run_passes_first_party_playback_urls_straight_through_without_a_relay() {
     let rig = Rig::new();
     let direct = "https://vrcresolver.com/api/proxy/manifest.m3u8?q=abc";

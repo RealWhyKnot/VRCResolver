@@ -3,6 +3,9 @@ use std::borrow::Cow;
 use crate::wire::{DEFAULT_MAX_HEIGHT, Player, ResolveRequest};
 
 const HEIGHT_CAP_NEEDLE: &[u8] = b"height<=";
+const UNITY_PROTOCOL_PIN: &[u8] = b"[protocol^=http";
+const VRCHAT_SELECTOR_PREFIX: &[u8] = b"(mp4/best)[height<=?";
+const VRCHAT_SELECTOR_FLOOR: &[u8] = b"[height>=?64][width>=?64]";
 
 struct Cap {
     value_start: usize,
@@ -51,11 +54,25 @@ pub fn height_cap(format_arg: Option<&str>) -> Option<i32> {
 }
 
 pub fn infer_player(format_arg: Option<&str>) -> Player {
+    if let Some(player) = format_arg.and_then(vrchat_player) {
+        return player;
+    }
     if height_cap(format_arg) == Some(720) {
         Player::Unity
     } else {
         Player::AvPro
     }
+}
+
+fn vrchat_player(format_arg: &str) -> Option<Player> {
+    let bytes = format_arg.as_bytes();
+    if find_ignore_case(bytes, UNITY_PROTOCOL_PIN, 0).is_some() {
+        return Some(Player::Unity);
+    }
+    let prefix = bytes.get(..VRCHAT_SELECTOR_PREFIX.len())?;
+    (prefix.eq_ignore_ascii_case(VRCHAT_SELECTOR_PREFIX)
+        && find_ignore_case(bytes, VRCHAT_SELECTOR_FLOOR, 0).is_some())
+    .then_some(Player::AvPro)
 }
 
 pub fn dash_f_value(args: &[String]) -> Option<&str> {

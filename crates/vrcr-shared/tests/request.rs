@@ -27,21 +27,57 @@ fn height_cap_parses_vrchat_selector_caps() {
     }
 }
 
+fn vrchat_format(height: i32, unity: bool) -> String {
+    let pin = if unity { "[protocol^=http]" } else { "" };
+    format!("(mp4/best)[height<=?{height}][height>=?64][width>=?64]{pin}")
+}
+
 #[test]
-fn infer_player_treats_a_720_cap_as_unity() {
+fn infer_player_reads_the_unity_protocol_pin_at_every_height() {
+    for height in [240, 360, 480, 720, 1080, 2048, 4096] {
+        assert_eq!(
+            profile::infer_player(Some(&vrchat_format(height, false))),
+            Player::AvPro,
+            "{height}"
+        );
+        assert_eq!(
+            profile::infer_player(Some(&vrchat_format(height, true))),
+            Player::Unity,
+            "{height}"
+        );
+    }
+}
+
+#[test]
+fn infer_player_ignores_case_in_the_protocol_pin() {
     assert_eq!(
-        profile::infer_player(Some("(mp4/best)[height<=?720]")),
+        profile::infer_player(Some(
+            "(mp4/best)[height<=?1080][height>=?64][width>=?64][PROTOCOL^=HTTP]"
+        )),
         Player::Unity
+    );
+}
+
+#[test]
+fn infer_player_falls_back_to_the_cap_for_a_missing_or_unknown_arg() {
+    assert_eq!(profile::infer_player(None), Player::AvPro);
+    assert_eq!(profile::infer_player(Some("")), Player::AvPro);
+    assert_eq!(
+        profile::infer_player(Some(
+            "(mp4,webm)[height<=?720][height>=?64][width>=?64]/best[height<=?720][height>=?64][width>=?64]"
+        )),
+        Player::Unity
+    );
+    assert_eq!(
+        profile::infer_player(Some(
+            "mp4[height<=?1080][height>=?64][width>=?64]/best[height<=?1080][height>=?64][width>=?64]"
+        )),
+        Player::AvPro
     );
     assert_eq!(
         profile::infer_player(Some("best[height<=720]/best")),
         Player::Unity
     );
-    assert_eq!(
-        profile::infer_player(Some("best[height<=1080]/best")),
-        Player::AvPro
-    );
-    assert_eq!(profile::infer_player(None), Player::AvPro);
 }
 
 #[test]
@@ -72,8 +108,18 @@ fn wrapper_request_carries_everything_the_server_needs() {
         ),
         (
             "(mp4/best)[height<=?720][height>=?64][width>=?64]",
+            Player::AvPro,
+            720,
+        ),
+        (
+            "(mp4/best)[height<=?720][height>=?64][width>=?64][protocol^=http]",
             Player::Unity,
             720,
+        ),
+        (
+            "(mp4/best)[height<=?1080][height>=?64][width>=?64][protocol^=http]",
+            Player::Unity,
+            1080,
         ),
     ] {
         assert_eq!(profile::infer_player(Some(format)), player);
