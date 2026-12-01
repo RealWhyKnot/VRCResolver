@@ -546,3 +546,4 @@ fn the_shim_binary_carries_the_wrapper_marker_and_identity() {
 
 mod connect_cases;
 mod fallback_cases;
+mod start_line_cases;
