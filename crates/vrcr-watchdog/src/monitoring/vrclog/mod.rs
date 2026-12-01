@@ -340,12 +340,15 @@ impl VrcLogMonitor {
         let Some(hint) = &self.deps.og_hint else {
             return;
         };
-        let source = if local::is_play_url(url) {
-            self.deps.local.as_ref().and_then(|plays| plays.source(url))
+        let (source, request_id) = if local::is_play_url(url) {
+            (
+                self.deps.local.as_ref().and_then(|plays| plays.source(url)),
+                None,
+            )
+        } else if let Some(origin) = self.origin(url) {
+            (Some(origin.source_url), origin.correlation_id)
         } else {
-            self.origin(url)
-                .map(|origin| origin.source_url)
-                .or_else(|| self.relay_source(url))
+            (self.relay_source(url), None)
         };
         let Some(source) = source else {
             return;
@@ -356,7 +359,7 @@ impl VrcLogMonitor {
                 redact_url(&source)
             ));
         }
-        if hint.clear_unity_route(&source) {
+        if hint.clear_unity_route(&source, request_id.as_deref()) {
             self.deps.log.line(&format!(
                 "[vrclog] playback confirmed on AVPro, Unity route cleared url={}",
                 redact_url(&source)

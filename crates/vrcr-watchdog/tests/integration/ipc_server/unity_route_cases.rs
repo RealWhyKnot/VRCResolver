@@ -3,7 +3,7 @@ use vrcr_shared::wire::DEFAULT_MAX_HEIGHT;
 use vrcr_watchdog::og_hint::UNITY_ROUTE_TTL;
 
 use super::quality_cases::{OTHER_URL, sent};
-use super::quality_route_cases::{Rig, player_error};
+use super::quality_route_cases::{Rig, avpro_opening, player_error};
 use super::*;
 
 const AVPRO_720: &str = "(mp4/best)[height<=?720][height>=?64][width>=?64]";
@@ -130,5 +130,42 @@ async fn a_unity_routed_request_keeps_the_avpro_height_cap() {
         routed.vrchat_format_arg.as_deref(),
         Some(AVPRO_1080),
         "{routed:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_play_on_another_avpro_screen_keeps_the_rejected_screens_unity_route() {
+    let mut rig = Rig::with_emitted();
+    reject_as_unity(&mut rig, URL, AVPRO_720).await;
+    ask(&rig.ipc, &vrchat_ask("rejected-screen", URL, AVPRO_720)).await;
+    ask(&rig.ipc, &vrchat_ask("avpro-screen", URL, AVPRO_1080)).await;
+    rig.vrchat_log(&avpro_opening(MESH_MEDIA));
+    rig.vrchat_log("fwidth=1920 fheight=1080\n");
+    ask(&rig.ipc, &vrchat_ask("rejected-again", URL, AVPRO_720)).await;
+    assert_eq!(
+        sent(&rig.mesh)[1..],
+        [
+            (Some(Player::Unity), Some(720)),
+            (Some(Player::AvPro), Some(1080)),
+            (Some(Player::Unity), Some(720))
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_play_on_the_rejected_screen_itself_clears_its_unity_route() {
+    let mut rig = Rig::with_emitted();
+    reject_as_unity(&mut rig, URL, AVPRO_720).await;
+    ask(&rig.ipc, &vrchat_ask("rejected-screen", URL, AVPRO_720)).await;
+    rig.vrchat_log(&avpro_opening(MESH_MEDIA));
+    rig.vrchat_log("fwidth=1280 fheight=720\n");
+    assert!(!rig.hint.prefers_unity(URL));
+    ask(&rig.ipc, &vrchat_ask("plays-on-avpro", URL, AVPRO_720)).await;
+    assert_eq!(
+        sent(&rig.mesh)[1..],
+        [
+            (Some(Player::Unity), Some(720)),
+            (Some(Player::AvPro), Some(720))
+        ]
     );
 }

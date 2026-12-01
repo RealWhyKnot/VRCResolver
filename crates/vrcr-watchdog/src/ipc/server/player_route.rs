@@ -12,7 +12,12 @@ impl<M: Mesh> Ipc<M> {
             return;
         };
         let format_arg = req.vrchat_format_arg.as_deref();
-        hint.note_request(&req.url, player, format_arg);
+        let delivery_id = req
+            .correlation_id
+            .as_deref()
+            .filter(|correlation| !correlation.is_empty())
+            .unwrap_or(&req.id);
+        hint.note_request(&req.url, player, format_arg, delivery_id);
         if player != Player::AvPro || !hint.prefers_unity_for(&req.url, format_arg) {
             return;
         }
