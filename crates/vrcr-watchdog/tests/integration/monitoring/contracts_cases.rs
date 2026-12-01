@@ -206,7 +206,7 @@ fn delivered_heights_are_capped() {
 
 #[test]
 fn system_line_lists_hardware_and_settings() {
-    let info = SystemInfo {
+    let information = SystemInformation {
         cpu: Some("AMD Ryzen 9 7950X 16-Core Processor".to_owned()),
         cores: 32,
         memory: Some(MemoryStatus {
@@ -217,13 +217,13 @@ fn system_line_lists_hardware_and_settings() {
         settings: r#"{"playback":{"high_quality":false}}"#.to_owned(),
     };
     assert_eq!(
-        performance::system_line(&info),
+        performance::system_line(&information),
         r#"[startup] system cpu="AMD Ryzen 9 7950X 16-Core Processor" cores=32 ram_gib=64.0 ram_free_gib=20.3 disk_free_gib=120.0 settings={"playback":{"high_quality":false}}"#
     );
-    let bare = SystemInfo {
+    let bare = SystemInformation {
         cores: 1,
         settings: "{}".to_owned(),
-        ..SystemInfo::default()
+        ..SystemInformation::default()
     };
     assert_eq!(
         performance::system_line(&bare),
@@ -254,16 +254,17 @@ fn startup_phases_name_each_step_and_the_total() {
 #[cfg(windows)]
 #[test]
 fn process_usage_reads_this_process() {
-    let process_usage = vrcr_shared::win::process_usage().unwrap_or_else(|| panic!("no usage"));
+    let process_usage = vrcr_shared::windows::process_usage().unwrap_or_else(|| panic!("no usage"));
     assert!(
         process_usage.working_set > 0
             && process_usage.peak_working_set >= process_usage.working_set
     );
     assert!(process_usage.private_bytes > 0 && process_usage.handles > 0);
     let memory_status =
-        vrcr_shared::win::memory_status().unwrap_or_else(|| panic!("no memory status"));
+        vrcr_shared::windows::memory_status().unwrap_or_else(|| panic!("no memory status"));
     assert!(memory_status.total > 0 && memory_status.available <= memory_status.total);
     assert!(
-        vrcr_shared::win::cpu_name().is_some_and(|name| !name.is_empty() && !name.contains('\0'))
+        vrcr_shared::windows::cpu_name()
+            .is_some_and(|name| !name.is_empty() && !name.contains('\0'))
     );
 }

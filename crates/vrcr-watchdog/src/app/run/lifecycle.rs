@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use tokio::runtime::Handle;
 use tokio_util::sync::CancellationToken;
-use vrcr_shared::win::CtrlEvent;
+use vrcr_shared::windows::CtrlEvent;
 
 use super::CLOSE_WAIT;
 use crate::maintenance::shutdown::ShutdownCoordinator;

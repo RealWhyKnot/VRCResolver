@@ -1,5 +1,5 @@
 use vrcr_watchdog::relay::direct::{SlowStreams, origin_of};
-use vrcr_watchdog::relay::live::MediaInfo;
+use vrcr_watchdog::relay::live::MediaInformation;
 
 use super::*;
 
@@ -21,10 +21,10 @@ fn live_manifest(play: &str, target_ms: u64, live: bool) -> TimingSample {
         40,
         60,
     );
-    manifest.media = Some(MediaInfo {
+    manifest.media = Some(MediaInformation {
         target_ms,
         live,
-        ..MediaInfo::default()
+        ..MediaInformation::default()
     });
     manifest
 }

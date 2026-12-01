@@ -2,7 +2,7 @@ use std::fs;
 
 use futures_util::FutureExt;
 use tempfile::TempDir;
-use vrcr_shared::win::CtrlEvent;
+use vrcr_shared::windows::CtrlEvent;
 
 use super::*;
 use crate::terminal::commands::Registry;

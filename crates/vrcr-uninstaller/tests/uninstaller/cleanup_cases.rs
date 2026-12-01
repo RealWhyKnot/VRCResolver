@@ -27,26 +27,28 @@ fn self_delete_only_removes_the_uninstaller_and_an_empty_folder() {
     );
     let dir = Path::new(r"C:\My Apps\vrcresolver");
     let executable = dir.join("vrcresolver.Uninstaller.exe");
-    let args = self_delete_args(dir, &executable, Path::new(r"C:\Temp\x.log"));
+    let arguments = self_delete_arguments(dir, &executable, Path::new(r"C:\Temp\x.log"));
     assert_eq!(
-        args.as_deref(),
+        arguments.as_deref(),
         Ok(
             r#"/c (ping 127.0.0.1 -n 4 > nul) & (del /f /q "C:\My Apps\vrcresolver\vrcresolver.Uninstaller.exe" & rmdir "C:\My Apps\vrcresolver") > "C:\Temp\x.log" 2>&1"#
         )
     );
-    assert!(!args.unwrap_or_default().contains("/s"));
+    assert!(!arguments.unwrap_or_default().contains("/s"));
     let executable = Path::new(r"C:\a\u.exe");
-    assert!(self_delete_args(Path::new("C:\\a\"b"), executable, Path::new("x")).is_err());
-    assert!(self_delete_args(Path::new(r"C:\a"), executable, Path::new("x\"y")).is_err());
+    assert!(self_delete_arguments(Path::new("C:\\a\"b"), executable, Path::new("x")).is_err());
+    assert!(self_delete_arguments(Path::new(r"C:\a"), executable, Path::new("x\"y")).is_err());
     assert!(
-        self_delete_args(
+        self_delete_arguments(
             Path::new(r"C:\a"),
             Path::new("C:\\a\\u\".exe"),
             Path::new("x")
         )
         .is_err()
     );
-    assert!(self_delete_args(Path::new(r"C:\%USERPROFILE%"), executable, Path::new("x")).is_err());
+    assert!(
+        self_delete_arguments(Path::new(r"C:\%USERPROFILE%"), executable, Path::new("x")).is_err()
+    );
 }
 
 #[test]

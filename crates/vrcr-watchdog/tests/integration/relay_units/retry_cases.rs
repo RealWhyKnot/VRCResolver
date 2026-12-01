@@ -239,7 +239,7 @@ fn vrcdn_segment(status: u16) -> TimingSample {
 }
 
 #[test]
-fn terminal_failures_cover_auth_gone_and_gateway_statuses() {
+fn terminal_failures_cover_authorization_gone_and_gateway_statuses() {
     for status in [401, 403, 404, 410, 502, 503, 504] {
         assert!(TERMINAL_STATUSES.contains(&status));
         assert_eq!(

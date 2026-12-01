@@ -4,7 +4,7 @@ pub mod archive;
 pub mod flow;
 pub mod install;
 pub mod release;
-pub mod temp;
+pub mod temporary;
 
 pub use vrcr_shared::install_manifest::MANIFEST_RELATIVE_PATH;
 

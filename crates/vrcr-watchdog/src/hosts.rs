@@ -9,13 +9,14 @@ use std::time::Duration;
 
 use vrcr_shared::console::{Component, Console};
 pub use vrcr_shared::hosts::{
-    ADD_ARG, MARKER_IP, REMOVE_ARG, contains_bypass_entry, hosts_path, line_is_bypass_entry,
+    ADD_ARGUMENT, MARKER_IP, REMOVE_ARGUMENT, contains_bypass_entry, hosts_path,
+    line_is_bypass_entry,
 };
 
 use crate::maintenance::SetupError;
 use vrcr_shared::log::Log;
 use vrcr_shared::trust_gateway::GATEWAY_HOST;
-use vrcr_shared::win::Elevated;
+use vrcr_shared::windows::Elevated;
 
 use crate::clock::Now;
 
@@ -129,9 +130,9 @@ impl HostsManager {
         let path = hosts_path();
         let mut manager = HostsManager::new(
             Box::new(move || read_bypass_state(&path)),
-            Box::new(|arg| match std::env::current_exe() {
+            Box::new(|argument| match std::env::current_exe() {
                 Ok(executable) => {
-                    vrcr_shared::win::run_elevated(&executable, arg, ELEVATION_TIMEOUT)
+                    vrcr_shared::windows::run_elevated(&executable, argument, ELEVATION_TIMEOUT)
                 }
                 Err(error) => Elevated::Failed(format!("find watchdog executable: {error}")),
             }),
@@ -240,7 +241,7 @@ impl HostsManager {
             }
         }
         let outcome = if approve() {
-            (self.elevate)(ADD_ARG)
+            (self.elevate)(ADD_ARGUMENT)
         } else {
             Elevated::Declined
         };
@@ -274,7 +275,7 @@ impl HostsManager {
 
     pub fn remove_entry_if_present(&self) {
         if self.is_active() {
-            self.report_elevation((self.elevate)(REMOVE_ARG), false);
+            self.report_elevation((self.elevate)(REMOVE_ARGUMENT), false);
         }
     }
 }

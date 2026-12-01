@@ -1,4 +1,4 @@
-use vrcr_shared::win::{self, DefaultOutput};
+use vrcr_shared::windows::{self, DefaultOutput};
 
 const MMSYSERR_BADDEVICEID: u32 = 2;
 const MMSYSERR_ALLOCATED: u32 = 4;
@@ -67,7 +67,7 @@ pub fn from_probe(probe: DefaultOutput) -> AudioCheck {
 }
 
 pub fn check_default() -> AudioCheck {
-    from_probe(win::probe_default_output())
+    from_probe(windows::probe_default_output())
 }
 
 pub fn no_sound_reason(audio: &AudioCheck) -> String {

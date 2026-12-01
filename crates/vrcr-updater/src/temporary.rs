@@ -19,11 +19,11 @@ pub fn is_stale_zip(name: &str) -> bool {
             .any(|part| lower.starts_with(part) && lower.len() >= part.len() + 4)
 }
 
-pub fn sweep(temp_dir: &Path, now: SystemTime) -> usize {
+pub fn sweep(temporary_directory: &Path, now: SystemTime) -> usize {
     let Some(cutoff) = now.checked_sub(STALE_AFTER) else {
         return 0;
     };
-    let Ok(entries) = fs::read_dir(temp_dir) else {
+    let Ok(entries) = fs::read_dir(temporary_directory) else {
         return 0;
     };
     let mut swept = 0;

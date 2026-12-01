@@ -122,7 +122,7 @@ fn welcome_cache_null_file_is_a_miss_and_can_be_overwritten() {
 }
 
 #[test]
-fn welcome_cache_write_leaves_no_temp_file() {
+fn welcome_cache_write_leaves_no_temporary_file() {
     let cache_dir = cache_dir();
     cache(&cache_dir).store("node1", &welcome(None), "h");
     assert!(cache_dir.path.exists());
@@ -175,7 +175,7 @@ fn welcome_cache_oversized_file_is_a_miss_and_moved_aside() {
 
 #[cfg(windows)]
 #[test]
-fn welcome_cache_failed_save_cleans_its_temp_file() {
+fn welcome_cache_failed_save_cleans_its_temporary_file() {
     let cache_dir = cache_dir();
     let welcome_cache = cache(&cache_dir);
     welcome_cache.store("us1.vrcresolver.com", &welcome(None), "h0");

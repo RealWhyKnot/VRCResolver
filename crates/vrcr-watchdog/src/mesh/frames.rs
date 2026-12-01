@@ -78,7 +78,7 @@ pub fn fallback_native_line(id: &str, reason: Option<&str>) -> String {
     }
 }
 
-pub fn str_field<'a>(root: &'a Value, name: &str) -> Option<&'a str> {
+pub fn string_field<'a>(root: &'a Value, name: &str) -> Option<&'a str> {
     root.get(name).and_then(Value::as_str)
 }
 
@@ -90,7 +90,7 @@ pub fn i32_field(root: &Value, name: &str) -> Option<i32> {
 
 pub fn playback_quality_line(root: &Value) -> String {
     let mut line = String::from("[mesh] playback quality");
-    if let Some(correlation_id) = str_field(root, "correlation_id") {
+    if let Some(correlation_id) = string_field(root, "correlation_id") {
         line.push_str(" cid=");
         line.push_str(&sanitize_for_console(correlation_id, 32));
     }
@@ -104,15 +104,15 @@ pub fn playback_quality_line(root: &Value) -> String {
 }
 
 pub fn resolve_log_line(root: &Value) -> String {
-    let message = str_field(root, "message").unwrap_or_default();
+    let message = string_field(root, "message").unwrap_or_default();
     let detail = message.strip_prefix("trying ").map_or_else(
         || format!("reason={}", crate::diagnostics::error_kind(message)),
         |config| format!("phase=trying config={}", crate::diagnostics::token(config)),
     );
     format!(
         "[mesh][resolve_log] id={} level={} {detail}",
-        crate::diagnostics::token(str_field(root, "id").unwrap_or_default()),
-        crate::diagnostics::token(str_field(root, "level").unwrap_or("info")),
+        crate::diagnostics::token(string_field(root, "id").unwrap_or_default()),
+        crate::diagnostics::token(string_field(root, "level").unwrap_or("info")),
     )
 }
 #[derive(Clone, Copy)]

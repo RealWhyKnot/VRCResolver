@@ -54,13 +54,13 @@ pub struct OgRun {
 
 pub async fn run(
     og_path: &Path,
-    args: &[String],
+    arguments: &[String],
     working_dir: &Path,
     budget: Duration,
 ) -> std::io::Result<OgRun> {
     let mut command = Command::new(og_path);
     command
-        .args(args)
+        .args(arguments)
         .current_dir(working_dir)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

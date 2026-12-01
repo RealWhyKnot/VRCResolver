@@ -8,7 +8,7 @@ use tempfile::TempDir;
 use vrcr_shared::console::Console;
 use vrcr_shared::{legacy, wire};
 use vrcr_watchdog::app::{
-    self, BuildInfo, Channel, ChildMode, CreateError, Instance, InstanceMutex, MeshSnapshot,
+    self, BuildInformation, Channel, ChildMode, CreateError, Instance, InstanceMutex, MeshSnapshot,
     STEP_BUDGETS, ServerTls, Snapshot,
 };
 use vrcr_watchdog::relay::RelayPortManager;
@@ -22,22 +22,23 @@ fn capture_console() -> (Console, Capture) {
     (output.console(), output)
 }
 
-fn args(list: &[&str]) -> Vec<String> {
+fn arguments(list: &[&str]) -> Vec<String> {
     list.iter().map(|text| (*text).to_owned()).collect()
 }
 
 #[test]
-fn build_info_defaults_match_the_csharp_build_constants() {
-    let build_info = BuildInfo::new("2026.10.14.0", None, Some("  "), None, "rustc 1.99.0");
-    assert_eq!(build_info.version, "2026.10.14.0");
-    assert_eq!(build_info.sha, "<unknown>");
-    assert_eq!(build_info.build_time, "<unknown>");
-    assert_eq!(build_info.channel, Channel::Dev);
-    assert!(build_info.dev);
-    assert_eq!(build_info.channel_label(), Some("dev"));
-    assert_eq!(build_info.runtime, "rustc 1.99.0");
+fn build_information_defaults_match_the_csharp_build_constants() {
+    let build_information =
+        BuildInformation::new("2026.10.14.0", None, Some("  "), None, "rustc 1.99.0");
+    assert_eq!(build_information.version, "2026.10.14.0");
+    assert_eq!(build_information.sha, "<unknown>");
+    assert_eq!(build_information.build_time, "<unknown>");
+    assert_eq!(build_information.channel, Channel::Dev);
+    assert!(build_information.dev);
+    assert_eq!(build_information.channel_label(), Some("dev"));
+    assert_eq!(build_information.runtime, "rustc 1.99.0");
 
-    let release = BuildInfo::new(
+    let release = BuildInformation::new(
         "1.2.3.4",
         Some("abc1234"),
         Some("2026-10-14T08:00:00Z"),
@@ -53,46 +54,46 @@ fn build_info_defaults_match_the_csharp_build_constants() {
 
 #[test]
 fn nightly_and_unknown_channels_turn_debug_on() {
-    let nightly = BuildInfo::new("v", None, None, Some(" Nightly "), "r");
+    let nightly = BuildInformation::new("v", None, None, Some(" Nightly "), "r");
     assert_eq!(nightly.channel, Channel::Nightly);
     assert!(nightly.dev);
     assert_eq!(nightly.channel_label(), Some("nightly"));
     for raw in [None, Some(""), Some("false"), Some("beta")] {
-        let build_info = BuildInfo::new("v", None, None, raw, "r");
-        assert_eq!(build_info.channel, Channel::Dev, "{raw:?}");
-        assert!(build_info.dev, "{raw:?}");
+        let build_information = BuildInformation::new("v", None, None, raw, "r");
+        assert_eq!(build_information.channel, Channel::Dev, "{raw:?}");
+        assert!(build_information.dev, "{raw:?}");
     }
-    assert!(!BuildInfo::new("v", None, None, Some("RELEASE"), "r").dev);
+    assert!(!BuildInformation::new("v", None, None, Some("RELEASE"), "r").dev);
 }
 
 #[test]
 fn elevated_child_flags_dispatch_before_anything_else() {
     assert_eq!(
-        app::child_mode(&args(&["--add-hosts-entry"])),
+        app::child_mode(&arguments(&["--add-hosts-entry"])),
         Some(ChildMode::AddHosts)
     );
     assert_eq!(
-        app::child_mode(&args(&["--remove-hosts-entry"])),
+        app::child_mode(&arguments(&["--remove-hosts-entry"])),
         Some(ChildMode::RemoveHosts)
     );
     assert_eq!(
-        app::child_mode(&args(&["--local-relay-tls-bootstrap", "51234", "ab"])),
+        app::child_mode(&arguments(&["--local-relay-tls-bootstrap", "51234", "ab"])),
         Some(ChildMode::TlsBootstrap)
     );
     assert_eq!(
-        app::child_mode(&args(&["--local-relay-tls-remove"])),
+        app::child_mode(&arguments(&["--local-relay-tls-remove"])),
         Some(ChildMode::TlsRemove)
     );
     assert_eq!(
-        app::child_mode(&args(&["--local-relay-tls-check"])),
+        app::child_mode(&arguments(&["--local-relay-tls-check"])),
         Some(ChildMode::TlsCheck)
     );
-    assert_eq!(app::child_mode(&args(&[])), None);
+    assert_eq!(app::child_mode(&arguments(&[])), None);
     assert_eq!(
-        app::child_mode(&args(&["--verbose", "--add-hosts-entry"])),
+        app::child_mode(&arguments(&["--verbose", "--add-hosts-entry"])),
         None
     );
-    assert_eq!(app::child_mode(&args(&["--ADD-HOSTS-ENTRY"])), None);
+    assert_eq!(app::child_mode(&arguments(&["--ADD-HOSTS-ENTRY"])), None);
 }
 
 #[test]

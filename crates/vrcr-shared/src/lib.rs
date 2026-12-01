@@ -20,7 +20,7 @@ pub mod stop;
 pub mod tools;
 pub mod trust_gateway;
 pub mod url_guard;
-pub mod win;
+pub mod windows;
 pub mod wininet;
 pub mod wire;
 pub mod wrapper_identity;

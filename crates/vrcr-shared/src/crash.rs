@@ -39,10 +39,10 @@ impl Crash {
         let component = component.to_owned();
         let version = version.to_owned();
         let previous = std::panic::take_hook();
-        std::panic::set_hook(Box::new(move |info| {
+        std::panic::set_hook(Box::new(move |information| {
             let current = snapshot.lock().ok().and_then(|guard| guard.clone());
-            write(&dir, &component, &version, info, current.as_ref());
-            previous(info);
+            write(&dir, &component, &version, information, current.as_ref());
+            previous(information);
         }));
         crash
     }
@@ -58,7 +58,7 @@ fn write(
     dir: &Path,
     component: &str,
     version: &str,
-    info: &PanicHookInfo<'_>,
+    information: &PanicHookInfo<'_>,
     snapshot: Option<&Snapshot>,
 ) {
     let now = SystemTime::now();
@@ -66,13 +66,13 @@ fn write(
         "crash-{component}-{}.log",
         UtcStamp::at(now).file_stamp()
     ));
-    let message = info
+    let message = information
         .payload()
         .downcast_ref::<&str>()
         .map(|text| (*text).to_owned())
-        .or_else(|| info.payload().downcast_ref::<String>().cloned())
+        .or_else(|| information.payload().downcast_ref::<String>().cloned())
         .unwrap_or_else(|| "(non-string panic payload)".to_owned());
-    let location = info
+    let location = information
         .location()
         .map(|location| format!("{}:{}", location.file(), location.line()))
         .unwrap_or_default();

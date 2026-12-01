@@ -48,14 +48,14 @@ fn parent_process_names_whoever_started_the_test_binary() {
         .parse()
         .unwrap_or_else(|error| panic!("{parent}: {error}"));
     assert_ne!(pid, std::process::id());
-    let procs = vrcr_shared::win::list_processes();
+    let procs = vrcr_shared::windows::list_processes();
     let found = procs
         .iter()
-        .find(|process_info| process_info.pid == pid)
+        .find(|process_information| process_information.pid == pid)
         .unwrap_or_else(|| panic!("{parent}"));
-    assert_eq!(vrcr_shared::win::process_stem(&found.executable), name);
-    let mine = vrcr_shared::win::process_start_time(std::process::id());
-    let theirs = vrcr_shared::win::process_start_time(pid);
+    assert_eq!(vrcr_shared::windows::process_stem(&found.executable), name);
+    let mine = vrcr_shared::windows::process_start_time(std::process::id());
+    let theirs = vrcr_shared::windows::process_start_time(pid);
     if let (Some(mine), Some(theirs)) = (mine, theirs) {
         assert!(theirs <= mine);
     }
@@ -63,8 +63,8 @@ fn parent_process_names_whoever_started_the_test_binary() {
 
 #[test]
 fn describe_parent_handles_missing_and_self_parented_entries() {
-    use vrcr_shared::win::{ProcessInfo, describe_parent};
-    let callback = |pid, parent_pid, executable: &str| ProcessInfo {
+    use vrcr_shared::windows::{ProcessInformation, describe_parent};
+    let callback = |pid, parent_pid, executable: &str| ProcessInformation {
         pid,
         parent_pid,
         executable: executable.to_owned(),
@@ -82,7 +82,7 @@ fn describe_parent_handles_missing_and_self_parented_entries() {
     assert_eq!(describe_parent(&list, 100), None);
     assert_eq!(describe_parent(&list, 300), None);
     assert_eq!(describe_parent(&list, 999), None);
-    assert_eq!(vrcr_shared::win::process_stem("a.exe.exe"), "a.exe");
-    assert_eq!(vrcr_shared::win::process_stem(".exe"), ".exe");
-    assert_eq!(vrcr_shared::win::process_stem("VRChat"), "VRChat");
+    assert_eq!(vrcr_shared::windows::process_stem("a.exe.exe"), "a.exe");
+    assert_eq!(vrcr_shared::windows::process_stem(".exe"), ".exe");
+    assert_eq!(vrcr_shared::windows::process_stem("VRChat"), "VRChat");
 }

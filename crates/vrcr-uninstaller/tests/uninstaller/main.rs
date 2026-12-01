@@ -8,11 +8,11 @@ use vrcr_shared::logutil::UtcStamp;
 use vrcr_shared::paths::AppPaths;
 use vrcr_shared::relay_tls;
 use vrcr_shared::tools::RestoreOutcome;
-use vrcr_shared::win::Elevated;
+use vrcr_shared::windows::Elevated;
 use vrcr_uninstaller::flow::{self, EXIT_ERRORS, EXIT_OK, Host};
 use vrcr_uninstaller::{
     CloseReport, SHIPPED_FILES, WatchdogMatch, close_watchdogs, install_files, install_subdirs,
-    match_watchdog, rmdir_log_name, self_delete_args, state_roots,
+    match_watchdog, rmdir_log_name, self_delete_arguments, state_roots,
 };
 
 fn temporary_directory() -> tempfile::TempDir {
@@ -143,17 +143,17 @@ impl Host for Fake {
         self.hosts_entry
     }
 
-    fn elevate(&self, executable: &Path, arg: &str, timeout: Duration) -> Elevated {
+    fn elevate(&self, executable: &Path, argument: &str, timeout: Duration) -> Elevated {
         self.event(format!(
-            "elevate {} {arg} {}",
+            "elevate {} {argument} {}",
             executable.file_name().unwrap_or_default().to_string_lossy(),
             timeout.as_secs()
         ));
         self.elevation.clone()
     }
 
-    fn run_check(&self, _executable: &Path, arg: &str) -> Option<i32> {
-        self.event(format!("check {arg}"));
+    fn run_check(&self, _executable: &Path, argument: &str) -> Option<i32> {
+        self.event(format!("check {argument}"));
         self.check
     }
 
@@ -189,7 +189,7 @@ impl Host for Fake {
         fs::remove_dir(dir).is_ok()
     }
 
-    fn temp_dir(&self) -> PathBuf {
+    fn temporary_directory(&self) -> PathBuf {
         PathBuf::from(r"C:\Temp")
     }
 
@@ -197,8 +197,16 @@ impl Host for Fake {
         stamp()
     }
 
-    fn spawn_hidden_command(&self, args: &str, cwd: &Path) -> Result<(), String> {
-        self.event(format!("cmd {} in {}", args, cwd.display()));
+    fn spawn_hidden_command(
+        &self,
+        arguments: &str,
+        current_directory: &Path,
+    ) -> Result<(), String> {
+        self.event(format!(
+            "cmd {} in {}",
+            arguments,
+            current_directory.display()
+        ));
         if self.spawn_ok {
             Ok(())
         } else {

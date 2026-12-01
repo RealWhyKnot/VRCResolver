@@ -4,10 +4,10 @@ use super::*;
 fn command_line_splits_verb_and_arguments() {
     let command_line = CommandLine::parse("  /Update  beta ");
     assert_eq!(command_line.verb, "update");
-    assert_eq!(command_line.args, "beta");
+    assert_eq!(command_line.arguments, "beta");
     let command_line = CommandLine::parse("help");
     assert_eq!(command_line.verb, "help");
-    assert_eq!(command_line.args, "");
+    assert_eq!(command_line.arguments, "");
 }
 
 #[test]

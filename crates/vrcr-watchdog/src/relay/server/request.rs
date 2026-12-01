@@ -103,7 +103,7 @@ pub(super) async fn handle(
                     status: 200,
                     header_ms: ms(started.elapsed()),
                     total_ms: ms(started.elapsed()),
-                    bytes_out: if method == Method::HEAD { 0 } else { size },
+                    bytes_sent: if method == Method::HEAD { 0 } else { size },
                     media: None,
                     lazy_state: None,
                     lazy_wait_ms: -1,
@@ -133,10 +133,10 @@ pub(super) async fn handle(
         .uri()
         .query()
         .map_or_else(String::new, |query| format!("?{query}"));
-    let target_param = query_value(raw_query, "target");
+    let target_parameter = query_value(raw_query, "target");
     let Some(target) = inner
         .targets
-        .resolve(&policy, &path, &query, target_param.as_deref())
+        .resolve(&policy, &path, &query, target_parameter.as_deref())
     else {
         return inner.reject(
             &request,

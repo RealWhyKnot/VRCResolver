@@ -84,7 +84,7 @@ pub(super) async fn pump_manifest(
     };
     let mut media = None;
     let mut shape = None;
-    let (bytes_out, failure): (u64, Option<String>) = match outcome {
+    let (bytes_sent, failure): (u64, Option<String>) = match outcome {
         None => (sink.written, Some("shutdown".to_owned())),
         Some(Err(_)) => (sink.written, Some("upstream_timeout".to_owned())),
         Some(Ok(Err(error))) => (sink.written, Some(sink_failure(&error))),
@@ -105,10 +105,10 @@ pub(super) async fn pump_manifest(
     };
     inner.dependencies.stats.record_relay_bytes(
         exchange.upstream_class,
-        bytes_out,
+        bytes_sent,
         (inner.dependencies.now)(),
     );
-    let mut sample = exchange.sample(bytes_out, failure.as_deref());
+    let mut sample = exchange.sample(bytes_sent, failure.as_deref());
     sample.media = media;
     sample.playlist_shape = shape;
     inner.record_exchange(&exchange, &sample);
@@ -199,7 +199,7 @@ async fn pump_body(
     sender: mpsc::Sender<Bytes>,
     abort: CancellationToken,
 ) {
-    let mut bytes_out: u64 = 0;
+    let mut bytes_sent: u64 = 0;
     let mut failure: Option<String> = None;
     let mut stopped = false;
     loop {
@@ -224,7 +224,7 @@ async fn pump_body(
         let count = u64::try_from(chunk.len()).expect("length fits the byte counter");
         if length
             .expected
-            .is_some_and(|expected| bytes_out.saturating_add(count) > expected)
+            .is_some_and(|expected| bytes_sent.saturating_add(count) > expected)
         {
             failure = Some("upstream_body_error".to_owned());
             break;
@@ -243,13 +243,13 @@ async fn pump_body(
                 break;
             }
             Ok(Ok(())) => {
-                bytes_out += count;
+                bytes_sent += count;
                 inner.dependencies.stats.record_relay_bytes(
                     exchange.upstream_class,
                     count,
                     (inner.dependencies.now)(),
                 );
-                if length.declared == length.expected && length.declared == Some(bytes_out) {
+                if length.declared == length.expected && length.declared == Some(bytes_sent) {
                     break;
                 }
             }
@@ -258,7 +258,7 @@ async fn pump_body(
     if failure.is_none()
         && !stopped
         && let Some(len) = length.expected
-        && bytes_out < len
+        && bytes_sent < len
     {
         failure = Some("upstream_short_body".to_owned());
     }
@@ -266,7 +266,7 @@ async fn pump_body(
     if stopped && failure.is_none() {
         failure = Some("shutdown".to_owned());
     }
-    inner.record_exchange(&exchange, &exchange.sample(bytes_out, failure.as_deref()));
+    inner.record_exchange(&exchange, &exchange.sample(bytes_sent, failure.as_deref()));
     drop(upstream);
     if failure.is_some() || stopped {
         abort.cancel();

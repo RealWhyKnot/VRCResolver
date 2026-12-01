@@ -49,7 +49,7 @@ fn tick_refreshes_the_backup_only_from_a_settled_complete_replacement() {
 }
 
 #[test]
-fn atomic_copy_replaces_the_destination_and_leaves_no_temp() {
+fn atomic_copy_replaces_the_destination_and_leaves_no_temporary_file() {
     let rig = Rig::new();
     let source = rig.tools.join("source.bin");
     let destination = rig.tools.join("dest.bin");

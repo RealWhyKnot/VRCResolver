@@ -13,12 +13,12 @@ use vrcr_shared::console::{Banner, Component, Console};
 use vrcr_shared::crash::Crash;
 use vrcr_shared::log::Log;
 use vrcr_shared::paths::AppPaths;
-use vrcr_shared::win::{self, HkcuKey, MutexError, NamedMutex, RegistryDword};
+use vrcr_shared::windows::{self, HkcuKey, MutexError, NamedMutex, RegistryDword};
 use vrcr_shared::{legacy, tools, wininet, wire};
 
 use super::setup;
 use super::{
-    BuildInfo, CLOSE_WAIT, COMPONENT, ChildMode, CreateError, Instance, InstanceMutex,
+    BuildInformation, CLOSE_WAIT, COMPONENT, ChildMode, CreateError, Instance, InstanceMutex,
     MeshSnapshot, ServerTls, Snapshot, TOOLS_NOT_FOUND, acquire_instance, child_mode,
     legacy_program_data_root, snapshot_state, stage_wrapper_hashes, start_relay, step_budget,
 };
@@ -36,7 +36,7 @@ use crate::maintenance::{describe_parent_process, update, update_dialog};
 use crate::mesh::reporting::Reporter;
 use crate::mesh::{Config, MeshClient, connect};
 use crate::monitoring::heartbeat::{self, Heartbeat};
-use crate::monitoring::performance::{self, PerformanceReporter, Phases, SystemInfo};
+use crate::monitoring::performance::{self, PerformanceReporter, Phases, SystemInformation};
 use crate::monitoring::vrchat::{self, VrchatProcesses};
 use crate::monitoring::vrclog::{
     MonitorDependencies, RelayWedge, SetupPass, SetupProbe, VrcLogMonitor,
@@ -75,8 +75,8 @@ fn install_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
-pub fn run(build: BuildInfo, args: &[String]) -> i32 {
-    win::enable_vt_output();
+pub fn run(build: BuildInformation, arguments: &[String]) -> i32 {
+    windows::enable_vt_output();
     let paths = AppPaths::from_env();
     paths.migrate_from_legacy_product(&mut |line| {
         let _ = writeln!(std::io::stdout(), "{line}");
@@ -86,7 +86,7 @@ pub fn run(build: BuildInfo, args: &[String]) -> i32 {
     log.set_dev_console(build.dev);
     log.line(&format!(
         "[console] quick_edit={}",
-        win::disable_quick_edit()
+        windows::disable_quick_edit()
     ));
     let console = Console::new(
         Box::new(io::stdout()),
@@ -96,14 +96,14 @@ pub fn run(build: BuildInfo, args: &[String]) -> i32 {
         ),
         vrcr_shared::console::local_clock,
     )
-    .with_width(win::console_width);
+    .with_width(windows::console_width);
     console.tee_to(log.clone());
 
     let reporter = Arc::new(Reporter::from_env(&build.version, console.clone()));
     let crash = Crash::install(paths.crashes_dir(), COMPONENT, &build.version);
 
-    if let Some(mode) = child_mode(args) {
-        return run_child(mode, args, &paths, &console);
+    if let Some(mode) = child_mode(arguments) {
+        return run_child(mode, arguments, &paths, &console);
     }
 
     let (instance, local) = acquire_instance(create_mutex);
@@ -167,7 +167,7 @@ pub fn run(build: BuildInfo, args: &[String]) -> i32 {
     code
 }
 
-fn run_child(mode: ChildMode, args: &[String], paths: &AppPaths, console: &Console) -> i32 {
+fn run_child(mode: ChildMode, arguments: &[String], paths: &AppPaths, console: &Console) -> i32 {
     match mode {
         ChildMode::AddHosts => hosts::run_add(&hosts::hosts_path(), console),
         ChildMode::RemoveHosts => hosts::run_remove(&hosts::hosts_path(), console),
@@ -188,7 +188,7 @@ fn run_child(mode: ChildMode, args: &[String], paths: &AppPaths, console: &Conso
             };
             match mode {
                 ChildMode::TlsBootstrap => {
-                    let rest = args.get(1..).unwrap_or(&[]);
+                    let rest = arguments.get(1..).unwrap_or(&[]);
                     tls::run_bootstrap(rest, &host, &child, console, SystemTime::now())
                 }
                 ChildMode::TlsCheck => tls::run_check(&host, &child),
@@ -336,7 +336,7 @@ impl Parts {
 }
 
 struct App {
-    build: BuildInfo,
+    build: BuildInformation,
     paths: AppPaths,
     install_dir: PathBuf,
     console: Console,
@@ -350,7 +350,7 @@ struct App {
 impl App {
     fn hook_console(&self) {
         let life = std::sync::Arc::clone(&self.life);
-        if !win::install_ctrl_handler(Box::new(move |event| life.on_ctrl(event))) {
+        if !windows::install_ctrl_handler(Box::new(move |event| life.on_ctrl(event))) {
             self.console
                 .event(vrcr_shared::console::Notice::CloseHandlerFailed);
             self.console.log_warn(
@@ -386,7 +386,7 @@ impl App {
                 ("install", self.install_dir.display().to_string()),
                 ("vrc tools", tools),
                 ("state", state_root.display().to_string()),
-                ("os", win::os_description()),
+                ("os", windows::os_description()),
                 ("runtime", self.build.runtime.clone()),
             ],
         });
@@ -474,7 +474,7 @@ impl App {
             mesh_connected: Arc::new(move || mesh.is_connected()),
             repair,
             update_check,
-            width: win::console_width,
+            width: windows::console_width,
             animations_available: animations_allowed(
                 crate::terminal::interactive::OutputSupport {
                     input_is_terminal: stdin_tty,

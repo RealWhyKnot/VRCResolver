@@ -6,7 +6,7 @@ use url::Url;
 use vrcr_shared::console::{Component, Console};
 use vrcr_shared::log::Log;
 
-use super::live::MediaInfo;
+use super::live::MediaInformation;
 use crate::stats::RelayKind;
 
 const SEGMENT_SLOW_HEADER_MS: i64 = 1500;
@@ -32,8 +32,8 @@ pub struct TimingSample {
     pub status: u16,
     pub header_ms: i64,
     pub total_ms: i64,
-    pub bytes_out: u64,
-    pub media: Option<MediaInfo>,
+    pub bytes_sent: u64,
+    pub media: Option<MediaInformation>,
     pub lazy_state: Option<String>,
     pub lazy_wait_ms: i64,
     pub lazy_generator: Option<String>,
@@ -160,7 +160,7 @@ impl HitchDetector {
             generator_part(sample.lazy_generator.as_deref()),
             hitch_diagnostic.header_ms,
             hitch_diagnostic.total_ms,
-            sample.bytes_out,
+            sample.bytes_sent,
             failure_part(sample.failure.as_deref()),
             media_details(sample.media.as_ref()),
             describe_url(&sample.target_url),
@@ -227,7 +227,7 @@ impl HitchDetector {
             }
             if let Some(media) = sample.media {
                 if media.kept == media.segments
-                    && (sample.bytes_out > 256 * 1024
+                    && (sample.bytes_sent > 256 * 1024
                         || (media.segments > 120 && media.untrimmed == "budget"))
                 {
                     reasons.push("large-media-playlist".to_owned());
@@ -307,7 +307,7 @@ impl HitchDetector {
             notice.slow = Some(now);
         }
         let large = media.kept == media.segments
-            && (sample.bytes_out > 256 * 1024
+            && (sample.bytes_sent > 256 * 1024
                 || (media.segments > 120 && media.untrimmed == "budget"));
         let report_large = !large
             || notice.large.is_none_or(|at| {
@@ -374,7 +374,7 @@ impl HitchDetector {
     }
 }
 
-pub(crate) fn media_details(media: Option<&MediaInfo>) -> String {
+pub(crate) fn media_details(media: Option<&MediaInformation>) -> String {
     media.map_or_else(String::new, |media| {
         format!(
             " playlist-bytes={} segments={} trimmed={} kept={}{}",

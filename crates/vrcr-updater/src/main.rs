@@ -8,11 +8,11 @@ use vrcr_shared::crash::Crash;
 use vrcr_shared::log::Log;
 use vrcr_shared::paths::AppPaths;
 use vrcr_shared::stop::{self, SystemOperations};
-use vrcr_shared::{legacy, win, wire, wrapper_identity};
+use vrcr_shared::{legacy, windows, wire, wrapper_identity};
 use vrcr_updater::flow::{self, Host, HttpText};
 use vrcr_updater::{
     ASSUME_YES_SUFFIX, DOWNLOAD_CAP, FETCH_TIMEOUT, PROMPT_TIMEOUT, PromptPolicy, USER_AGENT,
-    WATCHDOG_PROCESSES, archive, prompt_policy, release, temp, wait_for_release,
+    WATCHDOG_PROCESSES, archive, prompt_policy, release, temporary, wait_for_release,
 };
 
 const VERSION: &str = match option_env!("VRCR_VERSION") {
@@ -55,7 +55,7 @@ fn drive_of(path: &Path) -> String {
 }
 
 fn mutex_free(name: &str) -> bool {
-    match win::NamedMutex::create(name) {
+    match windows::NamedMutex::create(name) {
         Ok(mut named_mutex) => named_mutex.try_acquire(),
         Err(_) => true,
     }
@@ -141,7 +141,7 @@ impl Host for RealHost {
             let temporary_directory = std::env::temp_dir();
             archive::check_free_space(
                 total,
-                win::free_disk_bytes(&temporary_directory),
+                windows::free_disk_bytes(&temporary_directory),
                 &drive_of(&temporary_directory),
             )?;
             self.log(&format!("[updater] download size={} KiB", total / 1024));
@@ -186,7 +186,7 @@ impl Host for RealHost {
                     PROMPT_TIMEOUT.as_secs()
                 ));
                 drop(output.flush());
-                let Some(keys) = win::KeyReader::open() else {
+                let Some(keys) = windows::KeyReader::open() else {
                     drop(writeln!(output));
                     return false;
                 };
@@ -214,9 +214,9 @@ impl Host for RealHost {
     }
 
     fn stop_watchdog(&self) {
-        win::ignore_ctrl_c(true);
+        windows::ignore_ctrl_c(true);
         let own = std::process::id();
-        let found = stop::pids_named(&win::list_processes(), &WATCHDOG_PROCESSES, own);
+        let found = stop::pids_named(&windows::list_processes(), &WATCHDOG_PROCESSES, own);
         if found.is_empty() {
             return;
         }
@@ -227,7 +227,7 @@ impl Host for RealHost {
             }
         }
         let any_left =
-            || !stop::pids_named(&win::list_processes(), &WATCHDOG_PROCESSES, own).is_empty();
+            || !stop::pids_named(&windows::list_processes(), &WATCHDOG_PROCESSES, own).is_empty();
         let free = || mutex_free(wire::WATCHDOG_MUTEX) && mutex_free(legacy::WATCHDOG_MUTEX);
         if let Err(waited) = wait_for_release(&any_left, &free, &std::thread::sleep, &Instant::now)
         {
@@ -239,7 +239,7 @@ impl Host for RealHost {
     }
 
     fn launch_watchdog(&self, executable: &Path, dir: &Path) -> Result<(), String> {
-        win::ignore_ctrl_c(false);
+        windows::ignore_ctrl_c(false);
         let mut command = Command::new(executable);
         command
             .current_dir(dir)
@@ -258,14 +258,14 @@ impl Host for RealHost {
             .map_err(|error| format!("could not relaunch {}: {error}", executable.display()))
     }
 
-    fn temp_dir(&self) -> PathBuf {
+    fn temporary_directory(&self) -> PathBuf {
         std::env::temp_dir()
     }
 }
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    if let Some(code) = stop::helper_main(&args) {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(code) = stop::helper_main(&arguments) {
         std::process::exit(code);
     }
     let paths = AppPaths::from_env();
@@ -274,7 +274,7 @@ fn main() {
     });
     let log = Log::install(&paths.logs_dir(), "updater");
     let _crash = Crash::install(paths.crashes_dir(), "updater", VERSION);
-    let swept = temp::sweep(&std::env::temp_dir(), SystemTime::now());
+    let swept = temporary::sweep(&std::env::temp_dir(), SystemTime::now());
     if swept > 0 {
         log.line(&format!("[updater] swept {swept} stale temp artifacts"));
     }

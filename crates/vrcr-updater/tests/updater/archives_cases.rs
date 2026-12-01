@@ -55,7 +55,7 @@ fn free_space_needs_one_and_a_half_times_the_download() {
 }
 
 #[test]
-fn temp_sweep_removes_only_stale_updater_artifacts() {
+fn temporary_sweep_removes_only_stale_updater_artifacts() {
     let dir = temporary_directory();
     for detail in [
         "vrcresolver-extract-abc",
@@ -74,9 +74,9 @@ fn temp_sweep_removes_only_stale_updater_artifacts() {
     ] {
         write(&dir.path().join(field), "x");
     }
-    assert_eq!(temp::sweep(dir.path(), SystemTime::now()), 0);
+    assert_eq!(temporary::sweep(dir.path(), SystemTime::now()), 0);
     let later = SystemTime::now() + Duration::from_secs(2 * 24 * 3600);
-    assert_eq!(temp::sweep(dir.path(), later), 5);
+    assert_eq!(temporary::sweep(dir.path(), later), 5);
     assert_eq!(
         names(dir.path()),
         vec![

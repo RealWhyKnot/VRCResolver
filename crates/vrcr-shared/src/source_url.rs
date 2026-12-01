@@ -12,7 +12,7 @@ const YOUTUBE_WATCH_HOSTS: [&str; 5] = [
     "www.youtube-nocookie.com",
 ];
 const YOUTUBE_SHORT_HOST: &str = "youtu.be";
-const TRACKING_PARAMS: [&str; 5] = ["si", "pp", "feature", "fbclid", "igshid"];
+const TRACKING_PARAMETERS: [&str; 5] = ["si", "pp", "feature", "fbclid", "igshid"];
 const TRACKING_PREFIX: &str = "utm_";
 
 pub fn is_spotify_host(host: &str) -> bool {
@@ -35,7 +35,7 @@ pub fn normalize(url: &str) -> String {
     parsed.set_fragment(None);
     let kept: Vec<(String, String)> = parsed
         .query_pairs()
-        .filter(|(key, _)| !is_tracking_param(key))
+        .filter(|(key, _)| !is_tracking_parameter(key))
         .map(|(key, value)| (key.into_owned(), value.into_owned()))
         .collect();
     if kept.is_empty() {
@@ -85,7 +85,7 @@ fn is_youtube_id(id: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
 }
 
-fn is_tracking_param(key: &str) -> bool {
+fn is_tracking_parameter(key: &str) -> bool {
     let lower = key.to_ascii_lowercase();
-    TRACKING_PARAMS.contains(&lower.as_str()) || lower.starts_with(TRACKING_PREFIX)
+    TRACKING_PARAMETERS.contains(&lower.as_str()) || lower.starts_with(TRACKING_PREFIX)
 }

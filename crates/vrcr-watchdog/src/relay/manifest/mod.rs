@@ -38,7 +38,7 @@ pub struct LocalizeResult {
     pub bytes_out: u64,
     pub changed: bool,
     pub exceeded: bool,
-    pub media: Option<live::MediaInfo>,
+    pub media: Option<live::MediaInformation>,
     pub kind: PlaylistKind,
 }
 
@@ -151,7 +151,7 @@ where
     let mut first = true;
     let mut lines: Vec<Vec<u8>> = Vec::new();
     let mut done = false;
-    let mut media = live::MediaInfo {
+    let mut media = live::MediaInformation {
         live: true,
         ..Default::default()
     };
@@ -406,7 +406,7 @@ where
         }
         Err(_) => (buffered.clone().freeze(), None),
     };
-    let trimmed = media.is_some_and(|info| info.kept < info.segments);
+    let trimmed = media.is_some_and(|information| information.kept < information.segments);
     let ending: &[u8] = if trimmed && buffered.windows(2).any(|pair| pair == b"\r\n") {
         b"\r\n"
     } else {

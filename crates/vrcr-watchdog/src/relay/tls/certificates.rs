@@ -25,23 +25,24 @@ pub(super) fn year_month_day(time: SystemTime) -> Result<(i32, u8, u8), String> 
 pub fn generate(now: SystemTime) -> Result<CertMaterial, String> {
     let key = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256)
         .map_err(|error| format!("generate certificate key: {error}"))?;
-    let mut params = CertificateParams::new(vec![GATEWAY_HOST.to_owned(), "localhost".to_owned()])
-        .map_err(|error| format!("set certificate names: {error}"))?;
-    params
+    let mut parameters =
+        CertificateParams::new(vec![GATEWAY_HOST.to_owned(), "localhost".to_owned()])
+            .map_err(|error| format!("set certificate names: {error}"))?;
+    parameters
         .subject_alt_names
         .push(SanType::IpAddress(IpAddr::V4(Ipv4Addr::LOCALHOST)));
     let mut dn = DistinguishedName::new();
     dn.push(DnType::CommonName, GATEWAY_HOST);
-    params.distinguished_name = dn;
-    params.is_ca = IsCa::ExplicitNoCa;
-    params.key_usages = vec![KeyUsagePurpose::DigitalSignature];
-    params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
+    parameters.distinguished_name = dn;
+    parameters.is_ca = IsCa::ExplicitNoCa;
+    parameters.key_usages = vec![KeyUsagePurpose::DigitalSignature];
+    parameters.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
     let (year, month, day) = year_month_day(now - DAY)?;
-    params.not_before = date_time_ymd(year, month, day);
+    parameters.not_before = date_time_ymd(year, month, day);
     let (year, month, day) =
         year_month_day(now + DAY * u32::try_from(VALIDITY_DAYS).unwrap_or(u32::MAX))?;
-    params.not_after = date_time_ymd(year, month, day);
-    let cert = params
+    parameters.not_after = date_time_ymd(year, month, day);
+    let cert = parameters
         .self_signed(&key)
         .map_err(|error| format!("sign certificate: {error}"))?;
     Ok(CertMaterial {
@@ -65,7 +66,7 @@ pub fn inspect(der: &[u8]) -> Result<CertFacts, String> {
         .basic_constraints()
         .map_err(|error| format!("read certificate basic constraints: {error}"))?
         .is_some_and(|basic_extension| basic_extension.value.ca);
-    let server_auth_only = cert
+    let server_authentication_only = cert
         .extended_key_usage()
         .map_err(|error| format!("read certificate key usage: {error}"))?
         .is_some_and(|usage_extension| {
@@ -100,7 +101,7 @@ pub fn inspect(der: &[u8]) -> Result<CertFacts, String> {
     Ok(CertFacts {
         ours,
         ca,
-        server_auth_only,
+        server_authentication_only,
         not_before: cert.validity().not_before.timestamp(),
         not_after: cert.validity().not_after.timestamp(),
         dns_names,
@@ -126,7 +127,7 @@ pub fn validate_for_trust(der: &[u8], now: SystemTime) -> Result<CertFacts, Stri
     if facts.ca {
         return Err("certificate is a CA".to_owned());
     }
-    if !facts.server_auth_only {
+    if !facts.server_authentication_only {
         return Err("certificate is not limited to server authentication".to_owned());
     }
     let allowed_dns = |detail: &String| {

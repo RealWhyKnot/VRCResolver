@@ -4,7 +4,7 @@ use std::ptr::{null, null_mut};
 use std::sync::Arc;
 
 use vrcr_shared::console::{Component, Console};
-use vrcr_shared::win::CtrlEvent;
+use vrcr_shared::windows::CtrlEvent;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
@@ -53,7 +53,7 @@ fn run(life: Arc<Lifecycle>) -> io::Result<()> {
         return Err(io::Error::last_os_error());
     }
     let class = WNDCLASSW {
-        lpfnWndProc: Some(window_proc),
+        lpfnWndProc: Some(window_procedure),
         hInstance: instance,
         lpszClassName: name.as_ptr(),
         ..WNDCLASSW::default()
@@ -108,7 +108,7 @@ fn pump_messages() -> io::Result<()> {
     }
 }
 
-unsafe extern "system" fn window_proc(
+unsafe extern "system" fn window_procedure(
     window: HWND,
     message: u32,
     wparam: WPARAM,

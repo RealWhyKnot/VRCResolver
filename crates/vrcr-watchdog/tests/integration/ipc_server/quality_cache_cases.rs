@@ -1,7 +1,7 @@
 use super::quality_cases::{OTHER_URL, ask_line, sent, served};
 use super::*;
 
-fn temp_cache(dir: &TempDir) -> Arc<ResolveCache> {
+fn temporary_cache(dir: &TempDir) -> Arc<ResolveCache> {
     Arc::new(ResolveCache::new(
         dir.path().join("resolve_cache.json"),
         vrcr_watchdog::clock::system(),
@@ -11,7 +11,7 @@ fn temp_cache(dir: &TempDir) -> Arc<ResolveCache> {
 
 fn ipc_with_cache(mesh: &Arc<FakeMesh>, dir: &TempDir) -> Arc<Ipc<FakeMesh>> {
     Ipc::builder(Arc::clone(mesh), Console::sink(), Log::disabled())
-        .cache(temp_cache(dir))
+        .cache(temporary_cache(dir))
         .build()
 }
 
@@ -147,7 +147,7 @@ async fn a_unity_routed_result_is_not_served_once_the_unity_route_ends() {
         served("avpro", 1080),
     ]);
     let ipc = Ipc::builder(Arc::clone(&mesh), Console::sink(), Log::disabled())
-        .cache(temp_cache(&dir))
+        .cache(temporary_cache(&dir))
         .og_hint(Arc::clone(&hint))
         .build();
     assert_eq!(

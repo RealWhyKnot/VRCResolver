@@ -76,7 +76,7 @@ impl Channel {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BuildInfo {
+pub struct BuildInformation {
     pub version: String,
     pub sha: String,
     pub build_time: String,
@@ -85,14 +85,14 @@ pub struct BuildInfo {
     pub runtime: String,
 }
 
-impl BuildInfo {
+impl BuildInformation {
     pub fn new(
         version: &str,
         sha: Option<&str>,
         build_time: Option<&str>,
         channel: Option<&str>,
         runtime: &str,
-    ) -> BuildInfo {
+    ) -> BuildInformation {
         let known = |value: Option<&str>| {
             value
                 .map(str::trim)
@@ -101,7 +101,7 @@ impl BuildInfo {
                 .to_owned()
         };
         let channel = Channel::parse(channel);
-        BuildInfo {
+        BuildInformation {
             version: version.to_owned(),
             sha: known(sha),
             build_time: known(build_time),
@@ -125,13 +125,13 @@ pub enum ChildMode {
     TlsCheck,
 }
 
-pub fn child_mode(args: &[String]) -> Option<ChildMode> {
-    match args.first()?.as_str() {
-        hosts::ADD_ARG => Some(ChildMode::AddHosts),
-        hosts::REMOVE_ARG => Some(ChildMode::RemoveHosts),
-        tls::BOOTSTRAP_ARG => Some(ChildMode::TlsBootstrap),
-        tls::REMOVE_ARG => Some(ChildMode::TlsRemove),
-        tls::CHECK_ARG => Some(ChildMode::TlsCheck),
+pub fn child_mode(arguments: &[String]) -> Option<ChildMode> {
+    match arguments.first()?.as_str() {
+        hosts::ADD_ARGUMENT => Some(ChildMode::AddHosts),
+        hosts::REMOVE_ARGUMENT => Some(ChildMode::RemoveHosts),
+        tls::BOOTSTRAP_ARGUMENT => Some(ChildMode::TlsBootstrap),
+        tls::REMOVE_ARGUMENT => Some(ChildMode::TlsRemove),
+        tls::CHECK_ARGUMENT => Some(ChildMode::TlsCheck),
         _ => None,
     }
 }

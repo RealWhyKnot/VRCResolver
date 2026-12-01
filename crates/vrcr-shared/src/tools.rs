@@ -216,7 +216,7 @@ pub fn is_sidecar(name: &str) -> bool {
     SIDECAR_PREFIXES.iter().any(|part| lower.starts_with(part)) || lower == WRAPPER_LOG
 }
 
-pub fn pyinstaller_temp_pid(name: &str) -> Option<u32> {
+pub fn pyinstaller_temporary_pid(name: &str) -> Option<u32> {
     let head = name.get(..4)?;
     let digits = name.get(4..)?;
     if !head.eq_ignore_ascii_case("_mei") || digits.is_empty() || digits.len() > 9 {
@@ -249,7 +249,7 @@ pub fn sweep(tools_dir: &Path, log: &Log, alive: &dyn Fn(u32) -> bool) {
             if !path.is_dir() {
                 continue;
             }
-            let Some(pid) = pyinstaller_temp_pid(&file_name(&path)) else {
+            let Some(pid) = pyinstaller_temporary_pid(&file_name(&path)) else {
                 continue;
             };
             if pid == 0 || alive(pid) {

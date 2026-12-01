@@ -12,7 +12,7 @@ const VERSION: &str = match option_env!("VRCR_VERSION") {
 };
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args_os()
+    let arguments: Vec<String> = std::env::args_os()
         .skip(1)
         .map(|text| text.to_string_lossy().into_owned())
         .collect();
@@ -21,14 +21,14 @@ fn main() -> ExitCode {
         .enable_all()
         .build()
     else {
-        return exit_code(exec_og_without_runtime(&config, &args));
+        return exit_code(exec_og_without_runtime(&config, &arguments));
     };
     let mut shim = Shim::new(
         config,
         Box::new(std::io::stdout()),
         Box::new(std::io::stderr()),
     );
-    let code = runtime.block_on(shim.run(&args));
+    let code = runtime.block_on(shim.run(&arguments));
     std::hint::black_box(&MARKER);
     exit_code(code)
 }

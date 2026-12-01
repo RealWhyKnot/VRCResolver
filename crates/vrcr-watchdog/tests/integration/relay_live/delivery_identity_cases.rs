@@ -34,8 +34,8 @@ async fn playback_contract_avpro_session_owns_attribution_and_recovery() {
         let response = json!({"action": action::RESOLVED, "id": id, "url": delivered});
         async move { connection.text(response.to_string()) }
     });
-    let ws = Server::start(options).await;
-    let fixture = client_for(&ws, |_| {});
+    let websocket = Server::start(options).await;
+    let fixture = client_for(&websocket, |_| {});
     fixture.client.start();
     wait_until(
         || fixture.client.server_protocol_version() == 2,
@@ -86,7 +86,7 @@ async fn playback_contract_avpro_session_owns_attribution_and_recovery() {
     let unity = shim_player_request(&ipc, "unity-latest", UNITY, Player::Unity).await;
     assert_eq!(served.url, unity.url);
     assert_eq!(cache.count(), 4);
-    assert_eq!(ws.resolves().len(), 4);
+    assert_eq!(websocket.resolves().len(), 4);
 
     let gateway = vrcr_shared::trust_gateway::build(
         &FirstPartyPolicy::default(),
@@ -123,7 +123,7 @@ async fn playback_contract_avpro_session_owns_attribution_and_recovery() {
         now,
     );
     let failure = || {
-        ws.record(|record| {
+        websocket.record(|record| {
             record
                 .texts
                 .iter()
@@ -175,8 +175,8 @@ async fn playback_contract_avpro_session_owns_attribution_and_recovery() {
 
 #[tokio::test]
 async fn playback_contract_first_party_unity_delivery_arms_native() {
-    let ws = Server::start(Options::new(policy(|_| Mode::Accept))).await;
-    let fixture = client_for(&ws, |_| {});
+    let websocket = Server::start(Options::new(policy(|_| Mode::Accept))).await;
+    let fixture = client_for(&websocket, |_| {});
     let mesh = Arc::new(fixture.client.clone());
     let hint = Arc::new(OgFallbackHint::default());
     let emitted = Arc::new(EmittedUrls::default());
@@ -230,5 +230,5 @@ async fn playback_contract_first_party_unity_delivery_arms_native() {
         (next.action.as_str(), next.reason.as_deref()),
         (action::FALLBACK_NATIVE, Some(og_reason::PRIOR_LOAD_FAILURE))
     );
-    assert_eq!(ws.resolves(), Vec::new());
+    assert_eq!(websocket.resolves(), Vec::new());
 }

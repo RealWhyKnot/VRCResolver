@@ -350,11 +350,11 @@ async fn run_prints_exactly_the_resolved_url_and_exits_zero() {
     let rig = Rig::new();
     let line = resolved_line(&format!("  {RESOLVED}  "));
     let _server = StubPipe::start(&rig.pipe_name, Some(&line), Duration::ZERO);
-    let args: Vec<String> = ["--no-check-certificate", "-f", "best[height<=1080]", URL]
+    let arguments: Vec<String> = ["--no-check-certificate", "-f", "best[height<=1080]", URL]
         .iter()
         .map(|text| (*text).to_owned())
         .collect();
-    let code = rig.shim().run(&args).await;
+    let code = rig.shim().run(&arguments).await;
     assert_eq!(code, 0);
     assert_eq!(rig.stdout.text(), format!("{RESOLVED}\n"));
     let log = rig.log();
@@ -380,7 +380,7 @@ async fn run_sends_the_player_vrchat_asked_for_at_a_720_cap() {
             Some(&resolved_line(RESOLVED)),
             Duration::ZERO,
         );
-        let args: Vec<String> = [
+        let arguments: Vec<String> = [
             "--no-cache-dir",
             "--rm-cache-dir",
             "-f",
@@ -391,7 +391,7 @@ async fn run_sends_the_player_vrchat_asked_for_at_a_720_cap() {
         .iter()
         .map(|text| (*text).to_owned())
         .collect();
-        assert_eq!(rig.shim().run(&args).await, 0, "{fmt}");
+        assert_eq!(rig.shim().run(&arguments).await, 0, "{fmt}");
         let request = server.next_line().await;
         assert_eq!(request["player"], player, "{fmt}");
         assert_eq!(request["vrchat_format_arg"], fmt);

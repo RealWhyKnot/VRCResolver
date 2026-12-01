@@ -172,7 +172,7 @@ fn command_safe(path: &Path, what: &str) -> Result<String, String> {
     Ok(text)
 }
 
-pub fn self_delete_args(
+pub fn self_delete_arguments(
     install_dir: &Path,
     executable: &Path,
     log: &Path,

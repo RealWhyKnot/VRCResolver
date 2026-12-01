@@ -32,7 +32,7 @@ pub trait Host {
     fn prompt(&self) -> bool;
     fn stop_watchdog(&self);
     fn launch_watchdog(&self, executable: &Path, dir: &Path) -> Result<(), String>;
-    fn temp_dir(&self) -> PathBuf;
+    fn temporary_directory(&self) -> PathBuf;
 }
 
 pub fn current_version(host: &dyn Host, watchdog: &Path) -> Result<Version, String> {
@@ -151,9 +151,9 @@ fn update(host: &dyn Host, install_dir: &Path) -> Result<i32, String> {
         return Ok(EXIT_OK);
     }
 
-    let temp = host.temp_dir();
+    let temporary_directory = host.temporary_directory();
     let token = safe_file_token(&latest.tag);
-    let zip = temp.join(format!("vrcresolver-{token}.zip"));
+    let zip = temporary_directory.join(format!("vrcresolver-{token}.zip"));
     host.download(&latest.zip_url, &zip)?;
     let actual = sha256_hex(&zip).ok_or_else(|| format!("could not hash {}", zip.display()))?;
     if !actual.eq_ignore_ascii_case(&expected) {
@@ -166,7 +166,7 @@ fn update(host: &dyn Host, install_dir: &Path) -> Result<i32, String> {
         return Ok(EXIT_SHA_MISMATCH);
     }
 
-    let extract = temp.join(format!(
+    let extract = temporary_directory.join(format!(
         "vrcresolver-extract-{}",
         uuid::Uuid::new_v4().simple()
     ));

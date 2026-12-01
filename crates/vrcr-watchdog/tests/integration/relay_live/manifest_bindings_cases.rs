@@ -419,10 +419,10 @@ async fn playlist_url_exposes_queryparam_for_segment_substitution() {
             .replace("{$directory}", "nested/edge")
             .replace("{$suffix}", "edge");
         let media = children(body.as_bytes(), path);
-        let [init, segment] = media.as_slice() else {
+        let [initialization, segment] = media.as_slice() else {
             panic!("expected init and media URLs");
         };
-        let reply = client.get(init).await;
+        let reply = client.get(initialization).await;
         assert_eq!(
             (reply.status, reply.complete, reply.body.as_slice()),
             (200, true, b"init".as_slice())

@@ -215,7 +215,7 @@ fn release_wait_returns_once_processes_and_mutexes_are_gone() {
 #[test]
 fn unreadable_file_version_counts_as_zero() {
     let world = world();
-    let mut fake = Fake::new(&world.install, &world.temp);
+    let mut fake = Fake::new(&world.install, &world.temporary_directory);
     fake.version = Some("2026.10.1.0-ABCD".to_owned());
     fake.latest("v0.0.0.1", "");
     fake.answer = false;
@@ -226,7 +226,7 @@ fn unreadable_file_version_counts_as_zero() {
 #[test]
 fn release_without_a_checksum_is_refused_before_prompting() {
     let world = world();
-    let mut fake = Fake::new(&world.install, &world.temp);
+    let mut fake = Fake::new(&world.install, &world.temporary_directory);
     fake.latest("v2026.10.2.0", "no checksum here");
     assert_eq!(fake.run(), EXIT_NO_SHA);
     assert_eq!(
@@ -239,7 +239,7 @@ fn release_without_a_checksum_is_refused_before_prompting() {
 #[test]
 fn prerelease_setting_switches_to_the_release_list() {
     let world = world();
-    let mut fake = Fake::new(&world.install, &world.temp);
+    let mut fake = Fake::new(&world.install, &world.temporary_directory);
     fake.prereleases = true;
     let list = json!([{"tag_name": "v2026.10.1.0", "assets": [zip_asset("a.zip")]}]);
     fake.respond(ANY_RELEASES_URL, 200, "application/json", &list.to_string());

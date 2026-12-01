@@ -4,6 +4,33 @@ use super::*;
 
 const OG_STDERR_SNIPPET_CHARS: usize = 300;
 
+fn select_og(config: &ShimConfig) -> Option<PathBuf> {
+    let known_hashes = config.state_root.join("wrapper_hashes.txt");
+    fallback_binary::select(
+        &config.executable_directory,
+        config.vrc_tools_dir.as_deref(),
+        |path| path.is_file(),
+        |path| wrapper_identity::classify(path, Some(&known_hashes)) == WrapperKind::Ours,
+    )
+}
+
+pub fn exec_og_without_runtime(config: &ShimConfig, arguments: &[String]) -> i32 {
+    let Some(og_path) = select_og(config) else {
+        return 1;
+    };
+    let working_dir = og_path
+        .parent()
+        .map_or_else(|| config.executable_directory.clone(), PathBuf::from);
+    let mut command = std::process::Command::new(&og_path);
+    command
+        .args(arguments)
+        .current_dir(working_dir)
+        .stdin(std::process::Stdio::null());
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut command, og::CREATE_NO_WINDOW);
+    command.status().map_or(1, |exit| exit.code().unwrap_or(1))
+}
+
 impl Shim {
     pub async fn notify_og_failed(
         &mut self,
@@ -61,7 +88,7 @@ impl Shim {
             .resolve_over_pipe(
                 context.url,
                 context.player,
-                context.format_arg,
+                context.format_argument,
                 Some(window),
                 true,
             )
@@ -78,12 +105,12 @@ impl Shim {
 
     pub(super) fn terminal_failure(
         &mut self,
-        args: &[String],
+        arguments: &[String],
         url: Option<&str>,
         bundled_reason: &str,
         timed: bool,
     ) {
-        let player = profile::infer_player(profile::dash_f_value(args));
+        let player = profile::infer_player(profile::dash_f_value(arguments));
         let line = relay::terminal_failure_line(
             self.last_request_id.as_deref().unwrap_or(self.log.rid()),
             &url.filter(|url| !url.is_empty())
@@ -98,7 +125,7 @@ impl Shim {
 
     pub(super) async fn re_ask_or_fail(
         &mut self,
-        args: &[String],
+        arguments: &[String],
         url: Option<&str>,
         re_ask: Option<&ReAsk<'_>>,
         timed: bool,
@@ -114,13 +141,13 @@ impl Shim {
             self.write_url(&retry);
             return 0;
         }
-        self.terminal_failure(args, url, reason, timed);
+        self.terminal_failure(arguments, url, reason, timed);
         1
     }
 
     pub(super) async fn exec_fallback(
         &mut self,
-        args: &[String],
+        arguments: &[String],
         url: Option<&str>,
         re_ask: Option<&ReAsk<'_>>,
         timed: bool,
@@ -128,13 +155,13 @@ impl Shim {
         let Some(og_path) = select_og(&self.config) else {
             self.log("FALLBACK no-og: no usable vanilla yt-dlp found");
             return self
-                .re_ask_or_fail(args, url, re_ask, timed, "no_og_binary")
+                .re_ask_or_fail(arguments, url, re_ask, timed, "no_og_binary")
                 .await;
         };
         self.log(&format!(
             "FALLBACK og: spawning {} with {} args",
             og_path.display(),
-            args.len()
+            arguments.len()
         ));
         let elapsed = if timed {
             self.clock.elapsed()
@@ -146,7 +173,7 @@ impl Shim {
             .parent()
             .map_or_else(|| self.config.executable_directory.clone(), PathBuf::from);
         let started = Instant::now();
-        let run = match og::run(&og_path, args, &working_dir, og_budget).await {
+        let run = match og::run(&og_path, arguments, &working_dir, og_budget).await {
             Ok(og_run) => og_run,
             Err(error) => {
                 self.log(&format!(
@@ -155,7 +182,7 @@ impl Shim {
                     ms(started.elapsed())
                 ));
                 return self
-                    .re_ask_or_fail(args, url, re_ask, timed, "og_exec_failed")
+                    .re_ask_or_fail(arguments, url, re_ask, timed, "og_exec_failed")
                     .await;
             }
         };
@@ -205,7 +232,7 @@ impl Shim {
             let _ = self.stderr.flush();
         }
         if run.exit != 0 {
-            self.terminal_failure(args, url, failure, timed);
+            self.terminal_failure(arguments, url, failure, timed);
         }
         run.exit
     }

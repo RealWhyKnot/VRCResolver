@@ -4,7 +4,7 @@ use windows_sys::Win32::System::Com::CoTaskMemFree;
 use windows_sys::core::{GUID, HRESULT};
 
 #[repr(C)]
-struct RegisterTypeInfo {
+struct RegisterTypeInformation {
     major: GUID,
     subtype: GUID,
 }
@@ -16,8 +16,8 @@ unsafe extern "system" {
     fn MFTEnumEx(
         category: GUID,
         flags: u32,
-        input: *const RegisterTypeInfo,
-        output: *const RegisterTypeInfo,
+        input: *const RegisterTypeInformation,
+        output: *const RegisterTypeInformation,
         activates: *mut *mut *mut c_void,
         count: *mut u32,
     ) -> HRESULT;
@@ -41,7 +41,7 @@ impl MediaFoundation {
     }
 
     pub fn has_video_decoder(&self, fourcc: u32) -> Option<bool> {
-        let input = RegisterTypeInfo {
+        let input = RegisterTypeInformation {
             major: MEDIA_TYPE_VIDEO,
             subtype: GUID {
                 data1: fourcc,

@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use crate::common::mesh::Capture;
 use tempfile::TempDir;
 use vrcr_shared::console::Color;
-use vrcr_shared::win::KeyEvent;
+use vrcr_shared::windows::KeyEvent;
 use vrcr_watchdog::maintenance::update::CheckStart;
 use vrcr_watchdog::settings::Store;
 use vrcr_watchdog::stats::{Activity, Bandwidth, Stats};

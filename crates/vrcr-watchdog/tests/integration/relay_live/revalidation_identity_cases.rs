@@ -298,8 +298,8 @@ async fn retried_avpro_keeps_its_gateway_owner() {
         };
         async move { connection.text(response.to_string()) }
     });
-    let ws = Server::start(options).await;
-    let fixture = client_for(&ws, |_| {});
+    let websocket = Server::start(options).await;
+    let fixture = client_for(&websocket, |_| {});
     fixture.client.start();
     wait_until(
         || fixture.client.server_protocol_version() == 2,
@@ -369,7 +369,7 @@ async fn retried_avpro_keeps_its_gateway_owner() {
             hint.should_prefer_og(later_source),
         ));
     }
-    assert_eq!(ws.resolves().len(), 5);
+    assert_eq!(websocket.resolves().len(), 5);
     relay.stop().await;
     mesh.stop().await;
     assert_eq!(results[0], (Some(CONTROL.to_owned()), true, false));

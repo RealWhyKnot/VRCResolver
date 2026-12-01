@@ -13,8 +13,8 @@ struct Cap {
     value: Option<i32>,
 }
 
-fn caps(format_arg: &str) -> impl Iterator<Item = Cap> + '_ {
-    let bytes = format_arg.as_bytes();
+fn caps(format_argument: &str) -> impl Iterator<Item = Cap> + '_ {
+    let bytes = format_argument.as_bytes();
     let mut from = 0;
     std::iter::from_fn(move || {
         let index = find_ignore_case(bytes, HEIGHT_CAP_NEEDLE, from)?;
@@ -32,7 +32,7 @@ fn caps(format_arg: &str) -> impl Iterator<Item = Cap> + '_ {
         } else {
             index + HEIGHT_CAP_NEEDLE.len()
         };
-        let value = format_arg[value_start..value_end].parse::<i32>().ok();
+        let value = format_argument[value_start..value_end].parse::<i32>().ok();
         Some(Cap {
             value_start,
             value_end,
@@ -49,23 +49,23 @@ fn find_ignore_case(hay: &[u8], needle: &[u8], from: usize) -> Option<usize> {
         .find(|&index| hay[index..index + needle.len()].eq_ignore_ascii_case(needle))
 }
 
-pub fn height_cap(format_arg: Option<&str>) -> Option<i32> {
-    caps(format_arg?).find_map(|cap| cap.value.filter(|number| *number > 0))
+pub fn height_cap(format_argument: Option<&str>) -> Option<i32> {
+    caps(format_argument?).find_map(|cap| cap.value.filter(|number| *number > 0))
 }
 
-pub fn infer_player(format_arg: Option<&str>) -> Player {
-    if let Some(player) = format_arg.and_then(vrchat_player) {
+pub fn infer_player(format_argument: Option<&str>) -> Player {
+    if let Some(player) = format_argument.and_then(vrchat_player) {
         return player;
     }
-    if height_cap(format_arg) == Some(720) {
+    if height_cap(format_argument) == Some(720) {
         Player::Unity
     } else {
         Player::AvPro
     }
 }
 
-fn vrchat_player(format_arg: &str) -> Option<Player> {
-    let bytes = format_arg.as_bytes();
+fn vrchat_player(format_argument: &str) -> Option<Player> {
+    let bytes = format_argument.as_bytes();
     if find_ignore_case(bytes, UNITY_PROTOCOL_PIN, 0).is_some() {
         return Some(Player::Unity);
     }
@@ -75,8 +75,9 @@ fn vrchat_player(format_arg: &str) -> Option<Player> {
     .then_some(Player::AvPro)
 }
 
-pub fn dash_f_value(args: &[String]) -> Option<&str> {
-    args.windows(2)
+pub fn dash_f_value(arguments: &[String]) -> Option<&str> {
+    arguments
+        .windows(2)
         .find(|words| words[0] == "-f" || words[0] == "--format")
         .map(|words| words[1].as_str())
 }
@@ -85,12 +86,12 @@ pub fn wrapper_request(
     id: String,
     url: &str,
     player: Player,
-    format_arg: Option<&str>,
+    format_argument: Option<&str>,
     skip_native_hint: bool,
 ) -> ResolveRequest {
     ResolveRequest {
-        max_height: height_cap(format_arg),
-        vrchat_format_arg: format_arg.map(str::to_owned),
+        max_height: height_cap(format_argument),
+        vrchat_format_arg: format_argument.map(str::to_owned),
         skip_native_hint: skip_native_hint.then_some(true),
         ..ResolveRequest::for_player(id, url.to_owned(), player)
     }
@@ -128,8 +129,8 @@ pub fn apply_default_quality_cap(request: &mut ResolveRequest) -> bool {
     };
     let mut changed = request.max_height != Some(capped);
     request.max_height = Some(capped);
-    if let Some(arg) = request.vrchat_format_arg.as_deref()
-        && let Cow::Owned(rewritten) = cap_height_in(arg, capped)
+    if let Some(argument) = request.vrchat_format_arg.as_deref()
+        && let Cow::Owned(rewritten) = cap_height_in(argument, capped)
     {
         request.vrchat_format_arg = Some(rewritten);
         changed = true;
@@ -137,25 +138,25 @@ pub fn apply_default_quality_cap(request: &mut ResolveRequest) -> bool {
     changed
 }
 
-pub fn cap_height_in(format_arg: &str, cap: i32) -> Cow<'_, str> {
+pub fn cap_height_in(format_argument: &str, cap: i32) -> Cow<'_, str> {
     if cap <= 0 {
-        return Cow::Borrowed(format_arg);
+        return Cow::Borrowed(format_argument);
     }
     let mut output: Option<String> = None;
     let mut copied = 0;
-    for filter in caps(format_arg) {
+    for filter in caps(format_argument) {
         if filter.value.is_some_and(|height| height > cap) {
-            let text = output.get_or_insert_with(|| String::with_capacity(format_arg.len()));
-            text.push_str(&format_arg[copied..filter.value_start]);
+            let text = output.get_or_insert_with(|| String::with_capacity(format_argument.len()));
+            text.push_str(&format_argument[copied..filter.value_start]);
             text.push_str(&cap.to_string());
             copied = filter.value_end;
         }
     }
     match output {
         Some(mut text) => {
-            text.push_str(&format_arg[copied..]);
+            text.push_str(&format_argument[copied..]);
             Cow::Owned(text)
         }
-        None => Cow::Borrowed(format_arg),
+        None => Cow::Borrowed(format_argument),
     }
 }

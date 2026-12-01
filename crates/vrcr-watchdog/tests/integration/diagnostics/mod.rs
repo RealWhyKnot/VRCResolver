@@ -72,7 +72,7 @@ fn sample(status: u16) -> TimingSample {
         status,
         header_ms: 10,
         total_ms: 25,
-        bytes_out: 100,
+        bytes_sent: 100,
         media: None,
         lazy_state: None,
         lazy_wait_ms: -1,

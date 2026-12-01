@@ -15,14 +15,14 @@ use vrcr_shared::console::{Component, Console};
 use vrcr_shared::legacy;
 use vrcr_shared::logutil::UtcStamp;
 use vrcr_shared::trust_gateway::GATEWAY_HOST;
-use vrcr_shared::win::{Elevated, MachineStore};
+use vrcr_shared::windows::{Elevated, MachineStore};
 use x509_parser::extensions::GeneralName;
 
 use crate::clock::Now;
 use crate::maintenance::SetupError;
 
 pub use vrcr_shared::relay_tls::{
-    BOOTSTRAP_ARG, CHECK_ARG, CHECK_CLEAN, CHECK_NEEDS_REMOVAL, REMOVE_ARG,
+    BOOTSTRAP_ARGUMENT, CHECK_ARGUMENT, CHECK_CLEAN, CHECK_NEEDS_REMOVAL, REMOVE_ARGUMENT,
 };
 
 pub const CERT_FILE: &str = "relay_tls_cert.der";
@@ -45,7 +45,7 @@ pub trait TlsHost: Send + Sync {
     ) -> io::Result<usize>;
     fn protect(&self, data: &[u8]) -> io::Result<Vec<u8>>;
     fn unprotect(&self, data: &[u8]) -> io::Result<Vec<u8>>;
-    fn elevate(&self, args: &str) -> Elevated;
+    fn elevate(&self, arguments: &str) -> Elevated;
     fn delete_legacy_binding(&self, port: u16) -> io::Result<()>;
 }
 
@@ -59,7 +59,7 @@ pub struct CertMaterial {
 pub struct CertFacts {
     pub ours: bool,
     pub ca: bool,
-    pub server_auth_only: bool,
+    pub server_authentication_only: bool,
     pub not_before: i64,
     pub not_after: i64,
     pub dns_names: Vec<String>,
@@ -175,9 +175,12 @@ impl<'a> RelayTls<'a> {
         if !valid_port(port) {
             return Err(SetupError::Failed);
         }
-        let args = format!("{BOOTSTRAP_ARG} {port} {}", hex::encode(&material.cert_der));
+        let arguments = format!(
+            "{BOOTSTRAP_ARGUMENT} {port} {}",
+            hex::encode(&material.cert_der)
+        );
         let outcome = if (self.approve)() {
-            self.host.elevate(&args)
+            self.host.elevate(&arguments)
         } else {
             Elevated::Declined
         };
@@ -340,13 +343,13 @@ pub struct ChildPaths {
 }
 
 pub fn run_bootstrap(
-    args: &[String],
+    arguments: &[String],
     host: &dyn TlsHost,
     paths: &ChildPaths,
     console: &Console,
     now: SystemTime,
 ) -> i32 {
-    let port_ok = args
+    let port_ok = arguments
         .first()
         .and_then(|part| part.trim().parse::<u16>().ok())
         .is_some_and(valid_port);
@@ -355,7 +358,7 @@ pub fn run_bootstrap(
         console.log_error(Component::Relay, "HTTPS setup failed: invalid port.");
         return 2;
     }
-    let der = match args.get(1).map(|host| hex::decode(host.trim())) {
+    let der = match arguments.get(1).map(|host| hex::decode(host.trim())) {
         Some(Ok(der)) => der,
         _ => {
             console.event(vrcr_shared::console::Notice::CertificateInvalid);
@@ -521,11 +524,11 @@ impl WindowsTlsHost {
 #[cfg(windows)]
 impl TlsHost for WindowsTlsHost {
     fn store_certs(&self, store: MachineStore) -> io::Result<Vec<Vec<u8>>> {
-        vrcr_shared::win::machine_store_certs(store)
+        vrcr_shared::windows::machine_store_certs(store)
     }
 
     fn store_add(&self, store: MachineStore, der: &[u8]) -> io::Result<()> {
-        vrcr_shared::win::machine_store_add(store, der)
+        vrcr_shared::windows::machine_store_add(store, der)
     }
 
     fn store_remove(
@@ -533,19 +536,19 @@ impl TlsHost for WindowsTlsHost {
         store: MachineStore,
         remove: &dyn Fn(&[u8]) -> bool,
     ) -> io::Result<usize> {
-        vrcr_shared::win::machine_store_remove(store, remove)
+        vrcr_shared::windows::machine_store_remove(store, remove)
     }
 
     fn protect(&self, data: &[u8]) -> io::Result<Vec<u8>> {
-        vrcr_shared::win::dpapi_protect(data)
+        vrcr_shared::windows::dpapi_protect(data)
     }
 
     fn unprotect(&self, data: &[u8]) -> io::Result<Vec<u8>> {
-        vrcr_shared::win::dpapi_unprotect(data)
+        vrcr_shared::windows::dpapi_unprotect(data)
     }
 
-    fn elevate(&self, args: &str) -> Elevated {
-        vrcr_shared::win::run_elevated(&self.executable, args, BOOTSTRAP_TIMEOUT)
+    fn elevate(&self, arguments: &str) -> Elevated {
+        vrcr_shared::windows::run_elevated(&self.executable, arguments, BOOTSTRAP_TIMEOUT)
     }
 
     fn delete_legacy_binding(&self, port: u16) -> io::Result<()> {

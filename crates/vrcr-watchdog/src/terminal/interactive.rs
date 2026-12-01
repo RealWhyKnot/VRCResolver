@@ -6,7 +6,7 @@ use std::thread;
 use std::time::Duration;
 
 use vrcr_shared::console::OverlayGuard;
-use vrcr_shared::win::KeyEvent;
+use vrcr_shared::windows::KeyEvent;
 
 use super::commands::{Context, Registry};
 use super::history::HistoryStore;
@@ -239,7 +239,9 @@ impl Core {
             renderer: &self.renderer,
             commands: &self.commands,
         };
-        if let Err(panic) = catch_unwind(AssertUnwindSafe(|| command.run(&context, &parsed.args))) {
+        if let Err(panic) = catch_unwind(AssertUnwindSafe(|| {
+            command.run(&context, &parsed.arguments)
+        })) {
             let reason = panic
                 .downcast_ref::<&str>()
                 .map(|text| (*text).to_owned())
@@ -382,7 +384,7 @@ impl Drop for Terminal {
 fn input_loop(core: &Core, signal: &StopSignal) {
     #[cfg(windows)]
     {
-        let Some(reader) = vrcr_shared::win::KeyReader::open() else {
+        let Some(reader) = vrcr_shared::windows::KeyReader::open() else {
             return;
         };
         let mut decoder = KeyDecoder::default();
@@ -423,7 +425,7 @@ fn render_loop(core: &Core, signal: &StopSignal) {
 fn key_input_available() -> bool {
     #[cfg(windows)]
     {
-        vrcr_shared::win::KeyReader::open().is_some()
+        vrcr_shared::windows::KeyReader::open().is_some()
     }
     #[cfg(not(windows))]
     {

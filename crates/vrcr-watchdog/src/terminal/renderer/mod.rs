@@ -141,7 +141,7 @@ impl Renderer {
             self.usable_width(),
             self.glyphs(),
         ));
-        self.info("Press Tab to complete a command or type help <command> for details.");
+        self.inform("Press Tab to complete a command or type help <command> for details.");
     }
 
     pub fn render_command_help(&self, command: &Command) {
@@ -155,7 +155,7 @@ impl Renderer {
     pub fn render_unknown_command(&self, verb: &str, nearest: &[Item]) {
         self.warn(&format!("unknown command: {verb}"));
         if nearest.is_empty() {
-            self.info("type help for the full list.");
+            self.inform("type help for the full list.");
             return;
         }
         self.write_frames(&blocks::completion_palette(

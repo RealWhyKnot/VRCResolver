@@ -27,7 +27,8 @@ use vrcr_watchdog::relay::manifest::{
 use vrcr_watchdog::relay::security::{check_target_url, is_allowed_host_header};
 use vrcr_watchdog::relay::server::query_value;
 use vrcr_watchdog::relay::targets::{
-    TargetKind, encode_target_param, is_play_path, local_prefix_for_path, resolve_relative_target,
+    TargetKind, encode_target_parameter, is_play_path, local_prefix_for_path,
+    resolve_relative_target,
 };
 use vrcr_watchdog::relay::upstream;
 use vrcr_watchdog::relay::{
@@ -178,7 +179,7 @@ fn sample(
         status,
         header_ms: header,
         total_ms: total,
-        bytes_out: 100,
+        bytes_sent: 100,
         media: None,
         lazy_state: Some("HIT".to_owned()),
         lazy_wait_ms: -1,

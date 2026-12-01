@@ -66,7 +66,7 @@ impl PipeOutcome {
 struct ReAsk<'a> {
     url: &'a str,
     player: Player,
-    format_arg: Option<&'a str>,
+    format_argument: Option<&'a str>,
 }
 
 pub struct Shim {
@@ -95,33 +95,6 @@ fn re_ask_allowed(reason: &str) -> bool {
         reason,
         og_reason::PIPE_CONNECT_FAILED | og_reason::PIPE_RESOLVE_FAILED
     )
-}
-
-fn select_og(config: &ShimConfig) -> Option<PathBuf> {
-    let known_hashes = config.state_root.join("wrapper_hashes.txt");
-    fallback_binary::select(
-        &config.executable_directory,
-        config.vrc_tools_dir.as_deref(),
-        |path| path.is_file(),
-        |path| wrapper_identity::classify(path, Some(&known_hashes)) == WrapperKind::Ours,
-    )
-}
-
-pub fn exec_og_without_runtime(config: &ShimConfig, args: &[String]) -> i32 {
-    let Some(og_path) = select_og(config) else {
-        return 1;
-    };
-    let working_dir = og_path
-        .parent()
-        .map_or_else(|| config.executable_directory.clone(), PathBuf::from);
-    let mut command = std::process::Command::new(&og_path);
-    command
-        .args(args)
-        .current_dir(working_dir)
-        .stdin(std::process::Stdio::null());
-    #[cfg(windows)]
-    std::os::windows::process::CommandExt::creation_flags(&mut command, og::CREATE_NO_WINDOW);
-    command.status().map_or(1, |exit| exit.code().unwrap_or(1))
 }
 
 impl Shim {
@@ -154,17 +127,17 @@ impl Shim {
         self.log.line(message);
     }
 
-    pub async fn run(&mut self, args: &[String]) -> i32 {
-        let url = log::extract_url(args).to_owned();
-        let format_arg = profile::dash_f_value(args).map(str::to_owned);
-        let player = profile::infer_player(format_arg.as_deref());
-        let banner = log::start_banner(&log::StartInfo {
+    pub async fn run(&mut self, arguments: &[String]) -> i32 {
+        let url = log::extract_url(arguments).to_owned();
+        let format_argument = profile::dash_f_value(arguments).map(str::to_owned);
+        let player = profile::infer_player(format_argument.as_deref());
+        let banner = log::start_banner(&log::StartInformation {
             pid: std::process::id(),
             version: &self.config.version,
-            args,
+            arguments,
             url: &url,
             player: player.as_str(),
-            format_arg: format_arg.as_deref(),
+            format_argument: format_argument.as_deref(),
         });
         self.log(&banner);
         let (exit, outcome) = if url.is_empty() {
@@ -173,14 +146,14 @@ impl Shim {
             self.notify_og_fallback(None, og_reason::NO_URL_DIAGNOSTIC, elapsed, None)
                 .await;
             (
-                self.exec_fallback(args, None, None, false).await,
+                self.exec_fallback(arguments, None, None, false).await,
                 "no-url-fallback",
             )
         } else if self.policy.is_playback_proxy_url(&url) {
-            self.first_party_playback(&url, player, format_arg.as_deref())
+            self.first_party_playback(&url, player, format_argument.as_deref())
                 .await
         } else {
-            self.resolve_or_fall_back(args, &url, player, format_arg.as_deref())
+            self.resolve_or_fall_back(arguments, &url, player, format_argument.as_deref())
                 .await
         };
         let elapsed = self.elapsed_ms();
@@ -192,13 +165,13 @@ impl Shim {
 
     async fn resolve_or_fall_back(
         &mut self,
-        args: &[String],
+        arguments: &[String],
         url: &str,
         player: Player,
-        format_arg: Option<&str>,
+        format_argument: Option<&str>,
     ) -> (i32, &'static str) {
         let result = self
-            .resolve_over_pipe(url, player, format_arg, None, false)
+            .resolve_over_pipe(url, player, format_argument, None, false)
             .await;
         if let Some(resolved) = result.url.filter(|url| !url.is_empty()) {
             let emitted = self.wrap_for_gateway(&resolved, false);
@@ -222,18 +195,25 @@ impl Shim {
         let reason = result
             .fallback_reason
             .unwrap_or(og_reason::PIPE_RESOLVE_FAILED);
-        self.fall_back(args, url, player, format_arg, reason, result.public_message)
-            .await
+        self.fall_back(
+            arguments,
+            url,
+            player,
+            format_argument,
+            reason,
+            result.public_message,
+        )
+        .await
     }
 
     async fn first_party_playback(
         &mut self,
         url: &str,
         player: Player,
-        format_arg: Option<&str>,
+        format_argument: Option<&str>,
     ) -> (i32, &'static str) {
         let result = self
-            .resolve_over_pipe(url, player, format_arg, None, false)
+            .resolve_over_pipe(url, player, format_argument, None, false)
             .await;
         let checked = result
             .url
@@ -273,10 +253,10 @@ impl Shim {
 
     async fn fall_back(
         &mut self,
-        args: &[String],
+        arguments: &[String],
         url: &str,
         player: Player,
-        format_arg: Option<&str>,
+        format_argument: Option<&str>,
         reason: &'static str,
         public_message: Option<String>,
     ) -> (i32, &'static str) {
@@ -302,7 +282,7 @@ impl Shim {
         let re_ask = ReAsk {
             url,
             player,
-            format_arg,
+            format_argument,
         };
         let allowed = re_ask_allowed(reason);
         if !allowed {
@@ -314,7 +294,7 @@ impl Shim {
             "pipe-failed-og-fallback"
         };
         (
-            self.exec_fallback(args, Some(url), allowed.then_some(&re_ask), true)
+            self.exec_fallback(arguments, Some(url), allowed.then_some(&re_ask), true)
                 .await,
             outcome,
         )
@@ -324,7 +304,7 @@ impl Shim {
         &mut self,
         url: &str,
         player: Player,
-        format_arg: Option<&str>,
+        format_argument: Option<&str>,
         deadline: Option<Duration>,
         skip_native_hint: bool,
     ) -> PipeOutcome {
@@ -334,7 +314,7 @@ impl Shim {
             profile::new_request_id(),
             url,
             player,
-            format_arg,
+            format_argument,
             skip_native_hint,
         );
         self.last_request_id = Some(request.id.clone());
@@ -598,3 +578,5 @@ fn rejected_reason(url: &str, player: Player) -> Option<&'static str> {
 }
 
 mod fallback;
+
+pub use fallback::exec_og_without_runtime;

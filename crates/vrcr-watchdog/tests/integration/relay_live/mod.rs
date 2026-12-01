@@ -21,7 +21,7 @@ use vrcr_shared::log::Log;
 use vrcr_watchdog::clock;
 use vrcr_watchdog::mesh::connect::platform_tls;
 use vrcr_watchdog::relay::server::RelayDependencies;
-use vrcr_watchdog::relay::targets::encode_target_param;
+use vrcr_watchdog::relay::targets::encode_target_parameter;
 use vrcr_watchdog::relay::upstream::{ReqwestUpstream, Sending};
 use vrcr_watchdog::relay::{
     HitchDetector, RelayActivity, RelayConfig, RelayServer, Upstream, UpstreamError,
@@ -171,7 +171,7 @@ impl Script {
             .unwrap_or_default()
             .to_owned();
         let range = request.headers.get("range").is_some();
-        let ts = || ("content-type", "video/mp2t".to_owned());
+        let transport_stream = || ("content-type", "video/mp2t".to_owned());
         let upstream_response = match mode.as_str() {
             message if message.starts_with("full-") => {
                 let len: usize = message[5..]
@@ -184,7 +184,7 @@ impl Script {
                         &[
                             ("content-range", format!("bytes 0-99/{len}")),
                             ("content-length", "100".to_owned()),
-                            ts(),
+                            transport_stream(),
                         ],
                         filled(100, b'r'),
                         Tail::End,
@@ -195,7 +195,7 @@ impl Script {
                         200,
                         &[
                             ("content-length", len.to_string()),
-                            ts(),
+                            transport_stream(),
                             ("cf-ray", "abc".to_owned()),
                             ("x-lazy-hls", "HIT".to_owned()),
                         ],
@@ -205,7 +205,7 @@ impl Script {
                 }
             }
             "short" => {
-                let mut headers = vec![("content-length", "1000".to_owned()), ts()];
+                let mut headers = vec![("content-length", "1000".to_owned()), transport_stream()];
                 if range {
                     headers.push(("content-range", "bytes 0-999/5000".to_owned()));
                 }
@@ -223,7 +223,7 @@ impl Script {
                 respond(
                     open,
                     200,
-                    &[("content-length", "1000".to_owned()), ts()],
+                    &[("content-length", "1000".to_owned()), transport_stream()],
                     chunks,
                     Tail::End,
                 )
@@ -231,7 +231,7 @@ impl Script {
             "stall-body" => respond(
                 open,
                 200,
-                &[("content-length", "1000".to_owned()), ts()],
+                &[("content-length", "1000".to_owned()), transport_stream()],
                 filled(500, b'p'),
                 Tail::Pending,
             ),
@@ -239,18 +239,18 @@ impl Script {
             "startup-rejected" if request.method == Method::HEAD => respond(
                 open,
                 200,
-                &[("content-length", "5000".to_owned()), ts()],
+                &[("content-length", "5000".to_owned()), transport_stream()],
                 Vec::new(),
                 Tail::End,
             ),
             "startup-rejected" => respond(
                 open,
                 403,
-                &[("content-length", "0".to_owned()), ts()],
+                &[("content-length", "0".to_owned()), transport_stream()],
                 Vec::new(),
                 Tail::End,
             ),
-            "endless" => respond(open, 200, &[ts()], Vec::new(), Tail::Endless),
+            "endless" => respond(open, 200, &[transport_stream()], Vec::new(), Tail::Endless),
             "fail" => return Err(UpstreamError::new("connect_error", "refused")),
             "status-404" | "status-500" => {
                 let code = mode[7..].parse().unwrap_or_else(|error| panic!("{error}"));
@@ -275,7 +275,7 @@ impl Script {
             "ray-endless" => respond(
                 open,
                 200,
-                &[ts(), ("cf-ray", RAY.to_owned())],
+                &[transport_stream(), ("cf-ray", RAY.to_owned())],
                 Vec::new(),
                 Tail::Endless,
             ),
@@ -293,7 +293,7 @@ impl Script {
             "hls" => respond(
                 open,
                 200,
-                &[("content-length", "1000".to_owned()), ts()],
+                &[("content-length", "1000".to_owned()), transport_stream()],
                 filled(1000, b'h'),
                 Tail::End,
             ),

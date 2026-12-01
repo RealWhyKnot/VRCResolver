@@ -6,9 +6,10 @@ use std::time::{Duration, SystemTime};
 use tempfile::TempDir;
 use vrcr_shared::console::Console;
 use vrcr_shared::log::Log;
-use vrcr_shared::win::Elevated;
+use vrcr_shared::windows::Elevated;
 use vrcr_watchdog::hosts::{
-    self, ADD_ARG, HostsControl, HostsManager, HostsTicker, REMOVE_ARG, line_is_bypass_entry,
+    self, ADD_ARGUMENT, HostsControl, HostsManager, HostsTicker, REMOVE_ARGUMENT,
+    line_is_bypass_entry,
 };
 
 use crate::common::mesh::{Capture, lock};
@@ -135,33 +136,33 @@ fn unreadable_hosts_file_reports_the_error() {
 
 struct Script {
     active: Arc<AtomicBool>,
-    args: Arc<Mutex<Vec<String>>>,
+    arguments: Arc<Mutex<Vec<String>>>,
 }
 
 fn manager(state: EntryState, outcome: Elevated) -> (HostsManager, Script, Capture) {
     let active = Arc::new(AtomicBool::new(state.initially));
-    let args = Arc::new(Mutex::new(Vec::new()));
+    let arguments = Arc::new(Mutex::new(Vec::new()));
     let (console, output) = capture_console();
     let read_flag = std::sync::Arc::clone(&active);
     let elevate_flag = std::sync::Arc::clone(&active);
-    let seen = std::sync::Arc::clone(&args);
+    let seen = std::sync::Arc::clone(&arguments);
     let hosts_manager = HostsManager::new(
         Box::new(move || Ok(read_flag.load(Ordering::SeqCst))),
-        Box::new(move |arg| {
-            lock(&seen).push(arg.to_owned());
+        Box::new(move |argument| {
+            lock(&seen).push(argument.to_owned());
             if state.adds_entry {
-                elevate_flag.store(arg == ADD_ARG, Ordering::SeqCst);
+                elevate_flag.store(argument == ADD_ARGUMENT, Ordering::SeqCst);
             }
             outcome.clone()
         }),
         console,
     );
-    (hosts_manager, Script { active, args }, output)
+    (hosts_manager, Script { active, arguments }, output)
 }
 
 impl Script {
-    fn args(&self) -> Vec<String> {
-        lock(&self.args).clone()
+    fn arguments(&self) -> Vec<String> {
+        lock(&self.arguments).clone()
     }
 }
 
@@ -175,7 +176,7 @@ fn declined_elevation_is_recorded_for_the_session() {
         Elevated::Declined,
     );
     hosts_manager.ensure_entry();
-    assert_eq!(script.args(), vec![ADD_ARG]);
+    assert_eq!(script.arguments(), vec![ADD_ARGUMENT]);
     assert!(hosts_manager.declined_this_session());
     assert!(!hosts_manager.prompt_in_flight());
     let text = output.logs();
@@ -250,7 +251,7 @@ fn existing_entry_never_prompts() {
         Elevated::Exited(0),
     );
     hosts_manager.ensure_entry();
-    assert_eq!(script.args(), <[std::string::String; 0]>::default());
+    assert_eq!(script.arguments(), <[std::string::String; 0]>::default());
     assert!(!hosts_manager.declined_this_session());
     assert_eq!(output.logs(), "");
 }
@@ -265,10 +266,10 @@ fn remove_only_elevates_when_the_entry_exists() {
         Elevated::Exited(0),
     );
     hosts_manager.remove_entry_if_present();
-    assert_eq!(script.args(), <[std::string::String; 0]>::default());
+    assert_eq!(script.arguments(), <[std::string::String; 0]>::default());
     script.active.store(true, Ordering::SeqCst);
     hosts_manager.remove_entry_if_present();
-    assert_eq!(script.args(), vec![REMOVE_ARG]);
+    assert_eq!(script.arguments(), vec![REMOVE_ARGUMENT]);
     assert!(!script.active.load(Ordering::SeqCst));
 }
 

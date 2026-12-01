@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn up_to_date_install_exits_cleanly_without_prompting() {
     let world = world();
-    let mut fake = Fake::new(&world.install, &world.temp);
+    let mut fake = Fake::new(&world.install, &world.temporary_directory);
     fake.latest("v2026.10.1.0", "");
     assert_eq!(fake.run(), EXIT_OK);
     assert_eq!(
@@ -21,7 +21,7 @@ fn missing_watchdog_fails_with_the_install_dir_hint() {
     let world = world();
     fs::remove_file(world.install.join("vrcresolver.exe"))
         .unwrap_or_else(|error| panic!("{error}"));
-    let fake = Fake::new(&world.install, &world.temp);
+    let fake = Fake::new(&world.install, &world.temporary_directory);
     assert_eq!(fake.run(), EXIT_FAILED);
     assert!(
         fake.errors()
@@ -34,7 +34,7 @@ fn missing_watchdog_fails_with_the_install_dir_hint() {
 #[test]
 fn declined_prompt_skips_without_touching_the_install() {
     let world = world();
-    let mut fake = Fake::new(&world.install, &world.temp);
+    let mut fake = Fake::new(&world.install, &world.temporary_directory);
     fake.latest("v2026.10.2.0", &format!("SHA256: {FIRST_SHA}"));
     fake.answer = false;
     assert_eq!(fake.run(), EXIT_OK);
@@ -42,15 +42,18 @@ fn declined_prompt_skips_without_touching_the_install() {
         fake.output.borrow().last().map(String::as_str),
         Some("Skipped.")
     );
-    assert_eq!(names(&world.temp), <[std::string::String; 0]>::default());
+    assert_eq!(
+        names(&world.temporary_directory),
+        <[std::string::String; 0]>::default()
+    );
     assert!(!fake.stopped.get());
 }
 
 #[test]
 fn checksum_mismatch_refuses_and_deletes_the_download() {
     let world = world();
-    let (bytes, _) = release_zip(&world.temp);
-    let mut fake = Fake::new(&world.install, &world.temp);
+    let (bytes, _) = release_zip(&world.temporary_directory);
+    let mut fake = Fake::new(&world.install, &world.temporary_directory);
     fake.latest("v2026.10.2.0", &format!("SHA256: {FIRST_SHA}"));
     fake.zip_bytes = bytes;
     assert_eq!(fake.run(), EXIT_SHA_MISMATCH);
@@ -61,7 +64,10 @@ fn checksum_mismatch_refuses_and_deletes_the_download() {
         "{}",
         fake.errors()
     );
-    assert_eq!(names(&world.temp), <[std::string::String; 0]>::default());
+    assert_eq!(
+        names(&world.temporary_directory),
+        <[std::string::String; 0]>::default()
+    );
     assert!(!fake.stopped.get());
     assert_eq!(read(&world.install.join("vrcresolver.exe")), "old watchdog");
 }
@@ -69,8 +75,8 @@ fn checksum_mismatch_refuses_and_deletes_the_download() {
 #[test]
 fn full_update_installs_stages_the_updater_and_relaunches() {
     let world = world();
-    let (bytes, sha) = release_zip(&world.temp);
-    let mut fake = Fake::new(&world.install, &world.temp);
+    let (bytes, sha) = release_zip(&world.temporary_directory);
+    let mut fake = Fake::new(&world.install, &world.temporary_directory);
     fake.latest(
         "v2026.10.2.0",
         &format!("SHA256: {}", sha.to_ascii_lowercase()),
@@ -92,7 +98,11 @@ fn full_update_installs_stages_the_updater_and_relaunches() {
         read(&world.install.join("vrcresolver.Updater.next.exe")),
         "new updater"
     );
-    assert!(names(&world.temp).is_empty(), "{:?}", names(&world.temp));
+    assert!(
+        names(&world.temporary_directory).is_empty(),
+        "{:?}",
+        names(&world.temporary_directory)
+    );
     assert_eq!(
         fake.output.borrow().last().map(String::as_str),
         Some("Update installed. Relaunching watchdog...")
@@ -108,7 +118,7 @@ fn full_update_installs_stages_the_updater_and_relaunches() {
 #[test]
 fn non_json_and_error_responses_fail_with_a_clear_message() {
     let world = world();
-    let mut fake = Fake::new(&world.install, &world.temp);
+    let mut fake = Fake::new(&world.install, &world.temporary_directory);
     fake.respond(
         STABLE_LATEST_URL,
         200,
@@ -123,7 +133,7 @@ fn non_json_and_error_responses_fail_with_a_clear_message() {
         fake.errors()
     );
 
-    let mut fake = Fake::new(&world.install, &world.temp);
+    let mut fake = Fake::new(&world.install, &world.temporary_directory);
     fake.respond(STABLE_LATEST_URL, 503, "application/json", "{}");
     assert_eq!(fake.run(), EXIT_FAILED);
     assert_eq!(

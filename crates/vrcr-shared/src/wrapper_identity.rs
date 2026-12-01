@@ -86,10 +86,10 @@ pub fn classify(path: &Path, known_hashes: Option<&Path>) -> WrapperKind {
     if size <= MAX_SCAN_BYTES && contains_marker(path) {
         return WrapperKind::Ours;
     }
-    if let Some(info) = version::query(path)
-        && info.company.as_deref() == Some(COMPANY_NAME)
+    if let Some(information) = version::query(path)
+        && information.company.as_deref() == Some(COMPANY_NAME)
         && matches!(
-            info.product.as_deref(),
+            information.product.as_deref(),
             Some(PRODUCT_NAME | legacy::PRODUCT_NAME)
         )
     {
@@ -153,7 +153,7 @@ fn find(hay: &[u8], needle: &[u8]) -> bool {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct VersionInfo {
+pub struct VersionInformation {
     pub company: Option<String>,
     pub product: Option<String>,
     pub file_version: Option<String>,
@@ -169,7 +169,7 @@ pub mod version {
         GetFileVersionInfoSizeW, GetFileVersionInfoW, VerQueryValueW,
     };
 
-    use super::VersionInfo;
+    use super::VersionInformation;
 
     fn wide(as_ref: impl AsRef<std::ffi::OsStr>) -> Vec<u16> {
         as_ref
@@ -181,21 +181,21 @@ pub mod version {
 
     fn query_raw<'a>(block: &'a [u8], query_path: &str) -> Option<&'a [u8]> {
         let wide_query = wide(query_path);
-        let mut ptr: *mut c_void = std::ptr::null_mut();
+        let mut pointer: *mut c_void = std::ptr::null_mut();
         let mut len: u32 = 0;
         // SAFETY: block came from GetFileVersionInfoW, the query path is NUL-terminated, and both outputs are writable.
         let ok = unsafe {
             VerQueryValueW(
                 block.as_ptr().cast(),
                 wide_query.as_ptr(),
-                &mut ptr,
+                &mut pointer,
                 &mut len,
             )
         };
-        if ok == 0 || ptr.is_null() {
+        if ok == 0 || pointer.is_null() {
             return None;
         }
-        returned_bytes(block, ptr.addr(), None)
+        returned_bytes(block, pointer.addr(), None)
     }
 
     fn returned_bytes(block: &[u8], address: usize, length: Option<usize>) -> Option<&[u8]> {
@@ -223,21 +223,21 @@ pub mod version {
     fn languages(block: &[u8]) -> Vec<String> {
         let mut output = Vec::new();
         let wide_query = wide("\\VarFileInfo\\Translation");
-        let mut ptr: *mut c_void = std::ptr::null_mut();
+        let mut pointer: *mut c_void = std::ptr::null_mut();
         let mut len: u32 = 0;
         // SAFETY: block came from GetFileVersionInfoW, the query path is NUL-terminated, and both outputs are writable.
         let ok = unsafe {
             VerQueryValueW(
                 block.as_ptr().cast(),
                 wide_query.as_ptr(),
-                &mut ptr,
+                &mut pointer,
                 &mut len,
             )
         };
         if ok != 0
-            && !ptr.is_null()
+            && !pointer.is_null()
             && let Ok(length) = usize::try_from(len)
-            && let Some(raw) = returned_bytes(block, ptr.addr(), Some(length))
+            && let Some(raw) = returned_bytes(block, pointer.addr(), Some(length))
         {
             for [language_low, language_high, page_low, page_high] in raw.as_chunks::<4>().0 {
                 let language = u16::from_le_bytes([*language_low, *language_high]);
@@ -253,7 +253,7 @@ pub mod version {
         output
     }
 
-    pub fn query(path: &Path) -> Option<VersionInfo> {
+    pub fn query(path: &Path) -> Option<VersionInformation> {
         let name = wide(path.as_os_str());
         let mut handle = 0u32;
         // SAFETY: name is a live NUL-terminated path and handle is a writable output value.
@@ -273,7 +273,7 @@ pub mod version {
                 .iter()
                 .find_map(|line| query_string(&block, line, key))
         };
-        Some(VersionInfo {
+        Some(VersionInformation {
             company: pick("CompanyName"),
             product: pick("ProductName"),
             file_version: pick("FileVersion"),
@@ -305,9 +305,9 @@ pub mod version {
 pub mod version {
     use std::path::Path;
 
-    use super::VersionInfo;
+    use super::VersionInformation;
 
-    pub fn query(_path: &Path) -> Option<VersionInfo> {
+    pub fn query(_path: &Path) -> Option<VersionInformation> {
         None
     }
 }

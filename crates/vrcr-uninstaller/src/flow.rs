@@ -3,12 +3,12 @@ use std::time::Duration;
 
 use vrcr_shared::install_manifest::MANIFEST_RELATIVE_PATH;
 use vrcr_shared::tools::RestoreOutcome;
-use vrcr_shared::win::Elevated;
+use vrcr_shared::windows::Elevated;
 use vrcr_shared::{hosts, relay_tls};
 
 use crate::{
     CloseReport, HOSTS_TIMEOUT, TLS_TIMEOUT, WATCHDOG_EXECUTABLE, close_watchdogs, comparable,
-    install_files, install_subdirs, rmdir_log_name, self_delete_args,
+    install_files, install_subdirs, rmdir_log_name, self_delete_arguments,
 };
 
 pub const EXIT_OK: i32 = 0;
@@ -26,16 +26,17 @@ pub trait Host {
     fn sweep_tools(&self, dir: &Path);
     fn restore_tools(&self, dir: &Path) -> (RestoreOutcome, String);
     fn hosts_has_entry(&self) -> bool;
-    fn elevate(&self, executable: &Path, arg: &str, timeout: Duration) -> Elevated;
-    fn run_check(&self, executable: &Path, arg: &str) -> Option<i32>;
+    fn elevate(&self, executable: &Path, argument: &str, timeout: Duration) -> Elevated;
+    fn run_check(&self, executable: &Path, argument: &str) -> Option<i32>;
     fn restore_wininet(&self) -> Result<(), String>;
     fn close_log(&self);
     fn remove_dir(&self, dir: &Path) -> Result<bool, String>;
     fn remove_file(&self, path: &Path) -> Result<bool, String>;
     fn remove_empty_dir(&self, dir: &Path) -> bool;
-    fn temp_dir(&self) -> PathBuf;
+    fn temporary_directory(&self) -> PathBuf;
     fn utc_stamp(&self) -> vrcr_shared::logutil::UtcStamp;
-    fn spawn_hidden_command(&self, args: &str, cwd: &Path) -> Result<(), String>;
+    fn spawn_hidden_command(&self, arguments: &str, current_directory: &Path)
+    -> Result<(), String>;
 }
 
 fn run_step(host: &dyn Host, step: &str, body: impl FnOnce() -> Result<(), String>) -> u32 {
@@ -135,7 +136,7 @@ pub fn remove_hosts(host: &dyn Host, watchdog: &Path) -> Result<(), String> {
         host.say("[uninstall] remove-hosts skipped: entry already absent");
         return Ok(());
     }
-    let result = host.elevate(watchdog, hosts::REMOVE_ARG, HOSTS_TIMEOUT);
+    let result = host.elevate(watchdog, hosts::REMOVE_ARGUMENT, HOSTS_TIMEOUT);
     elevated_exit(
         "remove-hosts",
         result,
@@ -152,13 +153,13 @@ pub fn remove_relay_tls(host: &dyn Host, watchdog: &Path) -> Result<(), String> 
         );
         return Ok(());
     }
-    if host.run_check(watchdog, relay_tls::CHECK_ARG) == Some(relay_tls::CHECK_CLEAN) {
+    if host.run_check(watchdog, relay_tls::CHECK_ARGUMENT) == Some(relay_tls::CHECK_CLEAN) {
         host.say(
             "[uninstall] remove-relay-tls skipped: no relay certificate or legacy binding left",
         );
         return Ok(());
     }
-    let result = host.elevate(watchdog, relay_tls::REMOVE_ARG, TLS_TIMEOUT);
+    let result = host.elevate(watchdog, relay_tls::REMOVE_ARGUMENT, TLS_TIMEOUT);
     elevated_exit(
         "remove-relay-tls",
         result,
@@ -236,10 +237,10 @@ pub fn schedule_self_delete(
     install_dir: &Path,
     executable: &Path,
 ) -> Result<(), String> {
-    let temp = host.temp_dir();
-    let log = temp.join(rmdir_log_name(&host.utc_stamp()));
-    let args = self_delete_args(install_dir, executable, &log)?;
-    host.spawn_hidden_command(&args, &temp)?;
+    let temporary_directory = host.temporary_directory();
+    let log = temporary_directory.join(rmdir_log_name(&host.utc_stamp()));
+    let arguments = self_delete_arguments(install_dir, executable, &log)?;
+    host.spawn_hidden_command(&arguments, &temporary_directory)?;
     host.say(&format!(
         "[uninstall] schedule-self-delete cmd-log={}",
         log.display()

@@ -118,7 +118,7 @@ pub trait Overlay: Send {
 pub type Clock = fn() -> String;
 
 pub fn local_clock() -> String {
-    let (height, minutes, seconds) = crate::win::local_hour_minute_second();
+    let (height, minutes, seconds) = crate::windows::local_hour_minute_second();
     format!("{height:02}:{minutes:02}:{seconds:02}")
 }
 
@@ -208,7 +208,7 @@ impl Console {
             Style::detect(redirected, no_color.as_deref(), ascii.as_deref()),
             local_clock,
         )
-        .with_width(crate::win::console_width)
+        .with_width(crate::windows::console_width)
     }
 
     pub fn sink() -> Console {
