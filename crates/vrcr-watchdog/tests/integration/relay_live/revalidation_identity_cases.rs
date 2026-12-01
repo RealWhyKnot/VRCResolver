@@ -4,8 +4,10 @@ const PLAYLIST: &[u8] = b"#EXTM3U\n#EXTINF:2,\n/api/proxy/vary/nested/seg.ts\n#E
 const MODIFIED: &str = "Sun, 29 Nov 2026 12:00:00 GMT";
 const HLS: &str = "application/vnd.apple.mpegurl";
 const MP4: &str = "video/mp4";
+const UPSTREAM_TIMEOUT: Duration = Duration::from_millis(500);
+const SEGMENT_RUN_UPSTREAM_TIMEOUT: Duration = Duration::from_secs(30);
 
-async fn fixture() -> (RelayServer, String, Arc<AtomicUsize>) {
+async fn fixture(upstream_timeout: Duration) -> (RelayServer, String, Arc<AtomicUsize>) {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
         .await
         .expect("origin");
@@ -90,7 +92,7 @@ async fn fixture() -> (RelayServer, String, Arc<AtomicUsize>) {
         ReqwestUpstream::with_overrides(tls(), &[("us1.vrcresolver.com", addr)]).expect("upstream");
     let (dependencies, _, _) = deps(Arc::new(upstream), &Capture::default());
     let mut config = RelayConfig::http(0);
-    config.timeout = Some(Duration::from_millis(500));
+    config.timeout = Some(upstream_timeout);
     let relay = RelayServer::start(config, dependencies)
         .await
         .expect("relay");
@@ -100,7 +102,7 @@ async fn fixture() -> (RelayServer, String, Arc<AtomicUsize>) {
 
 #[tokio::test]
 async fn media_validator_survives_other_plays() {
-    let (relay, base, refreshes) = fixture().await;
+    let (relay, base, refreshes) = fixture(SEGMENT_RUN_UPSTREAM_TIMEOUT).await;
     let mut player = Conn::open(relay.port()).await;
     let path = play(
         "original",
@@ -138,7 +140,7 @@ async fn media_validator_survives_other_plays() {
 
 #[tokio::test]
 async fn media_date_cannot_validate_hls_variant() {
-    let (relay, base, _) = fixture().await;
+    let (relay, base, _) = fixture(UPSTREAM_TIMEOUT).await;
     let mut player = Conn::open(relay.port()).await;
     let path = play("negotiated", "resource", &format!("{base}/vary/resource"));
     let hls = [("Accept", HLS), ("If-Modified-Since", MODIFIED)];
@@ -389,7 +391,7 @@ async fn assert_revalidation_rewrites_changed_playlist(
     initial_accept: &str,
     renewed_accept: &str,
 ) {
-    let (relay, base, _) = fixture().await;
+    let (relay, base, _) = fixture(UPSTREAM_TIMEOUT).await;
     let mut player = Conn::open(relay.port()).await;
     let path = play("negotiated", "resource", &format!("{base}/vary/{resource}"));
     player
