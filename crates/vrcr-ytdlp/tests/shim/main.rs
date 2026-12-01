@@ -34,12 +34,12 @@ impl Capture {
 }
 
 impl Write for Capture {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
         self.0
             .lock()
             .expect("local test fixture operation must succeed")
-            .extend_from_slice(buf);
-        Ok(buf.len())
+            .extend_from_slice(bytes);
+        Ok(bytes.len())
     }
 
     fn flush(&mut self) -> std::io::Result<()> {
@@ -96,7 +96,7 @@ impl StubPipe {
     fn start(name: &str, reply: Option<&str>, delay: Duration) -> Self {
         let full = pipe::full_name(name);
         let reply = reply.map(|text| format!("{text}\n"));
-        let (tx, lines) = mpsc::channel(RECEIVED_LINES);
+        let (sender, lines) = mpsc::channel(RECEIVED_LINES);
         let first = delay.is_zero().then(|| {
             ServerOptions::new()
                 .create(&full)
@@ -120,16 +120,16 @@ impl StubPipe {
                     .expect("local test fixture operation must succeed");
                 let mut conn = std::mem::replace(&mut server, next);
                 let reply = reply.clone();
-                let tx = tx.clone();
+                let sender = sender.clone();
                 tokio::spawn(async move {
-                    let mut buf = Vec::new();
+                    let mut line_bytes = Vec::new();
                     let mut byte = [0u8; 1];
                     while conn.read(&mut byte).await.is_ok_and(|count| count == 1)
                         && byte[0] != b'\n'
                     {
-                        buf.push(byte[0]);
+                        line_bytes.push(byte[0]);
                     }
-                    let _ = tx.try_send(String::from_utf8_lossy(&buf).into_owned());
+                    let _ = sender.try_send(String::from_utf8_lossy(&line_bytes).into_owned());
                     if let Some(text) = reply {
                         let _ = conn.write_all(text.as_bytes()).await;
                         let _ = conn.flush().await;

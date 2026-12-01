@@ -14,7 +14,7 @@ pub(super) struct Tail {
     pub(super) untrusted_urls: UntrustedUrlState,
 }
 
-pub fn default_vrc_dir() -> PathBuf {
+pub fn default_vrchat_dir() -> PathBuf {
     AppPaths::from_env()
         .local_low()
         .join("VRChat")
@@ -75,12 +75,12 @@ impl VrcLogMonitor {
         };
         let latest = if should_rescan_directory(self.current.is_some(), since) {
             self.last_scan = Some(now);
-            find_latest_log_file(&self.vrc_dir)
+            find_latest_log_file(&self.vrchat_dir)
         } else if let Some(found) = current_metadata() {
             Some(found)
         } else {
             self.last_scan = Some(now);
-            find_latest_log_file(&self.vrc_dir)
+            find_latest_log_file(&self.vrchat_dir)
         };
         let Some((path, len)) = latest else { return };
         if self.current.as_ref() != Some(&path) {
@@ -158,7 +158,7 @@ impl VrcLogMonitor {
     pub fn spawn(mut self, now: Now, cancel: CancellationToken) -> JoinHandle<()> {
         tokio::spawn(async move {
             loop {
-                let dir_present = self.vrc_dir.is_dir();
+                let dir_present = self.vrchat_dir.is_dir();
                 if dir_present {
                     self.poll_once(now());
                 }

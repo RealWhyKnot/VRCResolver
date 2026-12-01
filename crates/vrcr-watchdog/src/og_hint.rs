@@ -114,12 +114,12 @@ impl OgFallbackHint {
     pub fn record_load_failure(&self, source_url: &str) -> Option<Duration> {
         let key = key(source_url)?;
         let now = (self.now)();
-        let mut st = self.state();
-        if st.take_excuse(&key, now) {
+        let mut state = self.state();
+        if state.take_excuse(&key, now) {
             return None;
         }
-        let lease = st.record_strike(key, now);
-        drop(st);
+        let lease = state.record_strike(key, now);
+        drop(state);
         Some(lease)
     }
 
@@ -134,8 +134,8 @@ impl OgFallbackHint {
     fn record_transient(&self, source_url: &str, excuse_echo: bool) -> Option<Duration> {
         let key = key(source_url)?;
         let now = (self.now)();
-        let mut st = self.state();
-        let transient = st.transient.entry(key.clone()).or_insert(Transient {
+        let mut state = self.state();
+        let transient = state.transient.entry(key.clone()).or_insert(Transient {
             count: 0,
             last: now,
             excuse_until: None,
@@ -149,11 +149,11 @@ impl OgFallbackHint {
             if excuse_echo {
                 transient.excuse_until = Some(now + TRANSIENT_EXCUSE);
             }
-            prune(&mut st, now);
+            prune(&mut state, now);
             return None;
         }
-        let lease = st.record_strike(key, now);
-        drop(st);
+        let lease = state.record_strike(key, now);
+        drop(state);
         Some(lease)
     }
 
@@ -191,11 +191,12 @@ impl OgFallbackHint {
             return false;
         };
         let now = (self.now)();
-        let mut st = self.state();
-        st.blocked_until.remove(&key);
-        st.confirmed.insert(key.clone(), now);
-        prune(&mut st, now);
-        st.entries
+        let mut state = self.state();
+        state.blocked_until.remove(&key);
+        state.confirmed.insert(key.clone(), now);
+        prune(&mut state, now);
+        state
+            .entries
             .remove(&key)
             .is_some_and(|entry| entry.until > now)
     }
@@ -206,10 +207,10 @@ impl OgFallbackHint {
         };
         let was_blocked = self.is_og_blocked(source_url);
         let now = (self.now)();
-        let mut st = self.state();
-        st.blocked_until.insert(key, now + OG_BLOCKED_TTL);
-        prune(&mut st, now);
-        drop(st);
+        let mut state = self.state();
+        state.blocked_until.insert(key, now + OG_BLOCKED_TTL);
+        prune(&mut state, now);
+        drop(state);
         !was_blocked
     }
 
@@ -218,12 +219,12 @@ impl OgFallbackHint {
             return false;
         };
         let now = (self.now)();
-        let mut st = self.state();
-        match st.blocked_until.get(&key) {
+        let mut state = self.state();
+        match state.blocked_until.get(&key) {
             None => false,
             Some(until) if *until > now => true,
             Some(_) => {
-                st.blocked_until.remove(&key);
+                state.blocked_until.remove(&key);
                 false
             }
         }
@@ -242,8 +243,8 @@ impl OgFallbackHint {
         let session = vrcr_shared::trust_gateway::session(observed_url)?;
         let resolved = vrcr_shared::trust_gateway::extract_target(observed_url)?;
         let now = (self.now)();
-        let mut st = self.state();
-        let (key, served) = st.unity_served.iter_mut().find(|(_, served)| {
+        let mut state = self.state();
+        let (key, served) = state.unity_served.iter_mut().find(|(_, served)| {
             served.until > now
                 && served.session.as_deref() == Some(&session)
                 && served
@@ -256,8 +257,8 @@ impl OgFallbackHint {
         }
         let key = key.clone();
         let delivery = served.delivery.take()?;
-        let lease = st.record_strike(key, now);
-        drop(st);
+        let lease = state.record_strike(key, now);
+        drop(state);
         Some((Rejection::Native(Some(lease)), delivery))
     }
 
@@ -272,8 +273,8 @@ impl OgFallbackHint {
         };
         let now = (self.now)();
         let session = observed_url.and_then(vrcr_shared::trust_gateway::session);
-        let mut st = self.state();
-        if let Some(served) = st
+        let mut state = self.state();
+        if let Some(served) = state
             .unity_served
             .get_mut(&key)
             .filter(|served| served.until > now)
@@ -290,12 +291,12 @@ impl OgFallbackHint {
                     return None;
                 }
                 let delivery = served.delivery.take();
-                let lease = st.record_strike(key, now);
-                drop(st);
+                let lease = state.record_strike(key, now);
+                drop(state);
                 return Some((Rejection::Native(Some(lease)), delivery));
             }
         }
-        let asked = st.rejected_ask(&key, request_id, now);
+        let asked = state.rejected_ask(&key, request_id, now);
         if asked
             .as_ref()
             .is_some_and(|(player, _)| *player != Player::AvPro)
@@ -306,12 +307,12 @@ impl OgFallbackHint {
             source: key,
             format: asked.and_then(|(_, format)| format),
         };
-        let until = st.unity_routes.entry(route).or_insert(now);
+        let until = state.unity_routes.entry(route).or_insert(now);
         if *until <= now {
             *until = now + UNITY_ROUTE_TTL;
         }
-        prune(&mut st, now);
-        drop(st);
+        prune(&mut state, now);
+        drop(state);
         Some((Rejection::TryUnity, None))
     }
 
@@ -353,9 +354,9 @@ impl OgFallbackHint {
         };
         let now = (self.now)();
         let format = format_arg.map(str::to_owned);
-        let mut st = self.state();
+        let mut state = self.state();
         if !request_id.is_empty() {
-            st.request_routes.insert(
+            state.request_routes.insert(
                 request_id.to_owned(),
                 RequestRoute {
                     at: now,
@@ -367,7 +368,7 @@ impl OgFallbackHint {
                 },
             );
         }
-        st.unity_asks.insert(
+        state.unity_asks.insert(
             key,
             UnityAsk {
                 at: now,
@@ -375,8 +376,8 @@ impl OgFallbackHint {
                 format,
             },
         );
-        prune(&mut st, now);
-        drop(st);
+        prune(&mut state, now);
+        drop(state);
     }
 
     pub fn clear_unity_route(&self, source_url: &str, request_id: Option<&str>) -> bool {
@@ -384,31 +385,31 @@ impl OgFallbackHint {
             return false;
         };
         let now = (self.now)();
-        let mut st = self.state();
+        let mut state = self.state();
         let format = request_id
-            .and_then(|id| st.request_routes.get(id))
+            .and_then(|id| state.request_routes.get(id))
             .filter(|asked| asked.route.source == key)
             .and_then(|asked| asked.route.format.clone());
         let route = UnityRouteKey {
             source: key,
             format,
         };
-        let cleared = st
+        let cleared = state
             .unity_routes
             .remove(&route)
             .is_some_and(|until| until > now);
-        drop(st);
+        drop(state);
         cleared
     }
 
     pub fn forget_unity_routes(&self) -> usize {
-        let mut st = self.state();
-        let routes = st.unity_routes.len();
-        st.unity_routes.clear();
-        st.unity_served.clear();
-        st.unity_asks.clear();
-        st.request_routes.clear();
-        drop(st);
+        let mut state = self.state();
+        let routes = state.unity_routes.len();
+        state.unity_routes.clear();
+        state.unity_served.clear();
+        state.unity_asks.clear();
+        state.request_routes.clear();
+        drop(state);
         routes
     }
 
@@ -433,8 +434,8 @@ impl OgFallbackHint {
             return;
         };
         let now = (self.now)();
-        let mut st = self.state();
-        st.unity_served.insert(
+        let mut state = self.state();
+        state.unity_served.insert(
             key,
             UnityServed {
                 until: now + UNITY_ROUTE_TTL,
@@ -442,8 +443,8 @@ impl OgFallbackHint {
                 session: request_id.map(vrcr_shared::trust_gateway::session_id),
             },
         );
-        prune(&mut st, now);
-        drop(st);
+        prune(&mut state, now);
+        drop(state);
     }
 
     pub fn live_entry_count(&self) -> usize {
@@ -530,30 +531,34 @@ fn keep_newest<K: Clone + Eq + std::hash::Hash, V>(
     }
 }
 
-fn prune(st: &mut State, now: SystemTime) {
-    st.blocked_until.retain(|_, until| *until > now);
-    st.transient
+fn prune(state: &mut State, now: SystemTime) {
+    state.blocked_until.retain(|_, until| *until > now);
+    state
+        .transient
         .retain(|_, transient| elapsed(transient.last, now) < TRANSIENT_MEMORY);
-    keep_newest(&mut st.transient, |transient| transient.last);
-    st.confirmed
+    keep_newest(&mut state.transient, |transient| transient.last);
+    state
+        .confirmed
         .retain(|_, at| elapsed(*at, now) < STRIKE_MEMORY);
-    keep_newest(&mut st.confirmed, |at| *at);
-    st.unity_routes.retain(|_, until| *until > now);
-    keep_newest(&mut st.unity_routes, |until| *until);
-    st.unity_served.retain(|_, served| served.until > now);
-    keep_newest(&mut st.unity_served, |served| served.until);
-    st.unity_asks.retain(|_, ask| ask_is_live(ask, now));
-    keep_newest(&mut st.unity_asks, |ask| ask.at);
-    st.request_routes
+    keep_newest(&mut state.confirmed, |at| *at);
+    state.unity_routes.retain(|_, until| *until > now);
+    keep_newest(&mut state.unity_routes, |until| *until);
+    state.unity_served.retain(|_, served| served.until > now);
+    keep_newest(&mut state.unity_served, |served| served.until);
+    state.unity_asks.retain(|_, ask| ask_is_live(ask, now));
+    keep_newest(&mut state.unity_asks, |ask| ask.at);
+    state
+        .request_routes
         .retain(|_, asked| elapsed(asked.at, now) < UNITY_ROUTE_TTL);
-    keep_newest(&mut st.request_routes, |asked| asked.at);
-    if st.entries.len() <= MAX_ENTRIES {
+    keep_newest(&mut state.request_routes, |asked| asked.at);
+    if state.entries.len() <= MAX_ENTRIES {
         return;
     }
-    st.entries
+    state
+        .entries
         .retain(|_, entry| entry.until > now || elapsed(entry.last_strike, now) < STRIKE_MEMORY);
-    while st.entries.len() > MAX_ENTRIES {
-        let Some(oldest) = st
+    while state.entries.len() > MAX_ENTRIES {
+        let Some(oldest) = state
             .entries
             .iter()
             .min_by_key(|(_, entry)| (entry.until, entry.last_strike))
@@ -561,7 +566,7 @@ fn prune(st: &mut State, now: SystemTime) {
         else {
             break;
         };
-        st.entries.remove(&oldest);
+        state.entries.remove(&oldest);
     }
 }
 

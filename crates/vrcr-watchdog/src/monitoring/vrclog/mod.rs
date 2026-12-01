@@ -15,7 +15,9 @@ use vrcr_shared::wire::feedback;
 
 use self::startup::Stall;
 use self::tail::Tail;
-pub use self::tail::{default_vrc_dir, initial_read_offset_for_new_file, should_rescan_directory};
+pub use self::tail::{
+    default_vrchat_dir, initial_read_offset_for_new_file, should_rescan_directory,
+};
 use self::untrusted_url::UntrustedUrlState;
 use crate::clock::Now;
 use crate::emitted::{EmittedUrls, Origin, ServedDelivery};
@@ -202,7 +204,7 @@ fn elapsed_ms(start: SystemTime, now: SystemTime) -> i32 {
 
 pub struct VrcLogMonitor {
     deps: MonitorDeps,
-    vrc_dir: PathBuf,
+    vrchat_dir: PathBuf,
     current: Option<PathBuf>,
     tails: HashMap<PathBuf, Tail>,
     partial: Vec<u8>,
@@ -224,10 +226,10 @@ pub struct VrcLogMonitor {
 }
 
 impl VrcLogMonitor {
-    pub fn new(deps: MonitorDeps, vrc_dir: PathBuf) -> VrcLogMonitor {
+    pub fn new(deps: MonitorDeps, vrchat_dir: PathBuf) -> VrcLogMonitor {
         VrcLogMonitor {
             deps,
-            vrc_dir,
+            vrchat_dir,
             current: None,
             tails: HashMap::new(),
             partial: Vec::new(),
@@ -249,8 +251,8 @@ impl VrcLogMonitor {
         }
     }
 
-    pub fn vrc_dir(&self) -> &Path {
-        &self.vrc_dir
+    pub fn vrchat_dir(&self) -> &Path {
+        &self.vrchat_dir
     }
 
     pub fn last_opened_url(&self) -> Option<&str> {

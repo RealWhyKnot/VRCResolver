@@ -14,15 +14,16 @@ struct Recorded {
     unity: Option<ServedDelivery>,
 }
 
-fn correlation(req: &ResolveRequest, cid: Option<&str>) -> String {
-    cid.filter(|id| !id.is_empty())
-        .map_or_else(|| req.id.clone(), str::to_owned)
+fn correlation(request: &ResolveRequest, correlation_id: Option<&str>) -> String {
+    correlation_id
+        .filter(|id| !id.is_empty())
+        .map_or_else(|| request.id.clone(), str::to_owned)
 }
 
-fn origin(req: &ResolveRequest, cid: Option<&str>) -> Origin {
+fn origin(request: &ResolveRequest, correlation_id: Option<&str>) -> Origin {
     Origin {
-        source_url: req.url.clone(),
-        correlation_id: Some(correlation(req, cid)),
+        source_url: request.url.clone(),
+        correlation_id: Some(correlation(request, correlation_id)),
     }
 }
 
@@ -34,22 +35,27 @@ impl<M: Mesh> Ipc<M> {
             .is_playback_proxy_url(url)
     }
 
-    fn remember_ids(&self, req: &ResolveRequest, cid: Option<&str>, caller_id: &str) {
+    fn remember_ids(
+        &self,
+        request: &ResolveRequest,
+        correlation_id: Option<&str>,
+        caller_id: &str,
+    ) {
         let Some(map) = self.emitted.as_deref() else {
             return;
         };
-        let origin = origin(req, cid);
-        map.remember_id(&req.id, &origin);
-        if caller_id != req.id {
+        let origin = origin(request, correlation_id);
+        map.remember_id(&request.id, &origin);
+        if caller_id != request.id {
             map.remember_id(caller_id, &origin);
         }
     }
 
     fn remember_frame(
         &self,
-        req: &ResolveRequest,
+        request: &ResolveRequest,
         frame: &[u8],
-        cid: Option<&str>,
+        correlation_id: Option<&str>,
     ) -> Option<(String, String)> {
         let Ok(parsed) = serde_json::from_slice::<ResolveResponse>(frame) else {
             return None;
@@ -57,8 +63,8 @@ impl<M: Mesh> Ipc<M> {
         if parsed.live.is_some() || parsed.delivery.is_some() || parsed.validated.is_some() {
             self.log.line(&format!(
                 "[ipc] resolved delivery id={}{} live={} delivery={} validated={}",
-                req.id,
-                cid_suffix(cid),
+                request.id,
+                cid_suffix(correlation_id),
                 flag(parsed.live),
                 sanitize_for_console(parsed.delivery.as_deref().unwrap_or("-"), 32),
                 flag(parsed.validated)
@@ -69,7 +75,7 @@ impl<M: Mesh> Ipc<M> {
             .filter(|url| !url.is_empty())
             .filter(|_| parsed.action == action::RESOLVED)?;
         if let Some(map) = self.emitted.as_deref() {
-            map.remember(&url, &origin(req, cid));
+            map.remember(&url, &origin(request, correlation_id));
         }
         Some((url, parsed.id))
     }
@@ -77,13 +83,13 @@ impl<M: Mesh> Ipc<M> {
     pub(super) async fn deliver_frame<S: AsyncWrite + Unpin>(
         &self,
         pipe: &mut S,
-        req: &ResolveRequest,
+        request: &ResolveRequest,
         frame: &[u8],
         trace: &mut crate::diagnostics::resolve::ResolveTrace<'_>,
         delivery: Delivery<'_>,
     ) -> bool {
-        let (cached, cid) = (delivery.cached, delivery.correlation);
-        let recorded = self.record_before_reply(req, frame, trace, delivery);
+        let (cached, correlation_id) = (delivery.cached, delivery.correlation);
+        let recorded = self.record_before_reply(request, frame, trace, delivery);
         if framing::write_frame(pipe, frame).await.is_err() {
             trace.reason = "wrapper_disconnected";
             trace.sent = "partial_or_none";
@@ -91,7 +97,7 @@ impl<M: Mesh> Ipc<M> {
         }
         trace.reply(frame, cached);
         if let Some(recorded) = recorded {
-            self.remember_ids(req, cid, &recorded.caller_id);
+            self.remember_ids(request, correlation_id, &recorded.caller_id);
             if let (Some(served), Some(hint)) = (recorded.unity, self.hint.as_deref()) {
                 hint.unity_served_for_request(served, Some(&recorded.caller_id));
             }
@@ -101,25 +107,25 @@ impl<M: Mesh> Ipc<M> {
 
     fn record_before_reply(
         &self,
-        req: &ResolveRequest,
+        request: &ResolveRequest,
         frame: &[u8],
         trace: &crate::diagnostics::resolve::ResolveTrace<'_>,
         delivery: Delivery<'_>,
     ) -> Option<Recorded> {
-        let (url, caller_id) = self.remember_frame(req, frame, delivery.correlation)?;
+        let (url, caller_id) = self.remember_frame(request, frame, delivery.correlation)?;
         let usable = vrcr_shared::url_guard::is_safe_to_emit(Some(&url))
             && (trace.request.player != Some(Player::AvPro)
                 || vrcr_shared::url_guard::is_avpro_compatible_url(&url));
-        let Some(player) = req.player.filter(|_| usable) else {
+        let Some(player) = request.player.filter(|_| usable) else {
             return Some(Recorded {
                 caller_id,
                 unity: None,
             });
         };
         let served = ServedDelivery {
-            source_url: req.url.clone(),
+            source_url: request.url.clone(),
             resolved_url: url,
-            correlation_id: Some(correlation(req, delivery.correlation)),
+            correlation_id: Some(correlation(request, delivery.correlation)),
             candidate: delivery.candidate,
         };
         if self.is_first_party_playback(&served.resolved_url) {
@@ -140,7 +146,7 @@ impl<M: Mesh> Ipc<M> {
 
     pub(super) fn store_in_cache(
         &self,
-        req: &ResolveRequest,
+        request: &ResolveRequest,
         node_host: &str,
         frame: &[u8],
         id: &str,
@@ -150,7 +156,7 @@ impl<M: Mesh> Ipc<M> {
         if self
             .hint
             .as_deref()
-            .is_some_and(|hint| hint.should_prefer_og(&req.url))
+            .is_some_and(|hint| hint.should_prefer_og(&request.url))
         {
             self.log.line(&format!(
                 "[resolve-cache] store skipped id={id} host={host} reason=failure_hint_active"
@@ -167,13 +173,14 @@ impl<M: Mesh> Ipc<M> {
             Ok(parsed) => {
                 let default_ttl = parsed.expires_at.as_deref().unwrap_or_default().is_empty();
                 let stored = cache.store_attributed(
-                    &Key::for_request(node_host, req),
+                    &Key::for_request(node_host, request),
                     &parsed,
                     Some(
-                        req.correlation_id
+                        request
+                            .correlation_id
                             .as_deref()
                             .filter(|id| !id.is_empty())
-                            .unwrap_or(&req.id),
+                            .unwrap_or(&request.id),
                     ),
                 );
                 self.log.line(&format!(
