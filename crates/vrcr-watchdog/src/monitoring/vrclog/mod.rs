@@ -498,7 +498,6 @@ impl VrcLogMonitor {
             let text = String::from_utf8_lossy(raw);
             let line = text.trim();
             if !line.is_empty() {
-                self.forget_player_routes(line);
                 self.process_line(line, now);
             }
         }
