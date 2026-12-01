@@ -133,78 +133,86 @@ fn recording<S: Session + 'static>(inner: S) -> (Arc<dyn Session>, Receiver<Even
     (Arc::new(Recording { inner, events }), received)
 }
 
-fn patched(r: &Rig) -> Vec<u8> {
-    r.write_wrapper();
+fn patched(rig: &Rig) -> Vec<u8> {
+    rig.write_wrapper();
     let og = vrc_bundled();
-    write(&r.backup, &og);
-    write(&r.target, &wrapper_bytes());
+    write(&rig.backup, &og);
+    write(&rig.target, &wrapper_bytes());
     og
 }
 
 #[test]
 fn vrchat_exit_restores_tools_so_the_next_start_sees_a_clean_stop() {
-    let r = Rig::new();
-    let og = patched(&r);
-    let m = r.manager();
-    assert_eq!(startup::begin(&r.state), "unknown");
+    let rig = Rig::new();
+    let og = patched(&rig);
+    let patch_manager = rig.manager();
+    assert_eq!(startup::begin(&rig.state), "unknown");
     let game = FakeVrchat::running(&[42]);
-    let (session, events) = recording(PatchSession::new(Arc::clone(&m), &r.state, r.ux()));
+    let (session, events) = recording(PatchSession::new(
+        Arc::clone(&patch_manager),
+        &rig.state,
+        rig.ux(),
+    ));
     let watch = vrchat::spawn(Box::new(game.clone()), session, FAST).expect("watcher thread");
     game.exit_after_the_watcher_waits();
     assert_eq!(events.recv_timeout(WAIT), Ok(Event::Exited(true)));
-    assert_eq!(r.entries(), vec!["yt-dlp.exe".to_owned()]);
-    assert_eq!(read(&r.target), og);
-    assert!(r.flag().is_file());
+    assert_eq!(rig.entries(), vec!["yt-dlp.exe".to_owned()]);
+    assert_eq!(read(&rig.target), og);
+    assert!(rig.flag().is_file());
     watch.stop();
-    drop(m);
+    drop(patch_manager);
 
-    let next = r.manager();
-    assert_eq!(startup::begin(&r.state), VRCHAT_EXIT);
+    let next = rig.manager();
+    assert_eq!(startup::begin(&rig.state), VRCHAT_EXIT);
     next.recover_from_unclean_shutdown();
-    assert!(!r.flag().exists());
-    assert_eq!(read(&r.target), og);
-    let output = r.out.logs();
+    assert!(!rig.flag().exists());
+    assert_eq!(read(&rig.target), og);
+    let output = rig.out.logs();
     assert!(!output.contains("Recovery:"), "{output}");
     assert!(!output.contains("[warn]"), "{output}");
 }
 
 #[test]
 fn vrchat_relaunch_in_the_same_session_resumes_patching() {
-    let r = Rig::new();
-    let og = patched(&r);
-    let m = r.manager();
-    assert_eq!(startup::begin(&r.state), "unknown");
+    let rig = Rig::new();
+    let og = patched(&rig);
+    let patch_manager = rig.manager();
+    assert_eq!(startup::begin(&rig.state), "unknown");
     let game = FakeVrchat::running(&[42]);
-    let (session, events) = recording(PatchSession::new(Arc::clone(&m), &r.state, r.ux()));
+    let (session, events) = recording(PatchSession::new(
+        Arc::clone(&patch_manager),
+        &rig.state,
+        rig.ux(),
+    ));
     let watch = vrchat::spawn(Box::new(game.clone()), session, FAST).expect("watcher thread");
     game.exit_after_the_watcher_waits();
     assert_eq!(events.recv_timeout(WAIT), Ok(Event::Exited(true)));
-    assert!(m.paused_for_vrchat());
-    assert!(!m.wrapper_missing());
-    assert_eq!(m.repair_wrapper(), Some(false));
-    m.tick_once();
-    m.tick_once();
-    assert_eq!(r.entries(), vec!["yt-dlp.exe".to_owned()]);
-    assert_eq!(read(&r.target), og);
+    assert!(patch_manager.paused_for_vrchat());
+    assert!(!patch_manager.wrapper_missing());
+    assert_eq!(patch_manager.repair_wrapper(), Some(false));
+    patch_manager.tick_once();
+    patch_manager.tick_once();
+    assert_eq!(rig.entries(), vec!["yt-dlp.exe".to_owned()]);
+    assert_eq!(read(&rig.target), og);
 
     game.set(&[43]);
     assert_eq!(events.recv_timeout(WAIT), Ok(Event::Launched));
-    assert!(!m.paused_for_vrchat());
-    assert!(!r.flag().exists());
+    assert!(!patch_manager.paused_for_vrchat());
+    assert!(!rig.flag().exists());
     assert_eq!(
-        fs::read_to_string(r.state.join(startup::MARKER)).unwrap_or_default(),
+        fs::read_to_string(rig.state.join(startup::MARKER)).unwrap_or_default(),
         "running"
     );
-    m.tick_once();
-    assert_eq!(read(&r.target), wrapper_bytes());
-    assert_eq!(read(&r.backup), og);
+    patch_manager.tick_once();
+    assert_eq!(read(&rig.target), wrapper_bytes());
+    assert_eq!(read(&rig.backup), og);
 
     game.set(&[]);
     assert_eq!(events.recv_timeout(WAIT), Ok(Event::Exited(true)));
-    assert_eq!(r.entries(), vec!["yt-dlp.exe".to_owned()]);
-    assert_eq!(read(&r.target), og);
+    assert_eq!(rig.entries(), vec!["yt-dlp.exe".to_owned()]);
+    assert_eq!(read(&rig.target), og);
     watch.stop();
-    assert_eq!(startup::begin(&r.state), VRCHAT_EXIT);
+    assert_eq!(startup::begin(&rig.state), VRCHAT_EXIT);
 }
 
 struct Flaky {
@@ -251,17 +259,21 @@ fn a_failed_restore_after_vrchat_exits_is_retried_until_it_works() {
 
 #[test]
 fn the_watcher_never_restores_before_it_has_seen_vrchat_run() {
-    let r = Rig::new();
-    let og = patched(&r);
-    let m = r.manager();
+    let rig = Rig::new();
+    let og = patched(&rig);
+    let patch_manager = rig.manager();
     let game = FakeVrchat::running(&[]);
-    let (session, events) = recording(PatchSession::new(Arc::clone(&m), &r.state, r.ux()));
+    let (session, events) = recording(PatchSession::new(
+        Arc::clone(&patch_manager),
+        &rig.state,
+        rig.ux(),
+    ));
     let watch = vrchat::spawn(Box::new(game), session, FAST).expect("watcher thread");
     assert!(events.recv_timeout(Duration::from_millis(100)).is_err());
-    assert_eq!(read(&r.target), wrapper_bytes());
-    assert_eq!(read(&r.backup), og);
-    assert!(!m.paused_for_vrchat());
-    assert!(!r.flag().exists());
+    assert_eq!(read(&rig.target), wrapper_bytes());
+    assert_eq!(read(&rig.backup), og);
+    assert!(!patch_manager.paused_for_vrchat());
+    assert!(!rig.flag().exists());
     watch.stop();
 }
 
@@ -302,9 +314,9 @@ impl Processes for Scripted {
 
 #[test]
 fn a_single_failed_or_empty_snapshot_mid_session_keeps_the_patch() {
-    let r = Rig::new();
-    let og = patched(&r);
-    let m = r.manager();
+    let rig = Rig::new();
+    let og = patched(&rig);
+    let patch_manager = rig.manager();
     let (game, polls) = scripted(
         &[
             Some(&[42]),
@@ -319,15 +331,19 @@ fn a_single_failed_or_empty_snapshot_mid_session_keeps_the_patch() {
         ],
         false,
     );
-    let (session, events) = recording(PatchSession::new(Arc::clone(&m), &r.state, r.ux()));
+    let (session, events) = recording(PatchSession::new(
+        Arc::clone(&patch_manager),
+        &rig.state,
+        rig.ux(),
+    ));
     let watch = vrchat::spawn(game, session, FAST).expect("watcher thread");
     for _ in 0..12 {
         polls.recv_timeout(WAIT).expect("watcher polls");
     }
     assert!(events.try_recv().is_err());
-    assert!(!m.paused_for_vrchat());
-    assert_eq!(read(&r.target), wrapper_bytes());
-    assert_eq!(read(&r.backup), og);
+    assert!(!patch_manager.paused_for_vrchat());
+    assert_eq!(read(&rig.target), wrapper_bytes());
+    assert_eq!(read(&rig.backup), og);
     watch.stop();
 }
 
@@ -374,10 +390,10 @@ fn the_watcher_gives_up_after_every_restore_retry_fails() {
 
 #[test]
 fn giving_up_on_a_restore_says_why_in_the_log() {
-    let r = Rig::new();
-    let session = PatchSession::new(r.manager(), &r.state, r.ux());
+    let rig = Rig::new();
+    let session = PatchSession::new(rig.manager(), &rig.state, rig.ux());
     session.gave_up(vrchat::RETRIES);
-    let output = r.out.logs();
+    let output = rig.out.logs();
     assert!(
         output.contains("its own yt-dlp.exe could not be put back after 10 tries"),
         "{output}"

@@ -16,7 +16,7 @@ use vrcr_updater::{
 };
 
 const VERSION: &str = match option_env!("VRCR_VERSION") {
-    Some(v) => v,
+    Some(value) => value,
     None => env!("CARGO_PKG_VERSION"),
 };
 const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
@@ -50,13 +50,13 @@ fn agent(global: std::time::Duration) -> ureq::Agent {
 fn drive_of(path: &Path) -> String {
     path.components().next().map_or_else(
         || "C:\\".to_owned(),
-        |c| format!("{}\\", c.as_os_str().to_string_lossy()),
+        |component| format!("{}\\", component.as_os_str().to_string_lossy()),
     )
 }
 
 fn mutex_free(name: &str) -> bool {
     match win::NamedMutex::create(name) {
-        Ok(mut m) => m.try_acquire(),
+        Ok(mut named_mutex) => named_mutex.try_acquire(),
         Err(_) => true,
     }
 }
@@ -100,17 +100,17 @@ impl Host for RealHost {
             .get(url)
             .header("Accept", "application/vnd.github+json")
             .call()
-            .map_err(|e| format!("request release metadata: {e}"))?;
+            .map_err(|error| format!("request release metadata: {error}"))?;
         let status = resp.status().as_u16();
         let content_type = resp
             .headers()
             .get("content-type")
-            .and_then(|v| v.to_str().ok())
+            .and_then(|header| header.to_str().ok())
             .map(str::to_owned);
         let body = resp
             .into_body()
             .read_to_string()
-            .map_err(|e| format!("read release metadata: {e}"))?;
+            .map_err(|error| format!("read release metadata: {error}"))?;
         Ok(HttpText {
             status,
             content_type,
@@ -127,7 +127,7 @@ impl Host for RealHost {
         let resp = agent(DOWNLOAD_CAP)
             .get(url)
             .call()
-            .map_err(|e| format!("download release asset: {e}"))?;
+            .map_err(|error| format!("download release asset: {error}"))?;
         let status = resp.status().as_u16();
         if !(200..300).contains(&status) {
             return Err(format!("download returned HTTP {status}"));
@@ -135,20 +135,20 @@ impl Host for RealHost {
         let total = resp
             .headers()
             .get("content-length")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.parse::<u64>().ok());
+            .and_then(|header| header.to_str().ok())
+            .and_then(|value| value.parse::<u64>().ok());
         if let Some(total) = total {
             let tmp = std::env::temp_dir();
             archive::check_free_space(total, win::free_disk_bytes(&tmp), &drive_of(&tmp))?;
             self.log(&format!("[updater] download size={} KiB", total / 1024));
         }
         let mut reader = resp.into_body().into_with_config().limit(u64::MAX).reader();
-        let mut file =
-            File::create(dest).map_err(|e| format!("could not create {}: {e}", dest.display()))?;
-        let bytes =
-            io::copy(&mut reader, &mut file).map_err(|e| format!("download failed: {e}"))?;
+        let mut file = File::create(dest)
+            .map_err(|error| format!("could not create {}: {error}", dest.display()))?;
+        let bytes = io::copy(&mut reader, &mut file)
+            .map_err(|error| format!("download failed: {error}"))?;
         file.flush()
-            .map_err(|e| format!("flush downloaded asset: {e}"))?;
+            .map_err(|error| format!("flush downloaded asset: {error}"))?;
         self.log(&format!("[updater] download complete bytes={bytes}"));
         Ok(())
     }
@@ -186,8 +186,8 @@ impl Host for RealHost {
                 while let Some(left) = deadline.checked_duration_since(Instant::now()) {
                     match keys.read(left.min(std::time::Duration::from_millis(100))) {
                         Ok(Some(key)) => {
-                            let echo =
-                                char::from_u32(u32::from(key.ch)).filter(|c| !c.is_control());
+                            let echo = char::from_u32(u32::from(key.ch))
+                                .filter(|character| !character.is_control());
                             drop(writeln!(
                                 out,
                                 "{}",
@@ -245,7 +245,7 @@ impl Host for RealHost {
         let _ = CREATE_NEW_CONSOLE;
         cmd.spawn()
             .map(drop)
-            .map_err(|e| format!("could not relaunch {}: {e}", exe.display()))
+            .map_err(|error| format!("could not relaunch {}: {error}", exe.display()))
     }
 
     fn temp_dir(&self) -> PathBuf {

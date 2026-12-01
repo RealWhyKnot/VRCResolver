@@ -30,7 +30,10 @@ pub fn snapshot_processes() -> Option<Vec<ProcessInfo>> {
     let mut ok = unsafe { Process32FirstW(snap, &mut entry) };
     while ok != 0 {
         let raw = entry.szExeFile;
-        let len = raw.iter().position(|&c| c == 0).unwrap_or(raw.len());
+        let len = raw
+            .iter()
+            .position(|&count| count == 0)
+            .unwrap_or(raw.len());
         out.push(ProcessInfo {
             pid: entry.th32ProcessID,
             parent_pid: entry.th32ParentProcessID,
@@ -66,5 +69,5 @@ pub fn process_start_time(pid: u32) -> Option<SystemTime> {
     let since_1601 = Duration::from_nanos(ticks.saturating_mul(100));
     since_1601
         .checked_sub(Duration::from_secs(FILETIME_TO_UNIX_SECS))
-        .map(|d| UNIX_EPOCH + d)
+        .map(|duration| UNIX_EPOCH + duration)
 }

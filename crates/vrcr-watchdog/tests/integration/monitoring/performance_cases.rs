@@ -2,14 +2,14 @@ use super::*;
 
 #[test]
 fn series_reports_nearest_rank_percentiles() {
-    let mut s = Series::default();
-    assert_eq!(s.spread(), None);
-    for v in (1..=20).rev() {
-        s.push(v * 10);
+    let mut series = Series::default();
+    assert_eq!(series.spread(), None);
+    for number in (1..=20).rev() {
+        series.push(number * 10);
     }
-    s.push(-5);
+    series.push(-5);
     assert_eq!(
-        s.spread(),
+        series.spread(),
         Some(Spread {
             count: 21,
             p50: 100,
@@ -33,13 +33,13 @@ fn series_reports_nearest_rank_percentiles() {
 
 #[test]
 fn series_caps_samples_but_keeps_count_and_max() {
-    let mut s = Series::default();
+    let mut series = Series::default();
     for _ in 0..PERF_SAMPLE_CAP {
-        s.push(5);
+        series.push(5);
     }
-    s.push(9_000);
-    s.push(i64::MAX);
-    let spread = s.spread().unwrap_or_else(|| panic!("no spread"));
+    series.push(9_000);
+    series.push(i64::MAX);
+    let spread = series.spread().unwrap_or_else(|| panic!("no spread"));
     assert_eq!(
         spread.count,
         u64::try_from(PERF_SAMPLE_CAP).expect("sample cap fits u64") + 2
@@ -101,15 +101,21 @@ fn perf_window_sorts_samples_and_resets_on_take() {
         (4, 1, 1250)
     );
     assert_eq!(
-        snap.segment_header.spread().map(|s| (s.count, s.max)),
+        snap.segment_header
+            .spread()
+            .map(|spread| (spread.count, spread.max)),
         Some((1, 40))
     );
     assert_eq!(
-        snap.segment_total.spread().map(|s| (s.count, s.max)),
+        snap.segment_total
+            .spread()
+            .map(|spread| (spread.count, spread.max)),
         Some((1, 120))
     );
     assert_eq!(
-        snap.manifest_total.spread().map(|s| (s.count, s.max)),
+        snap.manifest_total
+            .spread()
+            .map(|spread| (spread.count, spread.max)),
         Some((1, 60))
     );
     assert_eq!(
@@ -122,10 +128,12 @@ fn perf_window_sorts_samples_and_resets_on_take() {
         (5, 1, 1, 2)
     );
     assert_eq!(
-        snap.resolve_ms.spread().map(|s| (s.count, s.max)),
+        snap.resolve_ms
+            .spread()
+            .map(|spread| (spread.count, spread.max)),
         Some((1, 1800))
     );
-    assert_eq!(snap.mesh_rtt.spread().map(|s| s.max), Some(35));
+    assert_eq!(snap.mesh_rtt.spread().map(|spread| spread.max), Some(35));
     assert_eq!(stats.perf.take(), PerfSnapshot::default());
 
     stats.perf.record_mesh_rtt(ms(35));

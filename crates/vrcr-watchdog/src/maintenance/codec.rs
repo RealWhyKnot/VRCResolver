@@ -83,8 +83,8 @@ pub fn probe_all() -> Option<Vec<String>> {
     Some(
         EXTENSION_BACKED_VIDEO_CODECS
             .iter()
-            .filter(|c| fourcc(c).and_then(|t| mf.has_video_decoder(t)) == Some(true))
-            .map(|c| (*c).to_owned())
+            .filter(|text| fourcc(text).and_then(|ticks| mf.has_video_decoder(ticks)) == Some(true))
+            .map(|text| (*text).to_owned())
             .collect(),
     )
 }
@@ -121,7 +121,7 @@ impl CodecCapabilities {
     pub fn verified(&self) -> Option<Vec<String>> {
         self.verified
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone()
     }
 
@@ -131,7 +131,10 @@ impl CodecCapabilities {
             "[codec] capability probe: {}",
             describe_probe(result.as_deref())
         ));
-        *self.verified.lock().unwrap_or_else(|e| e.into_inner()) = result;
+        *self
+            .verified
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = result;
     }
 }
 
@@ -192,14 +195,14 @@ pub fn classify_winget_failure(result: &WingetResult) -> &'static str {
     }
     if ["purchase", "not owned", "entitlement"]
         .iter()
-        .any(|t| body.contains(t))
+        .any(|text| body.contains(text))
     {
         return FAIL_NOT_ENTITLED;
     }
     if body.contains("source")
         && ["disabled", "agreement", "blocked"]
             .iter()
-            .any(|t| body.contains(t))
+            .any(|text| body.contains(text))
     {
         return FAIL_SOURCE_UNAVAILABLE;
     }
@@ -212,12 +215,12 @@ mod iso_time {
     use serde::{Deserialize, Deserializer, Serializer};
     use vrcr_shared::logutil::{iso8601_utc, parse_iso8601_utc};
 
-    pub(super) fn serialize<S: Serializer>(t: &SystemTime, s: S) -> Result<S::Ok, S::Error> {
-        s.serialize_str(&iso8601_utc(*t))
+    pub(super) fn serialize<S: Serializer>(time: &SystemTime, text: S) -> Result<S::Ok, S::Error> {
+        text.serialize_str(&iso8601_utc(*time))
     }
 
-    pub(super) fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<SystemTime, D::Error> {
-        let raw = Option::<String>::deserialize(d)?;
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(delta: D) -> Result<SystemTime, D::Error> {
+        let raw = Option::<String>::deserialize(delta)?;
         Ok(raw
             .as_deref()
             .and_then(parse_iso8601_utc)
@@ -250,7 +253,7 @@ pub struct CodecState {
 pub fn load_state(path: &Path) -> CodecState {
     fs::read(path)
         .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
         .unwrap_or_default()
 }
 
@@ -393,10 +396,10 @@ fn hidden(program: &str) -> tokio::process::Command {
 
 async fn read_all(pipe: Option<impl tokio::io::AsyncRead + Unpin>) -> String {
     let mut buf = Vec::new();
-    if let Some(mut p) = pipe {
+    if let Some(mut async_read) = pipe {
         let cap = u64::try_from(WINGET_OUTPUT_CAP).unwrap_or(u64::MAX);
-        let _ = (&mut p).take(cap).read_to_end(&mut buf).await;
-        let _ = tokio::io::copy(&mut p, &mut tokio::io::sink()).await;
+        let _ = (&mut async_read).take(cap).read_to_end(&mut buf).await;
+        let _ = tokio::io::copy(&mut async_read, &mut tokio::io::sink()).await;
     }
     String::from_utf8_lossy(&buf).into_owned()
 }
@@ -459,11 +462,11 @@ impl CodecEnv for SystemEnv {
             "--silent",
         ]);
         let mut child = match cmd.spawn() {
-            Ok(c) => c,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            Ok(child) => child,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 return WingetResult::not_launched();
             }
-            Err(e) => return WingetResult::exited(-1, &format!("{:?}", e.kind())),
+            Err(error) => return WingetResult::exited(-1, &format!("{:?}", error.kind())),
         };
         let stdout = child.stdout.take();
         let stderr = child.stderr.take();
@@ -475,7 +478,10 @@ impl CodecEnv for SystemEnv {
         let Ok((out, err, status)) = tokio::time::timeout(PER_CODEC_TIMEOUT, run).await else {
             return WingetResult::timed_out();
         };
-        let code = status.ok().and_then(|s| s.code()).unwrap_or(-1);
+        let code = status
+            .ok()
+            .and_then(|exit_status| exit_status.code())
+            .unwrap_or(-1);
         let output = truncate_bytes(format!("{out}\n{err}"), WINGET_OUTPUT_CAP);
         self.log.line(&format!(
             "[codec] winget {store_id} exit={code} out={}",

@@ -57,9 +57,9 @@ pub fn describe_connect_failure(
     );
     match cause {
         None => format!("connect to {host} timed out{place}"),
-        Some(c) => format!(
+        Some(text) => format!(
             "connect to {host} failed{place}: {}",
-            crate::diagnostics::error_kind(c)
+            crate::diagnostics::error_kind(text)
         ),
     }
 }
@@ -74,7 +74,7 @@ pub fn fallback_native_line(id: &str, reason: Option<&str>) -> String {
             "[mesh] fallback_native id={id} reason=warp_down (server WARP egress unhealthy -- transient, retry shortly or another node)"
         ),
         "" => format!("[mesh] fallback_native id={id} reason=?"),
-        r => format!("[mesh] fallback_native id={id} reason={r}"),
+        text => format!("[mesh] fallback_native id={id} reason={text}"),
     }
 }
 
@@ -85,7 +85,7 @@ pub fn str_field<'a>(root: &'a Value, name: &str) -> Option<&'a str> {
 pub fn i32_field(root: &Value, name: &str) -> Option<i32> {
     root.get(name)
         .and_then(Value::as_i64)
-        .and_then(|n| i32::try_from(n).ok())
+        .and_then(|count| i32::try_from(count).ok())
 }
 
 pub fn playback_quality_line(root: &Value) -> String {
@@ -94,11 +94,11 @@ pub fn playback_quality_line(root: &Value) -> String {
         line.push_str(" cid=");
         line.push_str(&sanitize_for_console(cid, 32));
     }
-    if let Some(h) = i32_field(root, "delivered_height") {
-        let _ = write!(line, " delivered={h}p");
+    if let Some(height) = i32_field(root, "delivered_height") {
+        let _ = write!(line, " delivered={height}p");
     }
-    if let Some(h) = i32_field(root, "resolved_height") {
-        let _ = write!(line, " resolved={h}p");
+    if let Some(height) = i32_field(root, "resolved_height") {
+        let _ = write!(line, " resolved={height}p");
     }
     line
 }
@@ -149,12 +149,16 @@ pub fn playback_feedback_payload(input: PlaybackFeedback<'_>) -> String {
         timestamp: iso8601_utc(timestamp),
         ms_since_open,
         client_id: client_id.to_owned(),
-        correlation_id: correlation_id.filter(|c| !c.is_empty()).map(str::to_owned),
-        source_url: source_url
-            .filter(|s| !s.is_empty() && *s != url)
+        correlation_id: correlation_id
+            .filter(|text| !text.is_empty())
             .map(str::to_owned),
-        delivered_height: delivered_height.filter(|h| *h > 0),
-        detail: detail.filter(|d| !d.is_empty()).map(str::to_owned),
+        source_url: source_url
+            .filter(|text| !text.is_empty() && *text != url)
+            .map(str::to_owned),
+        delivered_height: delivered_height.filter(|height| *height > 0),
+        detail: detail
+            .filter(|detail| !detail.is_empty())
+            .map(str::to_owned),
     };
     let mut value = serde_json::to_value(&frame).unwrap_or_default();
     if let Some(context) = context
@@ -225,7 +229,8 @@ pub enum BinaryFrame {
 
 pub fn decode_binary(payload: &[u8]) -> Result<BinaryFrame, String> {
     let mut cursor = payload;
-    let value = rmpv::decode::read_value(&mut cursor).map_err(|e| format!("action peek: {e}"))?;
+    let value =
+        rmpv::decode::read_value(&mut cursor).map_err(|error| format!("action peek: {error}"))?;
     let Mp::Array(items) = value else {
         return Err("action peek: expected a msgpack array".to_owned());
     };
@@ -234,7 +239,7 @@ pub fn decode_binary(payload: &[u8]) -> Result<BinaryFrame, String> {
     };
     let name = match head {
         Mp::Nil => String::new(),
-        Mp::String(s) => s
+        Mp::String(utf8_string) => utf8_string
             .as_str()
             .map(str::to_owned)
             .ok_or_else(|| "action peek: action is not valid utf-8".to_owned())?,
@@ -242,59 +247,59 @@ pub fn decode_binary(payload: &[u8]) -> Result<BinaryFrame, String> {
     };
     match name.as_str() {
         action::RESOLVED => {
-            let f = Fields {
+            let fields = Fields {
                 items: &items,
                 what: "resolved",
             };
             Ok(BinaryFrame::Resolved(ResolveResponse {
                 action: action::RESOLVED.to_owned(),
-                id: f.text(1)?.unwrap_or_default(),
-                url: f.text(2)?,
-                engine: f.text(3)?,
-                config: f.text(4)?,
-                container: f.text(5)?,
-                video_codec: f.text(6)?,
-                audio_codec: f.text(7)?,
-                protocol: f.text(8)?,
-                audio_channels: f.int32(9)?,
-                bytes_estimate: f.int64(10)?,
-                expires_at: f.text(11)?,
-                resolved_height: f.int32(12)?,
-                live: f.boolean(13)?,
-                delivery: f.text(14)?,
-                validated: f.boolean(15)?,
-                public_message: f.text(16)?,
+                id: fields.text(1)?.unwrap_or_default(),
+                url: fields.text(2)?,
+                engine: fields.text(3)?,
+                config: fields.text(4)?,
+                container: fields.text(5)?,
+                video_codec: fields.text(6)?,
+                audio_codec: fields.text(7)?,
+                protocol: fields.text(8)?,
+                audio_channels: fields.int32(9)?,
+                bytes_estimate: fields.int64(10)?,
+                expires_at: fields.text(11)?,
+                resolved_height: fields.int32(12)?,
+                live: fields.boolean(13)?,
+                delivery: fields.text(14)?,
+                validated: fields.boolean(15)?,
+                public_message: fields.text(16)?,
                 ..Default::default()
             }))
         }
         action::FALLBACK_NATIVE => {
-            let f = Fields {
+            let fields = Fields {
                 items: &items,
                 what: "fallback_native",
             };
             let mut resp = ResolveResponse {
                 action: action::FALLBACK_NATIVE.to_owned(),
-                id: f.text(1)?.unwrap_or_default(),
-                reason: f.text(2)?,
-                public_message: f.text(3)?,
-                retry_after_ms: f.int32(4)?,
-                url: f.text(6)?,
+                id: fields.text(1)?.unwrap_or_default(),
+                reason: fields.text(2)?,
+                public_message: fields.text(3)?,
+                retry_after_ms: fields.int32(4)?,
+                url: fields.text(6)?,
                 ..Default::default()
             };
-            if let Some(cid) = f.text(5)? {
+            if let Some(cid) = fields.text(5)? {
                 resp.extra
                     .insert(CORRELATION_ID.to_owned(), Value::String(cid));
             }
             Ok(BinaryFrame::FallbackNative(resp))
         }
         action::RESOLVE_LOG => {
-            let f = Fields {
+            let fields = Fields {
                 items: &items,
                 what: "resolve_log",
             };
             Ok(BinaryFrame::ResolveLog {
-                id: f.text(1)?.unwrap_or_default(),
-                message: f.text(2)?.unwrap_or_default(),
+                id: fields.text(1)?.unwrap_or_default(),
+                message: fields.text(2)?.unwrap_or_default(),
             })
         }
         action::PING => Ok(BinaryFrame::Ping),
@@ -309,51 +314,56 @@ struct Fields<'a> {
 }
 
 impl Fields<'_> {
-    fn text(&self, i: usize) -> Result<Option<String>, String> {
-        match self.items.get(i) {
+    fn text(&self, index: usize) -> Result<Option<String>, String> {
+        match self.items.get(index) {
             None | Some(Mp::Nil) => Ok(None),
-            Some(Mp::String(s)) => s
+            Some(Mp::String(utf8_string)) => utf8_string
                 .as_str()
-                .map(|s| Some(s.to_owned()))
-                .ok_or_else(|| format!("{} deserialize: field {i} is not valid utf-8", self.what)),
+                .map(|text| Some(text.to_owned()))
+                .ok_or_else(|| {
+                    format!(
+                        "{} deserialize: field {index} is not valid utf-8",
+                        self.what
+                    )
+                }),
             Some(_) => Err(format!(
-                "{} deserialize: field {i} is not a string",
+                "{} deserialize: field {index} is not a string",
                 self.what
             )),
         }
     }
 
-    fn boolean(&self, i: usize) -> Result<Option<bool>, String> {
-        match self.items.get(i) {
+    fn boolean(&self, index: usize) -> Result<Option<bool>, String> {
+        match self.items.get(index) {
             None | Some(Mp::Nil) => Ok(None),
-            Some(Mp::Boolean(b)) => Ok(Some(*b)),
+            Some(Mp::Boolean(flag)) => Ok(Some(*flag)),
             Some(_) => Err(format!(
-                "{} deserialize: field {i} is not a boolean",
+                "{} deserialize: field {index} is not a boolean",
                 self.what
             )),
         }
     }
 
-    fn int64(&self, i: usize) -> Result<Option<i64>, String> {
-        match self.items.get(i) {
+    fn int64(&self, index: usize) -> Result<Option<i64>, String> {
+        match self.items.get(index) {
             None | Some(Mp::Nil) => Ok(None),
-            Some(Mp::Integer(n)) => n
+            Some(Mp::Integer(integer)) => integer
                 .as_i64()
                 .map(Some)
-                .ok_or_else(|| format!("{} deserialize: field {i} is out of range", self.what)),
+                .ok_or_else(|| format!("{} deserialize: field {index} is out of range", self.what)),
             Some(_) => Err(format!(
-                "{} deserialize: field {i} is not an integer",
+                "{} deserialize: field {index} is not an integer",
                 self.what
             )),
         }
     }
 
-    fn int32(&self, i: usize) -> Result<Option<i32>, String> {
-        match self.int64(i)? {
+    fn int32(&self, index: usize) -> Result<Option<i32>, String> {
+        match self.int64(index)? {
             None => Ok(None),
-            Some(n) => i32::try_from(n).map(Some).map_err(|error| {
+            Some(count) => i32::try_from(count).map(Some).map_err(|error| {
                 format!(
-                    "{} deserialize: field {i} is out of range: {error}",
+                    "{} deserialize: field {index} is out of range: {error}",
                     self.what
                 )
             }),

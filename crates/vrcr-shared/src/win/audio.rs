@@ -17,7 +17,7 @@ pub fn probe_default_output() -> DefaultOutput {
     let mut status: u32 = 0;
     let mapper: HWAVEOUT = std::ptr::without_provenance_mut(usize::MAX);
     // SAFETY: The mapper sentinel is valid for this message and both integer output pointers remain live.
-    let r = unsafe {
+    let code = unsafe {
         waveOutMessage(
             mapper,
             DRVM_MAPPER_PREFERRED_GET,
@@ -25,7 +25,7 @@ pub fn probe_default_output() -> DefaultOutput {
             std::ptr::from_mut(&mut status).expose_provenance(),
         )
     };
-    if r != 0 {
+    if code != 0 {
         return DefaultOutput::Unknown;
     }
     if device_id == NO_PREFERRED_DEVICE {
@@ -68,7 +68,10 @@ fn device_name(device_id: u32) -> Option<String> {
         return None;
     }
     let raw = caps.szPname;
-    let len = raw.iter().position(|&c| c == 0).unwrap_or(raw.len());
+    let len = raw
+        .iter()
+        .position(|&count| count == 0)
+        .unwrap_or(raw.len());
     let name = String::from_utf16_lossy(&raw[..len]);
     (!name.is_empty()).then_some(name)
 }

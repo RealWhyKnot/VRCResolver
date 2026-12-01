@@ -2,17 +2,17 @@ use super::*;
 
 #[test]
 fn tick_does_not_back_up_a_truncated_signed_binary() {
-    let r = Rig::new();
-    r.write_wrapper();
+    let rig = Rig::new();
+    rig.write_wrapper();
     let truncated = cut(signed(bundled_len(), 2048), 100);
-    write(&r.target, &truncated);
-    let m = r.manager();
-    m.tick_once();
-    m.tick_once();
-    assert!(!r.backup.exists());
-    assert_eq!(read(&r.target), truncated);
+    write(&rig.target, &truncated);
+    let patch_manager = rig.manager();
+    patch_manager.tick_once();
+    patch_manager.tick_once();
+    assert!(!rig.backup.exists());
+    assert_eq!(read(&rig.target), truncated);
     assert!(
-        r.out
+        rig.out
             .logs()
             .contains("does not look like a complete download yet")
     );
@@ -20,54 +20,57 @@ fn tick_does_not_back_up_a_truncated_signed_binary() {
 
 #[test]
 fn tick_waits_while_the_target_is_still_growing() {
-    let r = Rig::new();
-    r.write_wrapper();
+    let rig = Rig::new();
+    rig.write_wrapper();
     let mib = 1024 * 1024;
     let bundled = signed(12 * mib, 2048);
-    let m = r.manager();
+    let patch_manager = rig.manager();
     let mut written = 0;
     for up_to in [4 * mib, 11 * mib, 12 * mib] {
-        let mut f = OpenOptions::new()
+        let mut file = OpenOptions::new()
             .create(true)
             .append(true)
-            .open(&r.target)
-            .unwrap_or_else(|e| panic!("{e}"));
-        f.write_all(&bundled[written..up_to])
-            .unwrap_or_else(|e| panic!("{e}"));
-        drop(f);
+            .open(&rig.target)
+            .unwrap_or_else(|error| panic!("{error}"));
+        file.write_all(&bundled[written..up_to])
+            .unwrap_or_else(|error| panic!("{error}"));
+        drop(file);
         written = up_to;
-        m.tick_once();
-        assert!(!r.backup.exists());
+        patch_manager.tick_once();
+        assert!(!rig.backup.exists());
     }
-    m.tick_once();
-    assert_eq!(read(&r.backup), bundled);
+    patch_manager.tick_once();
+    assert_eq!(read(&rig.backup), bundled);
 }
 
 #[cfg(windows)]
 #[test]
 fn tick_reapply_with_a_running_target_defers_quietly() {
     use std::os::windows::process::CommandExt;
-    let r = Rig::new();
-    r.write_wrapper();
-    write(&r.backup, &vrc_bundled());
+    let rig = Rig::new();
+    rig.write_wrapper();
+    write(&rig.backup, &vrc_bundled());
     let ping = ping_padded_past_the_ceiling();
-    write(&r.target, &ping);
-    let m = r.manager();
-    let mut child = std::process::Command::new(&r.target)
+    write(&rig.target, &ping);
+    let patch_manager = rig.manager();
+    let mut child = std::process::Command::new(&rig.target)
         .args(["-n", "30", "127.0.0.1"])
         .stdout(std::process::Stdio::null())
         .creation_flags(0x0800_0000)
         .spawn()
-        .unwrap_or_else(|e| panic!("{e}"));
+        .unwrap_or_else(|error| panic!("{error}"));
     for _ in 0..3 {
-        m.tick_once();
+        patch_manager.tick_once();
     }
-    let still_running = child.try_wait().unwrap_or_else(|e| panic!("{e}")).is_none();
-    let target_now = read(&r.target);
-    let leftovers: Vec<String> = r
+    let still_running = child
+        .try_wait()
+        .unwrap_or_else(|error| panic!("{error}"))
+        .is_none();
+    let target_now = read(&rig.target);
+    let leftovers: Vec<String> = rig
         .entries()
         .into_iter()
-        .filter(|n| n.contains(".new-"))
+        .filter(|name| name.contains(".new-"))
         .collect();
     let _ = child.kill();
     let _ = child.wait();
@@ -76,61 +79,61 @@ fn tick_reapply_with_a_running_target_defers_quietly() {
     assert!(leftovers.is_empty(), "{leftovers:?}");
 
     let deadline = std::time::Instant::now() + Duration::from_secs(30);
-    while !wrapper_identity::contains_marker(&r.target) {
+    while !wrapper_identity::contains_marker(&rig.target) {
         assert!(
             std::time::Instant::now() < deadline,
             "the wrapper was never re-applied after the child exited: {}",
-            r.out.logs()
+            rig.out.logs()
         );
-        m.tick_once();
+        patch_manager.tick_once();
         std::thread::sleep(Duration::from_millis(100));
     }
-    assert_eq!(read(&r.target), wrapper_bytes());
-    assert_eq!(read(&r.backup), ping);
+    assert_eq!(read(&rig.target), wrapper_bytes());
+    assert_eq!(read(&rig.backup), ping);
 }
 
 #[test]
 fn start_refuses_without_a_tools_folder_wrapper_or_vrchat_binary() {
-    let r = Rig::new();
-    let none = r.manager_with(None, Duration::from_secs(3));
+    let rig = Rig::new();
+    let none = rig.manager_with(None, Duration::from_secs(3));
     assert!(!none.start());
-    assert!(r.out.logs().contains("VRChat Tools folder not found"));
+    assert!(rig.out.logs().contains("VRChat Tools folder not found"));
 
-    let m = r.manager();
-    assert!(!m.start());
-    assert!(r.out.logs().contains("patched yt-dlp.exe is missing"));
+    let patch_manager = rig.manager();
+    assert!(!patch_manager.start());
+    assert!(rig.out.logs().contains("patched yt-dlp.exe is missing"));
 
-    r.write_wrapper();
-    assert!(!m.start());
+    rig.write_wrapper();
+    assert!(!patch_manager.start());
     assert_eq!(
-        r.out.text(),
+        rig.out.text(),
         "  VRCResolver couldn't find VRChat's video player. Open VRChat once, then open VRCResolver again.\n  A file VRCResolver needs is missing. Reinstall VRCResolver.\n  VRChat hasn't downloaded its video player yet. Open VRChat once, then open VRCResolver again.\n"
     );
     assert!(
-        r.out
+        rig.out
             .logs()
             .contains("hasn't shipped its own yt-dlp.exe yet")
     );
 
-    write(&r.target, &vrc_bundled());
-    fs::create_dir_all(&r.state).unwrap_or_else(|e| panic!("{e}"));
-    write(&r.state.join("halt.flag"), b"x");
-    assert!(m.start());
-    assert!(m.start());
-    assert!(!r.state.join("halt.flag").exists());
-    assert!(m.restore_now("test"));
+    write(&rig.target, &vrc_bundled());
+    fs::create_dir_all(&rig.state).unwrap_or_else(|error| panic!("{error}"));
+    write(&rig.state.join("halt.flag"), b"x");
+    assert!(patch_manager.start());
+    assert!(patch_manager.start());
+    assert!(!rig.state.join("halt.flag").exists());
+    assert!(patch_manager.restore_now("test"));
 }
 
 #[test]
 fn our_wrapper_without_a_backup_is_removed() {
-    let r = Rig::new();
-    r.write_wrapper();
-    write(&r.target, &wrapper_bytes());
-    let m = r.manager();
-    m.tick_once();
-    assert!(!r.target.exists());
+    let rig = Rig::new();
+    rig.write_wrapper();
+    write(&rig.target, &wrapper_bytes());
+    let patch_manager = rig.manager();
+    patch_manager.tick_once();
+    assert!(!rig.target.exists());
     assert!(
-        r.out
+        rig.out
             .logs()
             .contains("removed the wrapper so VRChat redownloads")
     );
@@ -138,14 +141,14 @@ fn our_wrapper_without_a_backup_is_removed() {
 
 #[test]
 fn waiting_state_is_reported_once() {
-    let r = Rig::new();
-    r.write_wrapper();
-    let m = r.manager();
+    let rig = Rig::new();
+    rig.write_wrapper();
+    let patch_manager = rig.manager();
     for _ in 0..4 {
-        m.tick_once();
+        patch_manager.tick_once();
     }
     assert_eq!(
-        r.out
+        rig.out
             .logs()
             .matches("VRChat has not installed yt-dlp yet")
             .count(),
@@ -159,9 +162,13 @@ fn vrc_process_state_names_the_oldest_process() {
         vrc_process_state_line(&[]),
         "VRChat not detected -- patch will apply immediately."
     );
-    let t = |s: u64| Some(UNIX_EPOCH + Duration::from_secs(s));
+    let callback = |seconds: u64| Some(UNIX_EPOCH + Duration::from_secs(seconds));
     assert_eq!(
-        vrc_process_state_line(&[(10, t(1_790_704_900)), (7, t(1_790_704_800)), (12, None)]),
+        vrc_process_state_line(&[
+            (10, callback(1_790_704_900)),
+            (7, callback(1_790_704_800)),
+            (12, None)
+        ]),
         "VRChat is currently running (PID 7, started 2026-09-29T18:00:00Z) -- patch will apply when yt-dlp.exe isn't actively in use."
     );
     assert_eq!(

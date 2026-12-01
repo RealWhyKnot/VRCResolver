@@ -15,8 +15,8 @@ pub(super) fn respond_manifest(
     *out.status_mut() = resp.status;
     *out.headers_mut() = copied.headers;
     let ct = content_type.unwrap_or_else(|| manifest::DEFAULT_CONTENT_TYPE.to_owned());
-    if let Ok(v) = HeaderValue::from_str(&ct) {
-        out.headers_mut().insert(CONTENT_TYPE, v);
+    if let Ok(header) = HeaderValue::from_str(&ct) {
+        out.headers_mut().insert(CONTENT_TYPE, header);
     }
 
     let (tx, body) = channel_body(&abort);
@@ -77,14 +77,14 @@ pub(super) async fn pump_manifest(
     let outcome = tokio::select! {
         () = inner.shutdown.cancelled() => None,
         () = client.closed() => Some(Ok(Err(io::Error::new(io::ErrorKind::BrokenPipe, "client disconnected")))),
-        r = tokio::time::timeout(inner.manifest_deadline, work) => Some(r),
+        result = tokio::time::timeout(inner.manifest_deadline, work) => Some(result),
     };
     let mut media = None;
     let mut shape = None;
     let (bytes_out, failure): (u64, Option<String>) = match outcome {
         None => (sink.written, Some("shutdown".to_owned())),
         Some(Err(_)) => (sink.written, Some("upstream_timeout".to_owned())),
-        Some(Ok(Err(e))) => (sink.written, Some(sink_failure(&e))),
+        Some(Ok(Err(error))) => (sink.written, Some(sink_failure(&error))),
         Some(Ok(Ok(result))) => {
             media = result.media;
             shape = Some(result.shape());
@@ -153,11 +153,11 @@ pub(super) fn respond_stream(
         out.headers_mut()
             .insert(http::header::CONNECTION, HeaderValue::from_static("close"));
     }
-    if let Some(v) = content_type
-        .filter(|c| !c.trim().is_empty())
-        .and_then(|c| HeaderValue::from_str(&c).ok())
+    if let Some(header) = content_type
+        .filter(|text| !text.trim().is_empty())
+        .and_then(|text| HeaderValue::from_str(&text).ok())
     {
-        out.headers_mut().insert(CONTENT_TYPE, v);
+        out.headers_mut().insert(CONTENT_TYPE, header);
     }
     if let Some(len) = declared {
         out.headers_mut()
@@ -201,7 +201,7 @@ async fn pump_body(
             biased;
             () = inner.shutdown.cancelled() => { stopped = true; break; }
             () = tx.closed() => { failure = Some("client_disconnect".to_owned()); break; }
-            r = tokio::time::timeout(inner.idle_timeout, upstream.next()) => r,
+            result = tokio::time::timeout(inner.idle_timeout, upstream.next()) => result,
         };
         let chunk = match read {
             Err(_) => {
@@ -213,19 +213,19 @@ async fn pump_body(
                 failure = Some("upstream_body_error".to_owned());
                 break;
             }
-            Ok(Some(Ok(c))) => c,
+            Ok(Some(Ok(bytes))) => bytes,
         };
-        let n = u64::try_from(chunk.len()).expect("length fits the byte counter");
+        let count = u64::try_from(chunk.len()).expect("length fits the byte counter");
         if length
             .expected
-            .is_some_and(|expected| bytes_out.saturating_add(n) > expected)
+            .is_some_and(|expected| bytes_out.saturating_add(count) > expected)
         {
             failure = Some("upstream_body_error".to_owned());
             break;
         }
         let sent = tokio::select! {
             () = inner.shutdown.cancelled() => { stopped = true; break; }
-            r = tokio::time::timeout(inner.idle_timeout, tx.send(chunk)) => r,
+            result = tokio::time::timeout(inner.idle_timeout, tx.send(chunk)) => result,
         };
         match sent {
             Err(_) => {
@@ -237,11 +237,11 @@ async fn pump_body(
                 break;
             }
             Ok(Ok(())) => {
-                bytes_out += n;
+                bytes_out += count;
                 inner
                     .deps
                     .stats
-                    .record_relay_bytes(ex.upstream_class, n, (inner.deps.now)());
+                    .record_relay_bytes(ex.upstream_class, count, (inner.deps.now)());
                 if length.declared == length.expected && length.declared == Some(bytes_out) {
                     break;
                 }
@@ -270,7 +270,7 @@ pub(super) fn channel_body(abort: &CancellationToken) -> (mpsc::Sender<Bytes>, B
     let (tx, mut rx) = mpsc::channel::<Bytes>(1);
     let abort = abort.clone();
     let stream = futures_util::stream::poll_fn(move |cx| match rx.poll_recv(cx) {
-        Poll::Ready(Some(b)) => Poll::Ready(Some(Ok::<_, io::Error>(Frame::data(b)))),
+        Poll::Ready(Some(bytes)) => Poll::Ready(Some(Ok::<_, io::Error>(Frame::data(bytes)))),
         Poll::Ready(None) if abort.is_cancelled() => Poll::Ready(Some(Err(io::Error::new(
             io::ErrorKind::ConnectionAborted,
             "relay aborted the response",

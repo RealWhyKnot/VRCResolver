@@ -106,7 +106,10 @@ async fn a_local_pipe_failure_still_lets_the_wrapper_re_ask_after_og_fails() {
     let code = rig.shim().run(&strings(&["/c", "exit 1", URL])).await;
     assert_eq!(code, 1);
     let lines = server.lines_until_quiet(QUIET).await;
-    let resolves: Vec<_> = lines.iter().filter(|l| l["action"] == "resolve").collect();
+    let resolves: Vec<_> = lines
+        .iter()
+        .filter(|value| value["action"] == "resolve")
+        .collect();
     assert_eq!(resolves.len(), 2, "{lines:?}");
     assert_eq!(resolves[1]["skip_native_hint"], true);
     assert!(!rig.log().contains("og result is final"));

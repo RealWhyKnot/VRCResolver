@@ -28,15 +28,16 @@ fn stable_release_takes_the_last_zip_and_the_integrity_asset() {
         ]),
     );
     let mut lines = Vec::new();
-    let r = select_release(&doc, false, &mut |l| lines.push(l)).unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(r.zip_name, "second.ZIP");
-    assert_eq!(r.zip_url, "https://dl/second.ZIP");
+    let latest_release = select_release(&doc, false, &mut |line| lines.push(line))
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(latest_release.zip_name, "second.ZIP");
+    assert_eq!(latest_release.zip_url, "https://dl/second.ZIP");
     assert_eq!(
-        r.zip_digest.as_deref(),
+        latest_release.zip_digest.as_deref(),
         Some(format!("sha256:{SHA_A}").as_str())
     );
     assert_eq!(
-        r.integrity_url.as_deref(),
+        latest_release.integrity_url.as_deref(),
         Some("https://dl/vrcresolver-2026.10.1.0.integrity.tsv")
     );
     assert_eq!(lines.len(), 3);
@@ -62,8 +63,9 @@ fn prerelease_mode_picks_the_highest_version() {
         {"tag_name": "v2026.10.2.0-ab12", "prerelease": true, "assets": [zip_asset("beta.zip")]},
         {"tag_name": "v2026.10.1.0", "assets": [zip_asset("mid.zip")]},
     ]);
-    let r = select_release(&list, true, &mut no_log()).unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(r.zip_name, "beta.zip");
+    let latest_release =
+        select_release(&list, true, &mut no_log()).unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(latest_release.zip_name, "beta.zip");
     assert_eq!(
         select_release(&json!([]), true, &mut no_log())
             .err()
@@ -109,27 +111,43 @@ fn expected_sha_prefers_integrity_then_digest_then_body() {
             zip_asset("a.integrity.tsv"),
         ]),
     );
-    let mut r = select_release(&doc, false, &mut no_log()).unwrap_or_else(|e| panic!("{e}"));
-    r.body = format!("SHA256: {SHA_B}");
-    let from_integrity = expected_sha(&r, |_| Ok(format!("{SHA_A}\t1\ta.zip")), &mut no_log());
+    let mut latest_release =
+        select_release(&doc, false, &mut no_log()).unwrap_or_else(|error| panic!("{error}"));
+    latest_release.body = format!("SHA256: {SHA_B}");
+    let from_integrity = expected_sha(
+        &latest_release,
+        |_| Ok(format!("{SHA_A}\t1\ta.zip")),
+        &mut no_log(),
+    );
     assert_eq!(from_integrity, Some(SHA_A.to_ascii_uppercase()));
 
     let mut logged = Vec::new();
-    let from_digest = expected_sha(&r, |_| Err("HTTP 404".to_owned()), &mut |l| logged.push(l));
+    let from_digest = expected_sha(
+        &latest_release,
+        |_| Err("HTTP 404".to_owned()),
+        &mut |line| logged.push(line),
+    );
     assert_eq!(from_digest, Some(SHA_B.to_ascii_uppercase()));
     assert_eq!(
         logged,
         vec!["[updater] integrity asset read failed: HTTP 404".to_owned()]
     );
 
-    r.zip_digest = None;
-    r.integrity_url = None;
+    latest_release.zip_digest = None;
+    latest_release.integrity_url = None;
     assert_eq!(
-        expected_sha(&r, |_| panic!("no integrity url"), &mut no_log()),
+        expected_sha(
+            &latest_release,
+            |_| panic!("no integrity url"),
+            &mut no_log()
+        ),
         Some(SHA_B.to_ascii_uppercase())
     );
-    r.body = String::new();
-    assert_eq!(expected_sha(&r, |_| Ok(String::new()), &mut no_log()), None);
+    latest_release.body = String::new();
+    assert_eq!(
+        expected_sha(&latest_release, |_| Ok(String::new()), &mut no_log()),
+        None
+    );
 }
 
 #[test]
@@ -178,13 +196,13 @@ fn release_wait_returns_once_processes_and_mutexes_are_gone() {
         polls.set(polls.get() + 1);
         polls.get() < 3
     };
-    let sleep = |d: Duration| clock.set(clock.get() + d);
+    let sleep = |duration: Duration| clock.set(clock.get() + duration);
     let now = || clock.get();
     assert_eq!(wait_for_release(&left, &|| true, &sleep, &now), Ok(()));
     assert_eq!(clock.get() - start, Duration::from_millis(200));
 
     let clock = Cell::new(start);
-    let sleep = |d: Duration| clock.set(clock.get() + d);
+    let sleep = |duration: Duration| clock.set(clock.get() + duration);
     let now = || clock.get();
     let waited = wait_for_release(&|| false, &|| false, &sleep, &now).err();
     assert_eq!(waited, Some(RELEASE_BUDGET));
@@ -192,40 +210,40 @@ fn release_wait_returns_once_processes_and_mutexes_are_gone() {
 
 #[test]
 fn unreadable_file_version_counts_as_zero() {
-    let w = world();
-    let mut f = Fake::new(&w.install, &w.temp);
-    f.version = Some("2026.10.1.0-ABCD".to_owned());
-    f.latest("v0.0.0.1", "");
-    f.answer = false;
-    assert_eq!(f.run(), EXIT_NO_SHA);
-    assert_eq!(f.out.borrow()[0], "Current version: 0.0.0.0");
+    let world = world();
+    let mut fake = Fake::new(&world.install, &world.temp);
+    fake.version = Some("2026.10.1.0-ABCD".to_owned());
+    fake.latest("v0.0.0.1", "");
+    fake.answer = false;
+    assert_eq!(fake.run(), EXIT_NO_SHA);
+    assert_eq!(fake.out.borrow()[0], "Current version: 0.0.0.0");
 }
 
 #[test]
 fn release_without_a_checksum_is_refused_before_prompting() {
-    let w = world();
-    let mut f = Fake::new(&w.install, &w.temp);
-    f.latest("v2026.10.2.0", "no checksum here");
-    assert_eq!(f.run(), EXIT_NO_SHA);
+    let world = world();
+    let mut fake = Fake::new(&world.install, &world.temp);
+    fake.latest("v2026.10.2.0", "no checksum here");
+    assert_eq!(fake.run(), EXIT_NO_SHA);
     assert_eq!(
-        f.errs(),
+        fake.errs(),
         "Refusing to update: release did not provide a zip SHA256."
     );
-    assert!(!f.prompted.get());
+    assert!(!fake.prompted.get());
 }
 
 #[test]
 fn prerelease_setting_switches_to_the_release_list() {
-    let w = world();
-    let mut f = Fake::new(&w.install, &w.temp);
-    f.prereleases = true;
+    let world = world();
+    let mut fake = Fake::new(&world.install, &world.temp);
+    fake.prereleases = true;
     let list = json!([{"tag_name": "v2026.10.1.0", "assets": [zip_asset("a.zip")]}]);
-    f.respond(ANY_RELEASES_URL, 200, "application/json", &list.to_string());
-    assert_eq!(f.run(), EXIT_OK);
+    fake.respond(ANY_RELEASES_URL, 200, "application/json", &list.to_string());
+    assert_eq!(fake.run(), EXIT_OK);
     assert!(
-        f.logs
+        fake.logs
             .borrow()
             .iter()
-            .any(|l| l.ends_with("(include-prereleases=on)"))
+            .any(|line| line.ends_with("(include-prereleases=on)"))
     );
 }

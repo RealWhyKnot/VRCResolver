@@ -17,7 +17,10 @@ const MOVE_RETRY_DELAY: Duration = Duration::from_millis(200);
 pub fn safe_install_path(root: &Path, relative: &str) -> Result<PathBuf, String> {
     let rel = normalize_rel(relative)
         .ok_or_else(|| format!("Unsafe release manifest path: {relative}"))?;
-    if rel.components().any(|c| !matches!(c, Component::Normal(_))) {
+    if rel
+        .components()
+        .any(|component| !matches!(component, Component::Normal(_)))
+    {
         return Err(format!(
             "Release path escapes install directory: {relative}"
         ));
@@ -52,10 +55,10 @@ pub fn resolve_payload_root(extract_root: &Path) -> Result<PathBuf, String> {
         return Ok(extract_root.to_path_buf());
     }
     let candidates: Vec<PathBuf> = fs::read_dir(extract_root)
-        .map_err(|e| format!("could not list {}: {e}", extract_root.display()))?
+        .map_err(|error| format!("could not list {}: {error}", extract_root.display()))?
         .filter_map(Result::ok)
-        .map(|e| e.path())
-        .filter(|p| p.is_dir() && contains_watchdog(p))
+        .map(|entry| entry.path())
+        .filter(|path| path.is_dir() && contains_watchdog(path))
         .collect();
     match candidates.as_slice() {
         [only] => Ok(only.clone()),
@@ -72,7 +75,9 @@ pub fn ensure_staged_updater_copy(payload_root: &Path) -> Result<(), String> {
     }
     fs::copy(&updater, payload_root.join(STAGED_UPDATER_EXE))
         .map(drop)
-        .map_err(|e| format!("Failed to stage updater refresh copy in extracted payload: {e}"))
+        .map_err(|error| {
+            format!("Failed to stage updater refresh copy in extracted payload: {error}")
+        })
 }
 
 fn files_under(root: &Path) -> io::Result<Vec<PathBuf>> {
@@ -107,7 +112,7 @@ pub fn move_with_retry(src: &Path, dst: &Path) -> io::Result<()> {
     loop {
         match fs::rename(src, dst) {
             Ok(()) => return Ok(()),
-            Err(e) if attempt >= MOVE_RETRIES => return Err(e),
+            Err(error) if attempt >= MOVE_RETRIES => return Err(error),
             Err(_) => {
                 attempt += 1;
                 thread::sleep(MOVE_RETRY_DELAY);
@@ -118,58 +123,58 @@ pub fn move_with_retry(src: &Path, dst: &Path) -> io::Result<()> {
 
 fn name_is(path: &Path, name: &str) -> bool {
     path.file_name()
-        .is_some_and(|n| n.to_string_lossy().eq_ignore_ascii_case(name))
+        .is_some_and(|text| text.to_string_lossy().eq_ignore_ascii_case(name))
 }
 
-fn replace_error(dst: &Path, e: &io::Error) -> String {
+fn replace_error(dst: &Path, error: &io::Error) -> String {
     if name_is(dst, "yt-dlp.exe") {
         return format!(
-            "Failed to replace {} -- file is locked. Close VRChat (it may be holding yt-dlp.exe) and re-run the updater. ({e})",
+            "Failed to replace {} -- file is locked. Close VRChat (it may be holding yt-dlp.exe) and re-run the updater. ({error})",
             dst.display()
         );
     }
     if name_is(dst, WATCHDOG_EXE) || name_is(dst, LEGACY_WATCHDOG_EXE) {
         return format!(
-            "Failed to replace {} -- watchdog process may not have fully exited yet. Wait a few seconds and re-run the updater. ({e})",
+            "Failed to replace {} -- watchdog process may not have fully exited yet. Wait a few seconds and re-run the updater. ({error})",
             dst.display()
         );
     }
-    format!("Failed to replace {}: {e}", dst.display())
+    format!("Failed to replace {}: {error}", dst.display())
 }
 
 fn stage(from: &Path, to: &Path) -> Result<Vec<(PathBuf, PathBuf)>, String> {
     let mut staged: Vec<(PathBuf, PathBuf)> = Vec::new();
     let result = (|| {
-        for file in
-            files_under(from).map_err(|e| format!("could not list {}: {e}", from.display()))?
+        for file in files_under(from)
+            .map_err(|error| format!("could not list {}: {error}", from.display()))?
         {
             let rel = file
                 .strip_prefix(from)
-                .map_err(|e| format!("find payload relative path: {e}"))?
+                .map_err(|error| format!("find payload relative path: {error}"))?
                 .to_string_lossy()
                 .into_owned();
             let target = safe_install_path(to, &rel)?;
             if let Some(parent) = target.parent() {
                 fs::create_dir_all(parent)
-                    .map_err(|e| format!("could not create {}: {e}", parent.display()))?;
+                    .map_err(|error| format!("could not create {}: {error}", parent.display()))?;
             }
             if name_is(&target, UPDATER_EXE) {
                 continue;
             }
             let temp = suffixed(&target, "new");
             fs::copy(&file, &temp)
-                .map_err(|e| format!("could not stage {}: {e}", target.display()))?;
+                .map_err(|error| format!("could not stage {}: {error}", target.display()))?;
             staged.push((temp, target));
         }
         Ok(())
     })();
     match result {
         Ok(()) => Ok(staged),
-        Err(e) => {
+        Err(text) => {
             for (temp, _) in &staged {
                 let _ = fs::remove_file(temp);
             }
-            Err(e)
+            Err(text)
         }
     }
 }
@@ -182,17 +187,17 @@ fn swap(
     for (temp, dst) in staged {
         if dst.is_file() {
             let backup = suffixed(dst, "old");
-            move_with_retry(dst, &backup).map_err(|e| replace_error(dst, &e))?;
+            move_with_retry(dst, &backup).map_err(|error| replace_error(dst, &error))?;
             renamed.push((backup, dst.clone()));
         }
-        move_with_retry(temp, dst).map_err(|e| replace_error(dst, &e))?;
+        move_with_retry(temp, dst).map_err(|error| replace_error(dst, &error))?;
     }
     for dst in deletes {
         if !dst.is_file() {
             continue;
         }
         let backup = suffixed(dst, "old");
-        move_with_retry(dst, &backup).map_err(|e| replace_error(dst, &e))?;
+        move_with_retry(dst, &backup).map_err(|error| replace_error(dst, &error))?;
         renamed.push((backup, dst.clone()));
     }
     Ok(())
@@ -207,9 +212,9 @@ fn rollback(renamed: &[(PathBuf, PathBuf)]) -> Vec<String> {
             }
             fs::rename(backup, dst)
         })();
-        if let Err(e) = restored {
+        if let Err(error) = restored {
             failures.push(format!(
-                "{} (backup at {}): {e}",
+                "{} (backup at {}): {error}",
                 dst.display(),
                 backup.display()
             ));
@@ -226,7 +231,7 @@ pub fn atomic_copy_over(from: &Path, to: &Path) -> Result<(), String> {
     } else {
         old_paths
             .iter()
-            .filter(|(k, _)| !new_paths.contains_key(*k))
+            .filter(|(key, _)| !new_paths.contains_key(*key))
             .map(|(_, rel)| safe_install_path(to, rel))
             .collect::<Result<_, _>>()?
     };
@@ -241,7 +246,10 @@ pub fn atomic_copy_over(from: &Path, to: &Path) -> Result<(), String> {
         if failures.is_empty() {
             return Err(primary);
         }
-        let list: Vec<String> = failures.iter().map(|f| format!("  - {f}")).collect();
+        let list: Vec<String> = failures
+            .iter()
+            .map(|field| format!("  - {field}"))
+            .collect();
         return Err(format!(
             "{primary}\nRollback ALSO failed for {} file(s) -- install may be inconsistent. Manual recovery: in the install dir, find each *.old-<8hex> file listed below and rename it back to its original name (drop the .old-* suffix).\n{}",
             failures.len(),

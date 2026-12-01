@@ -39,7 +39,7 @@ fn comparable(path: &Path) -> String {
 }
 
 pub fn match_watchdog(image: Option<&Path>, install_dir: &Path) -> WatchdogMatch {
-    let Some(image) = image.filter(|p| !p.as_os_str().is_empty()) else {
+    let Some(image) = image.filter(|path| !path.as_os_str().is_empty()) else {
         return WatchdogMatch::Uninspectable;
     };
     let actual = comparable(image);
@@ -138,7 +138,7 @@ pub fn install_files(manifest: Option<&str>) -> Vec<PathBuf> {
     let mut files = BTreeMap::new();
     for rel in SHIPPED_FILES
         .iter()
-        .filter_map(|p| normalize_rel(p))
+        .filter_map(|part| normalize_rel(part))
         .chain(listed)
     {
         files.entry(comparable(&rel)).or_insert(rel);
@@ -152,13 +152,13 @@ pub fn install_subdirs(files: &[PathBuf]) -> Vec<PathBuf> {
         for dir in file
             .ancestors()
             .skip(1)
-            .filter(|d| !d.as_os_str().is_empty())
+            .filter(|path| !path.as_os_str().is_empty())
         {
             dirs.insert(dir.to_path_buf());
         }
     }
     let mut dirs: Vec<PathBuf> = dirs.into_iter().collect();
-    dirs.sort_by_key(|d| std::cmp::Reverse(d.components().count()));
+    dirs.sort_by_key(|path| std::cmp::Reverse(path.components().count()));
     dirs
 }
 

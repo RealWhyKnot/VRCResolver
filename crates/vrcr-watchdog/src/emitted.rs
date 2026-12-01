@@ -91,7 +91,9 @@ impl EmittedUrls {
     }
 
     fn state(&self) -> std::sync::MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(|e| e.into_inner())
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     pub(crate) fn remember_delivery(&self, id: &str, player: Player, delivery: ServedDelivery) {
@@ -141,7 +143,9 @@ impl EmittedUrls {
         }
         let now = (self.now)();
         let mut state = self.state();
-        state.urls.retain(|e| e.key != key && !expired(e.at, now));
+        state
+            .urls
+            .retain(|entry| entry.key != key && !expired(entry.at, now));
         state.urls.push_back(Entry {
             key: key.to_owned(),
             normalized: source_url::normalize(key),
@@ -163,7 +167,7 @@ impl EmittedUrls {
         let mut state = self.state();
         state
             .ids
-            .retain(|e| e.request_id != request_id && !expired(e.at, now));
+            .retain(|id_entry| id_entry.request_id != request_id && !expired(id_entry.at, now));
         state.ids.push_back(IdEntry {
             request_id: request_id.to_owned(),
             origin: origin.clone(),
@@ -182,11 +186,19 @@ impl EmittedUrls {
         }
         let now = (self.now)();
         let state = self.state();
-        let live = || state.ids.iter().rev().filter(|e| !expired(e.at, now));
+        let live = || {
+            state
+                .ids
+                .iter()
+                .rev()
+                .filter(|id_entry| !expired(id_entry.at, now))
+        };
         live()
-            .find(|e| e.request_id == id)
-            .or_else(|| live().find(|e| e.origin.correlation_id.as_deref() == Some(id)))
-            .map(|e| e.origin.clone())
+            .find(|id_entry| id_entry.request_id == id)
+            .or_else(|| {
+                live().find(|id_entry| id_entry.origin.correlation_id.as_deref() == Some(id))
+            })
+            .map(|id_entry| id_entry.origin.clone())
     }
 
     pub fn emitted_at(&self, id: &str) -> Option<SystemTime> {
@@ -196,11 +208,19 @@ impl EmittedUrls {
         }
         let now = (self.now)();
         let state = self.state();
-        let live = || state.ids.iter().rev().filter(|e| !expired(e.at, now));
+        let live = || {
+            state
+                .ids
+                .iter()
+                .rev()
+                .filter(|id_entry| !expired(id_entry.at, now))
+        };
         live()
-            .find(|e| e.request_id == id)
-            .or_else(|| live().find(|e| e.origin.correlation_id.as_deref() == Some(id)))
-            .map(|e| e.at)
+            .find(|id_entry| id_entry.request_id == id)
+            .or_else(|| {
+                live().find(|id_entry| id_entry.origin.correlation_id.as_deref() == Some(id))
+            })
+            .map(|id_entry| id_entry.at)
     }
 
     pub fn origin_by_url(&self, emitted: &str) -> Option<Origin> {
@@ -212,12 +232,22 @@ impl EmittedUrls {
         let normalized = source_url::normalize(target.as_deref().unwrap_or(key));
         let now = (self.now)();
         let state = self.state();
-        let live = || state.urls.iter().rev().filter(|e| !expired(e.at, now));
+        let live = || {
+            state
+                .urls
+                .iter()
+                .rev()
+                .filter(|entry| !expired(entry.at, now))
+        };
         live()
-            .find(|e| e.key == key)
-            .or_else(|| target.as_deref().and_then(|t| live().find(|e| e.key == t)))
-            .or_else(|| live().find(|e| e.normalized == normalized))
-            .map(|e| e.origin.clone())
+            .find(|entry| entry.key == key)
+            .or_else(|| {
+                target
+                    .as_deref()
+                    .and_then(|text| live().find(|entry| entry.key == text))
+            })
+            .or_else(|| live().find(|entry| entry.normalized == normalized))
+            .map(|entry| entry.origin.clone())
     }
 
     pub fn origin_for_revocation(
@@ -228,10 +258,10 @@ impl EmittedUrls {
     ) -> Option<Origin> {
         self.origin_by_id(request_id)
             .or_else(|| correlation_id.and_then(|cid| self.origin_by_id(cid)))
-            .or_else(|| url.and_then(|u| self.origin_by_url(u)))
+            .or_else(|| url.and_then(|other_url| self.origin_by_url(other_url)))
             .or_else(|| {
-                url.filter(|u| !u.trim().is_empty()).map(|u| Origin {
-                    source_url: u.to_owned(),
+                url.filter(|url| !url.trim().is_empty()).map(|url| Origin {
+                    source_url: url.to_owned(),
                     correlation_id: correlation_id.map(str::to_owned),
                 })
             })

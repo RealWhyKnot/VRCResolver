@@ -178,8 +178,12 @@ fn parse_variant(attributes: &str, target: &str, base: &Url) -> Option<Variant> 
     let codecs: Vec<&str> = codec_list.split(',').map(str::trim).collect();
     let video_codec = codecs.iter().find(|codec| codec.starts_with("avc1"))?;
     let audio_codec = codecs.iter().find(|codec| codec.starts_with("mp4a"));
-    let frame_rate_text = value(&attributes, "FRAME-RATE")
-        .filter(|rate| !rate.is_empty() && rate.chars().all(|c| c.is_ascii_digit() || c == '.'));
+    let frame_rate_text = value(&attributes, "FRAME-RATE").filter(|rate| {
+        !rate.is_empty()
+            && rate
+                .chars()
+                .all(|character| character.is_ascii_digit() || character == '.')
+    });
     let frame_rate = frame_rate_text
         .and_then(|rate| rate.split('.').next())
         .and_then(|rate| rate.parse().ok())

@@ -19,19 +19,19 @@ impl Version {
         if !(2..=4).contains(&parts.len()) {
             return None;
         }
-        let mut v = [-1i64; 4];
-        for (slot, part) in v.iter_mut().zip(&parts) {
-            let p = part.trim();
-            if p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit()) {
+        let mut numbers = [-1i64; 4];
+        for (slot, part) in numbers.iter_mut().zip(&parts) {
+            let part = part.trim();
+            if part.is_empty() || !part.bytes().all(|byte| byte.is_ascii_digit()) {
                 return None;
             }
-            let n: i64 = p.parse().ok()?;
-            if n > i64::from(i32::MAX) {
+            let count: i64 = part.parse().ok()?;
+            if count > i64::from(i32::MAX) {
                 return None;
             }
-            *slot = n;
+            *slot = count;
         }
-        Some(Version(v))
+        Some(Version(numbers))
     }
 
     pub fn from_tag(tag: &str) -> Option<Version> {
@@ -46,7 +46,7 @@ impl std::fmt::Display for Version {
         let parts: Vec<String> = self
             .0
             .iter()
-            .take_while(|n| **n >= 0)
+            .take_while(|count| **count >= 0)
             .map(i64::to_string)
             .collect();
         f.write_str(&parts.join("."))
@@ -91,5 +91,5 @@ pub fn pick_highest_entry(list: &Value) -> Option<&Value> {
         }
         best = Some((version, entry));
     }
-    best.map(|(_, e)| e)
+    best.map(|(_, value)| value)
 }

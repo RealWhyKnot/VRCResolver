@@ -88,10 +88,12 @@ pub fn releases_page_url() -> String {
 }
 
 fn is_tag_segment(segment: &str) -> bool {
-    segment.chars().any(|c| c.is_ascii_alphanumeric())
-        && segment
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '+' | '-'))
+    segment
+        .chars()
+        .any(|character| character.is_ascii_alphanumeric())
+        && segment.chars().all(|character| {
+            character.is_ascii_alphanumeric() || matches!(character, '.' | '_' | '+' | '-')
+        })
 }
 
 pub fn release_tag_url(tag: &str) -> Option<String> {
@@ -121,7 +123,10 @@ fn strip_tags(text: &str) -> String {
 }
 
 fn clean_line(raw: &str) -> String {
-    let line: String = raw.chars().filter(|c| !c.is_control()).collect();
+    let line: String = raw
+        .chars()
+        .filter(|character| !character.is_control())
+        .collect();
     let line = QUOTE.replace(&line, "");
     let is_heading = HEADING.is_match(&line);
     let line = HEADING.replace(&line, "");

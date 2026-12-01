@@ -9,12 +9,12 @@ pub fn select(
     exists: impl Fn(&Path) -> bool,
     is_our_wrapper: impl Fn(&Path) -> bool,
 ) -> Option<PathBuf> {
-    let tools = vrc_tools_dir.filter(|d| !d.as_os_str().is_empty());
+    let tools = vrc_tools_dir.filter(|path| !path.as_os_str().is_empty());
     std::iter::once(exe_dir.join(OG_NAME))
         .chain(
             tools
                 .into_iter()
-                .flat_map(|d| [d.join(OG_NAME), d.join(BUNDLED_NAME)]),
+                .flat_map(|path| [path.join(OG_NAME), path.join(BUNDLED_NAME)]),
         )
-        .find(|c| exists(c) && !is_our_wrapper(c))
+        .find(|path| exists(path) && !is_our_wrapper(path))
 }

@@ -21,7 +21,7 @@ impl std::fmt::Display for ConnectError {
         match self {
             Self::TimedOut => f.write_str("timed out"),
             Self::NotFound => f.write_str("not found"),
-            Self::Other(e) => write!(f, "{:?}: {e}", e.kind()),
+            Self::Other(error) => write!(f, "{:?}: {error}", error.kind()),
         }
     }
 }
@@ -44,14 +44,14 @@ pub async fn connect(pipe_name: &str, timeout: Duration) -> Result<PipeStream, C
     loop {
         match ClientOptions::new().open(&name) {
             Ok(client) => return Ok(client),
-            Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY) => {}
-            Err(e)
-                if e.kind() == io::ErrorKind::NotFound
-                    || e.raw_os_error() == Some(ERROR_FILE_NOT_FOUND) =>
+            Err(error) if error.raw_os_error() == Some(ERROR_PIPE_BUSY) => {}
+            Err(error)
+                if error.kind() == io::ErrorKind::NotFound
+                    || error.raw_os_error() == Some(ERROR_FILE_NOT_FOUND) =>
             {
                 return Err(ConnectError::NotFound);
             }
-            Err(e) => return Err(ConnectError::Other(e)),
+            Err(error) => return Err(ConnectError::Other(error)),
         }
         let now = Instant::now();
         if now >= deadline {
@@ -86,18 +86,18 @@ pub async fn read_line<R: AsyncRead + Unpin>(stream: &mut R) -> io::Result<Optio
     let mut out = Vec::new();
     let mut buf = [0u8; 4096];
     while out.len() < MAX_RESPONSE_BYTES {
-        let n = stream.read(&mut buf).await?;
-        if n == 0 {
+        let count = stream.read(&mut buf).await?;
+        if count == 0 {
             break;
         }
-        let newline = buf[..n].iter().position(|b| *b == b'\n');
-        let take = newline.unwrap_or(n);
-        for &b in &buf[..take] {
+        let newline = buf[..count].iter().position(|byte| *byte == b'\n');
+        let take = newline.unwrap_or(count);
+        for &byte in &buf[..take] {
             if out.len() >= MAX_RESPONSE_BYTES {
                 break;
             }
-            if b != b'\r' {
-                out.push(b);
+            if byte != b'\r' {
+                out.push(byte);
             }
         }
         if newline.is_some() {

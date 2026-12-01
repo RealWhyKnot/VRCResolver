@@ -45,8 +45,8 @@ fn run_step(host: &dyn Host, step: &str, body: impl FnOnce() -> Result<(), Strin
             host.say(&format!("[uninstall] {step} ok"));
             0
         }
-        Err(e) => {
-            host.err(&format!("[uninstall] {step} ERROR {e}"));
+        Err(text) => {
+            host.err(&format!("[uninstall] {step} ERROR {text}"));
             1
         }
     }
@@ -62,8 +62,8 @@ pub fn close_watchdog(host: &dyn Host, install_dir: &Path) -> Result<CloseReport
         &|pid| host.stop(pid),
     );
     host.say(&report.summary());
-    if let Some(e) = report.error() {
-        return Err(e);
+    if let Some(text) = report.error() {
+        return Err(text);
     }
     if report.matched > 0 {
         host.settle();
@@ -122,7 +122,7 @@ fn elevated_exit(
             ));
             Ok(())
         }
-        Elevated::Failed(e) => Err(format!("could not start the elevated {step}: {e}")),
+        Elevated::Failed(text) => Err(format!("could not start the elevated {step}: {text}")),
     }
 }
 
@@ -175,8 +175,8 @@ pub fn wipe_state(host: &dyn Host, roots: &[PathBuf]) -> Result<(), String> {
         match host.remove_dir(root) {
             Ok(true) => wiped += 1,
             Ok(false) => {}
-            Err(e) => host.err(&format!(
-                "[uninstall] could not wipe {}: {e}",
+            Err(text) => host.err(&format!(
+                "[uninstall] could not wipe {}: {text}",
                 root.display()
             )),
         }
@@ -199,10 +199,10 @@ pub fn remove_install_files(host: &dyn Host, install_dir: &Path, exe: &Path) -> 
         match host.remove_file(&path) {
             Ok(true) => removed += 1,
             Ok(false) => {}
-            Err(e) => {
+            Err(text) => {
                 failed += 1;
                 host.err(&format!(
-                    "[uninstall] could not remove {}: {e}",
+                    "[uninstall] could not remove {}: {text}",
                     path.display()
                 ));
             }
@@ -223,7 +223,7 @@ fn other_files_left(install_dir: &Path, exe: &Path) -> bool {
     std::fs::read_dir(install_dir).is_ok_and(|entries| {
         entries
             .filter_map(Result::ok)
-            .any(|e| comparable(&e.path()) != running)
+            .any(|entry| comparable(&entry.path()) != running)
     })
 }
 

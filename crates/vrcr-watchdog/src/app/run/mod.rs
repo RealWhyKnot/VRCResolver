@@ -60,9 +60,9 @@ impl InstanceMutex for NamedMutex {
 }
 
 fn create_mutex(name: &str) -> Result<NamedMutex, CreateError> {
-    NamedMutex::create(name).map_err(|e| match e {
+    NamedMutex::create(name).map_err(|error| match error {
         MutexError::AccessDenied => CreateError::AccessDenied,
-        MutexError::Other(e) => CreateError::Other(e.to_string()),
+        MutexError::Other(error) => CreateError::Other(error.to_string()),
     })
 }
 
@@ -118,8 +118,8 @@ pub fn run(build: BuildInfo, args: &[String]) -> i32 {
             ux.log_warn(Component::Terminal, "VRCResolver is already running.");
             return 1;
         }
-        Instance::Failed(e) => {
-            log.line(&format!("Mutex creation failed: {e}"));
+        Instance::Failed(text) => {
+            log.line(&format!("Mutex creation failed: {text}"));
             ux.event(vrcr_shared::console::Notice::InstanceCheckFailed);
             return 3;
         }
@@ -133,11 +133,11 @@ pub fn run(build: BuildInfo, args: &[String]) -> i32 {
         .build()
     {
         Ok(rt) => rt,
-        Err(e) => {
+        Err(error) => {
             ux.event(vrcr_shared::console::Notice::StartupFailed);
             ux.log_error(
                 Component::Terminal,
-                &format!("could not start the async runtime: {e}"),
+                &format!("could not start the async runtime: {error}"),
             );
             return 3;
         }
@@ -172,9 +172,9 @@ fn run_child(mode: ChildMode, args: &[String], paths: &AppPaths, ux: &Ux) -> i32
         ChildMode::TlsBootstrap | ChildMode::TlsRemove | ChildMode::TlsCheck => {
             let host = match WindowsTlsHost::current() {
                 Ok(host) => host,
-                Err(e) => {
+                Err(error) => {
                     ux.event(vrcr_shared::console::Notice::SecureSetupFailed);
-                    ux.log_error(Component::Relay, &format!("HTTPS setup failed: {e}"));
+                    ux.log_error(Component::Relay, &format!("HTTPS setup failed: {error}"));
                     return 1;
                 }
             };
@@ -215,30 +215,36 @@ struct Parts {
 }
 
 fn put<T>(slot: &Mutex<Option<T>>, value: T) {
-    *slot.lock().unwrap_or_else(|e| e.into_inner()) = Some(value);
+    *slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(value);
 }
 
 fn take<T>(slot: &Mutex<Option<T>>) -> Option<T> {
-    slot.lock().unwrap_or_else(|e| e.into_inner()).take()
+    slot.lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .take()
 }
 
 fn peek<T: Clone>(slot: &Mutex<Option<T>>) -> Option<T> {
-    slot.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    slot.lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone()
 }
 
 fn present<T>(slot: &Mutex<Option<T>>) -> bool {
-    slot.lock().unwrap_or_else(|e| e.into_inner()).is_some()
+    slot.lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .is_some()
 }
 
-async fn blocking(f: impl FnOnce() + Send + 'static) -> Result<(), String> {
-    tokio::task::spawn_blocking(f)
+async fn blocking(callback: impl FnOnce() + Send + 'static) -> Result<(), String> {
+    tokio::task::spawn_blocking(callback)
         .await
-        .map_err(|e| panic_text(&e))
+        .map_err(|error| panic_text(&error))
 }
 
 async fn cancel_task((cancel, handle): Task) -> Result<(), String> {
     cancel.cancel();
-    handle.await.map_err(|e| panic_text(&e))
+    handle.await.map_err(|error| panic_text(&error))
 }
 fn step<F, Fut>(name: &str, run: F) -> ShutdownStep
 where
@@ -308,13 +314,17 @@ impl Parts {
 
     fn snapshot(&self, life: &Lifecycle) -> Snapshot {
         Snapshot {
-            mesh: peek(&self.mesh).map(|m| MeshSnapshot {
-                connected: m.is_connected(),
-                server_protocol_version: m.server_protocol_version(),
-                node: m.server_node(),
-                warp_active: m.warp_active(),
+            mesh: peek(&self.mesh).map(|mesh_client| MeshSnapshot {
+                connected: mesh_client.is_connected(),
+                server_protocol_version: mesh_client.server_protocol_version(),
+                node: mesh_client.server_node(),
+                warp_active: mesh_client.warp_active(),
             }),
-            patch: peek(&self.patch).map(|p| p.vrc_tools_dir().map(|d| d.display().to_string())),
+            patch: peek(&self.patch).map(|patch_manager| {
+                patch_manager
+                    .vrc_tools_dir()
+                    .map(|path| path.display().to_string())
+            }),
             ipc: present(&self.ipc),
             terminal: present(&self.terminal),
             shutdown_started: life.started.load(Ordering::SeqCst),
@@ -360,10 +370,10 @@ impl App {
     }
 
     fn banner(&self, state_root: &Path) {
-        let tools = self
-            .paths
-            .vrc_tools_dir(None)
-            .map_or_else(|| TOOLS_NOT_FOUND.to_owned(), |p| p.display().to_string());
+        let tools = self.paths.vrc_tools_dir(None).map_or_else(
+            || TOOLS_NOT_FOUND.to_owned(),
+            |path| path.display().to_string(),
+        );
         self.ux.banner(&Banner {
             version: &self.build.version,
             channel: self.build.channel_label(),
@@ -427,10 +437,10 @@ impl App {
                 &mut |msg| ux.log_write(Component::Relay, &msg),
             )
         });
-        if let Err(e) = raised {
+        if let Err(error) = raised {
             self.ux.log_warn(
                 Component::Relay,
-                &format!("could not raise WinINet connection limit: {e}"),
+                &format!("could not raise WinINet connection limit: {error}"),
             );
         }
     }

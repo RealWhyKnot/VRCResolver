@@ -46,15 +46,15 @@ pub const POLL_INTERVAL: Duration = Duration::from_secs(1);
 pub const MISSING_DIR_INTERVAL: Duration = Duration::from_secs(5);
 
 static AVPRO_OPENING: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\[AVProVideo\] Opening\s+(\S+)").unwrap_or_else(|e| panic!("{e}"))
+    Regex::new(r"(?i)\[AVProVideo\] Opening\s+(\S+)").unwrap_or_else(|error| panic!("{error}"))
 });
 static SWITCHED_RESOLUTION: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\bSwitched\s+to(?:\s+Resolution)?\s+([0-9]{2,5})x([0-9]{2,5})\b")
-        .unwrap_or_else(|e| panic!("{e}"))
+        .unwrap_or_else(|error| panic!("{error}"))
 });
 static AVPRO_STATE_RESOLUTION: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\bfwidth=([0-9]{2,5})\b.*\bfheight=([0-9]{2,5})\b")
-        .unwrap_or_else(|e| panic!("{e}"))
+        .unwrap_or_else(|error| panic!("{error}"))
 });
 static AVPRO_PLAYBACK_RESOLUTION: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
@@ -63,7 +63,8 @@ static AVPRO_PLAYBACK_RESOLUTION: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap_or_else(|error| panic!("{error}"))
 });
 static AUDIO_DEVICE_COUNT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"uSpeak: SetInputDevice [0-9]+ \(([0-9]+) total").unwrap_or_else(|e| panic!("{e}"))
+    Regex::new(r"uSpeak: SetInputDevice [0-9]+ \(([0-9]+) total")
+        .unwrap_or_else(|error| panic!("{error}"))
 });
 
 pub trait PlaybackSink: Send + Sync {
@@ -158,14 +159,14 @@ pub struct Recovery {
 
 impl Recovery {
     fn suffix(self) -> String {
-        let mut s = String::new();
+        let mut text = String::new();
         if self.evicted > 0 {
-            let _ = write!(s, " evicted={}", self.evicted);
+            let _ = write!(text, " evicted={}", self.evicted);
         }
         if self.og_hint_armed {
-            s.push_str(" og_hint=armed");
+            text.push_str(" og_hint=armed");
         }
-        s
+        text
     }
 }
 
@@ -197,10 +198,11 @@ pub fn initial_read_offset_for_new_file(file_length: u64, first_file: bool) -> u
     if first_file { file_length } else { 0 }
 }
 
-fn parse_resolution(w: &str, h: &str) -> Option<(i32, i32)> {
-    let (w, h) = (w.parse::<i32>().ok()?, h.parse::<i32>().ok()?);
-    ((16..=16_384).contains(&w) && (MIN_DELIVERED_HEIGHT..=MAX_DELIVERED_HEIGHT).contains(&h))
-        .then_some((w, h))
+fn parse_resolution(word: &str, host: &str) -> Option<(i32, i32)> {
+    let (width, height) = (word.parse::<i32>().ok()?, host.parse::<i32>().ok()?);
+    ((16..=16_384).contains(&width)
+        && (MIN_DELIVERED_HEIGHT..=MAX_DELIVERED_HEIGHT).contains(&height))
+    .then_some((width, height))
 }
 
 pub fn parse_observed_resolution(line: &str) -> Option<(i32, i32)> {
@@ -239,11 +241,11 @@ fn find_latest_log_file(dir: &Path) -> Option<(PathBuf, u64)> {
             continue;
         }
         let modified = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
-        if best.as_ref().is_none_or(|(m, _, _)| modified > *m) {
+        if best.as_ref().is_none_or(|(time, _, _)| modified > *time) {
             best = Some((modified, entry.path(), meta.len()));
         }
     }
-    best.map(|(_, p, len)| (p, len))
+    best.map(|(_, path, len)| (path, len))
 }
 
 pub struct VrcLogMonitor {
@@ -300,7 +302,7 @@ impl VrcLogMonitor {
     }
 
     pub fn last_opened_url(&self) -> Option<&str> {
-        self.last_opening.as_ref().map(|(u, _)| u.as_str())
+        self.last_opening.as_ref().map(|(url, _)| url.as_str())
     }
 
     pub fn audio_devices_missing(&self) -> bool {
@@ -312,7 +314,7 @@ impl VrcLogMonitor {
     }
 
     pub fn playing_feedback_url(&self) -> Option<&str> {
-        self.playing.as_ref().map(|p| p.url.as_str())
+        self.playing.as_ref().map(|playing| playing.url.as_str())
     }
 
     pub fn observed_delivered_height(&mut self, url: &str, now: SystemTime) -> Option<i32> {
@@ -322,12 +324,15 @@ impl VrcLogMonitor {
 
     pub fn canonical(&self, url: &str) -> String {
         extract_target(url)
-            .filter(|t| self.policy().is_playback_proxy_url(t))
+            .filter(|text| self.policy().is_playback_proxy_url(text))
             .unwrap_or_else(|| url.to_owned())
     }
 
     fn policy(&self) -> std::sync::RwLockReadGuard<'_, FirstPartyPolicy> {
-        self.deps.policy.read().unwrap_or_else(|e| e.into_inner())
+        self.deps
+            .policy
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     fn is_attributed(&self, url: &str) -> bool {
@@ -412,16 +417,17 @@ impl VrcLogMonitor {
             let _ = self.setup_hint_due(now);
         }
         self.refresh_wrapper_hint();
-        let since = self.last_scan.map_or(i64::MAX, |t| {
-            now.duration_since(t)
-                .map_or(-1, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+        let since = self.last_scan.map_or(i64::MAX, |time| {
+            now.duration_since(time).map_or(-1, |duration| {
+                i64::try_from(duration.as_millis()).unwrap_or(i64::MAX)
+            })
         });
         let current_meta = || {
-            self.current.as_ref().and_then(|p| {
-                fs::metadata(p)
+            self.current.as_ref().and_then(|path| {
+                fs::metadata(path)
                     .ok()
-                    .filter(|m| m.is_file())
-                    .map(|m| (p.clone(), m.len()))
+                    .filter(|metadata| metadata.is_file())
+                    .map(|metadata| (path.clone(), metadata.len()))
             })
         };
         let latest = if should_rescan_directory(self.current.is_some(), since) {
@@ -437,11 +443,11 @@ impl VrcLogMonitor {
         if self.current.as_ref() != Some(&path) {
             self.switch_to(path.clone(), len);
         }
-        let offset = self.tails.get(&path).map_or(0, |t| t.offset);
+        let offset = self.tails.get(&path).map_or(0, |tail| tail.offset);
         if len > offset {
             if let Some(bytes) = read_from(&path, offset) {
-                if let Some(t) = self.tails.get_mut(&path) {
-                    t.offset =
+                if let Some(tail) = self.tails.get_mut(&path) {
+                    tail.offset =
                         offset + u64::try_from(bytes.len()).expect("length fits the byte counter");
                 }
                 let content = if offset == 0 {
@@ -452,8 +458,8 @@ impl VrcLogMonitor {
                 self.process_bytes(content, now);
             }
         } else if len < offset {
-            if let Some(t) = self.tails.get_mut(&path) {
-                *t = Tail::default();
+            if let Some(tail) = self.tails.get_mut(&path) {
+                *tail = Tail::default();
             }
             self.partial.clear();
             self.untrusted_urls = UntrustedUrlState::default();
@@ -463,10 +469,10 @@ impl VrcLogMonitor {
     fn switch_to(&mut self, path: PathBuf, len: u64) {
         let first_file = self.current.is_none();
         if let Some(old) = self.current.take()
-            && let Some(t) = self.tails.get_mut(&old)
+            && let Some(tail) = self.tails.get_mut(&old)
         {
-            t.partial = std::mem::take(&mut self.partial);
-            t.untrusted_urls = self.untrusted_urls;
+            tail.partial = std::mem::take(&mut self.partial);
+            tail.untrusted_urls = self.untrusted_urls;
         }
         let seen_before = self.tails.contains_key(&path);
         let tail = self.tails.entry(path.clone()).or_insert_with(|| {
@@ -492,12 +498,12 @@ impl VrcLogMonitor {
     pub fn process_bytes(&mut self, content: &[u8], now: SystemTime) {
         let mut pending = std::mem::take(&mut self.partial);
         pending.extend_from_slice(content);
-        let Some(last_nl) = pending.iter().rposition(|&b| b == b'\n') else {
+        let Some(last_nl) = pending.iter().rposition(|&byte| byte == b'\n') else {
             self.partial = pending;
             return;
         };
         self.partial = pending[last_nl + 1..].to_vec();
-        for raw in pending[..last_nl].split(|&b| b == b'\n') {
+        for raw in pending[..last_nl].split(|&byte| byte == b'\n') {
             let text = String::from_utf8_lossy(raw);
             let line = text.trim();
             if !line.is_empty() {
@@ -559,15 +565,15 @@ impl VrcLogMonitor {
                 if dir_present {
                     self.poll_once(now());
                 }
-                let t = now();
-                self.fire_due(t);
+                let time = now();
+                self.fire_due(time);
                 let mut wait = if dir_present {
                     POLL_INTERVAL
                 } else {
                     MISSING_DIR_INTERVAL
                 };
                 if let Some(deadline) = self.next_deadline() {
-                    wait = wait.min(deadline.duration_since(t).unwrap_or_default());
+                    wait = wait.min(deadline.duration_since(time).unwrap_or_default());
                 }
                 tokio::select! {
                     () = cancel.cancelled() => return,
@@ -579,10 +585,10 @@ impl VrcLogMonitor {
 }
 
 fn read_from(path: &Path, offset: u64) -> Option<Vec<u8>> {
-    let mut f = File::open(path).ok()?;
-    f.seek(SeekFrom::Start(offset)).ok()?;
+    let mut file = File::open(path).ok()?;
+    file.seek(SeekFrom::Start(offset)).ok()?;
     let mut buf = Vec::new();
-    f.read_to_end(&mut buf).ok()?;
+    file.read_to_end(&mut buf).ok()?;
     Some(buf)
 }
 

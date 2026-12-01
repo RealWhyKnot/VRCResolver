@@ -18,49 +18,50 @@ fn fast_refresh_needs_motion_and_recent_traffic() {
 
 #[test]
 fn input_buffer_edits_at_the_cursor() {
-    let mut b = InputBuffer::new(Vec::new());
-    for c in "helo".chars() {
-        b.append(c);
+    let mut input_buffer = InputBuffer::new(Vec::new());
+    for character in "helo".chars() {
+        input_buffer.append(character);
     }
-    b.move_left();
-    b.append('l');
-    assert_eq!(b.text(), "hello");
-    assert_eq!(b.cursor(), 4);
-    b.move_home();
-    b.delete();
-    assert_eq!(b.text(), "ello");
-    b.move_end();
-    b.backspace();
-    assert_eq!(b.text(), "ell");
-    assert!(b.at_end());
-    assert_eq!(b.take(), "ell");
-    assert_eq!(b.text(), "");
+    input_buffer.move_left();
+    input_buffer.append('l');
+    assert_eq!(input_buffer.text(), "hello");
+    assert_eq!(input_buffer.cursor(), 4);
+    input_buffer.move_home();
+    input_buffer.delete();
+    assert_eq!(input_buffer.text(), "ello");
+    input_buffer.move_end();
+    input_buffer.backspace();
+    assert_eq!(input_buffer.text(), "ell");
+    assert!(input_buffer.at_end());
+    assert_eq!(input_buffer.take(), "ell");
+    assert_eq!(input_buffer.text(), "");
 }
 
 #[test]
 fn input_buffer_caps_length_and_walks_history() {
-    let mut b = InputBuffer::new(vec!["one".to_owned(), " ".to_owned(), "two".to_owned()]);
-    b.previous_history();
-    assert_eq!(b.text(), "two");
-    b.previous_history();
-    assert_eq!(b.text(), "one");
-    b.previous_history();
-    assert_eq!(b.text(), "one");
-    b.next_history();
-    assert_eq!(b.text(), "two");
-    b.next_history();
-    assert_eq!(b.text(), "");
-    b.remember("two");
-    b.previous_history();
-    b.previous_history();
-    assert_eq!(b.text(), "one");
+    let mut input_buffer =
+        InputBuffer::new(vec!["one".to_owned(), " ".to_owned(), "two".to_owned()]);
+    input_buffer.previous_history();
+    assert_eq!(input_buffer.text(), "two");
+    input_buffer.previous_history();
+    assert_eq!(input_buffer.text(), "one");
+    input_buffer.previous_history();
+    assert_eq!(input_buffer.text(), "one");
+    input_buffer.next_history();
+    assert_eq!(input_buffer.text(), "two");
+    input_buffer.next_history();
+    assert_eq!(input_buffer.text(), "");
+    input_buffer.remember("two");
+    input_buffer.previous_history();
+    input_buffer.previous_history();
+    assert_eq!(input_buffer.text(), "one");
 
     let long: String = std::iter::repeat_n('x', MAX_INPUT_CHARS + 10)
         .chain(['y'])
         .collect();
-    b.set(&long);
-    assert_eq!(b.text().chars().count(), MAX_INPUT_CHARS);
-    assert!(b.text().ends_with('y'));
+    input_buffer.set(&long);
+    assert_eq!(input_buffer.text().chars().count(), MAX_INPUT_CHARS);
+    assert!(input_buffer.text().ends_with('y'));
 }
 
 #[test]

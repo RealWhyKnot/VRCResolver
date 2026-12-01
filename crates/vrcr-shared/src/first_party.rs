@@ -52,11 +52,12 @@ impl FirstPartyPolicy {
     }
 
     pub fn is_playback_proxy_url(&self, url: &str) -> bool {
-        Url::parse(url).is_ok_and(|u| self.is_playback_proxy(&u))
+        Url::parse(url).is_ok_and(|url| self.is_playback_proxy(&url))
     }
 
     pub fn is_playback_proxy(&self, url: &Url) -> bool {
-        url.host_str().is_some_and(|h| self.is_first_party_host(h))
+        url.host_str()
+            .is_some_and(|host| self.is_first_party_host(host))
             && self.is_playback_proxy_path(url.path())
     }
 
@@ -72,7 +73,10 @@ impl FirstPartyPolicy {
             return "";
         }
         let path = parsed.path();
-        let query = parsed.query().map(|q| format!("?{q}")).unwrap_or_default();
+        let query = parsed
+            .query()
+            .map(|query| format!("?{query}"))
+            .unwrap_or_default();
         if path.eq_ignore_ascii_case("/api/proxy") && contains_ignore_case(&query, "q=") {
             return "m3u8";
         }
@@ -92,13 +96,13 @@ impl FirstPartyPolicy {
 }
 
 pub fn allowed_extension(url: &str) -> &'static str {
-    Url::parse(url).map_or("", |u| allowed_extension_from_path(u.path()))
+    Url::parse(url).map_or("", |url| allowed_extension_from_path(url.path()))
 }
 
 pub fn allowed_extension_from_path(path: &str) -> &'static str {
     let Some(dot) = path
         .rfind(['.', '/', '\\'])
-        .filter(|&i| path.as_bytes()[i] == b'.')
+        .filter(|&index| path.as_bytes()[index] == b'.')
     else {
         return "";
     };
@@ -106,7 +110,7 @@ pub fn allowed_extension_from_path(path: &str) -> &'static str {
     ALLOWED_PATH_EXTENSIONS
         .iter()
         .copied()
-        .find(|e| e.eq_ignore_ascii_case(ext))
+        .find(|text| text.eq_ignore_ascii_case(ext))
         .unwrap_or("")
 }
 
@@ -128,10 +132,11 @@ fn sanitize_host_family(raw: &str) -> Option<String> {
         return None;
     }
     let labels: Vec<&str> = host.split('.').collect();
-    let valid_label = |l: &&str| {
-        (1..=63).contains(&l.len())
-            && l.bytes()
-                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+    let valid_label = |line: &&str| {
+        (1..=63).contains(&line.len())
+            && line
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
     };
     (labels.len() >= 2 && labels.iter().all(valid_label)).then_some(host)
 }
@@ -145,7 +150,7 @@ fn sanitize_proxy_path(raw: &str) -> Option<String> {
         && !path.contains("//")
         && path
             .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'/' | b'-' | b'_'));
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'-' | b'_'));
     ok.then(|| path.to_owned())
 }
 

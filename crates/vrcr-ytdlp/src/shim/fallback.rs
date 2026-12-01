@@ -43,7 +43,7 @@ impl Shim {
         let Some(delay) = budget::re_ask_delay_ms(elapsed, self.server_retry_at_ms) else {
             let at = self
                 .server_retry_at_ms
-                .map_or_else(|| "-".to_owned(), |v| v.to_string());
+                .map_or_else(|| "-".to_owned(), |number| number.to_string());
             self.log(&format!(
                 "re-ask skipped: elapsed_ms={elapsed} retry_at_elapsed_ms={at}"
             ));
@@ -60,7 +60,7 @@ impl Shim {
         let retry = self
             .resolve_over_pipe(ctx.url, ctx.player, ctx.format_arg, Some(window), true)
             .await;
-        let Some(url) = retry.url.filter(|u| !u.is_empty()) else {
+        let Some(url) = retry.url.filter(|url| !url.is_empty()) else {
             self.log(&format!(
                 "re-ask did not resolve reason={}",
                 retry.fallback_reason.unwrap_or("?")
@@ -80,7 +80,7 @@ impl Shim {
         let player = profile::infer_player(profile::dash_f_value(args));
         let line = relay::terminal_failure_line(
             self.last_request_id.as_deref().unwrap_or(self.log.rid()),
-            &url.filter(|u| !u.is_empty())
+            &url.filter(|url| !url.is_empty())
                 .map_or_else(|| "?".to_owned(), bare_host),
             player.as_str(),
             self.server_fallback_reason.as_deref().unwrap_or("?"),
@@ -141,11 +141,11 @@ impl Shim {
             .map_or_else(|| self.cfg.exe_dir.clone(), PathBuf::from);
         let started = Instant::now();
         let run = match og::run(&og_path, args, &working_dir, og_budget).await {
-            Ok(r) => r,
-            Err(e) => {
+            Ok(og_run) => og_run,
+            Err(error) => {
                 self.log(&format!(
-                    "FALLBACK og: exec failed: {:?}: {e} elapsed_ms={}",
-                    e.kind(),
+                    "FALLBACK og: exec failed: {:?}: {error} elapsed_ms={}",
+                    error.kind(),
                     ms(started.elapsed())
                 ));
                 return self
@@ -175,7 +175,7 @@ impl Shim {
             ));
         }
         if run.exit != 0
-            && let Some(url) = url.filter(|u| !u.is_empty())
+            && let Some(url) = url.filter(|url| !url.is_empty())
         {
             self.notify_og_failed(url, failure, run.exit, og_ms).await;
             if let Some(ctx) = re_ask

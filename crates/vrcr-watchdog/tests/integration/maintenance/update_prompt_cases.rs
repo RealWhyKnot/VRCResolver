@@ -45,8 +45,8 @@ struct Setup {
 }
 
 fn setup(decision: UpdateDecision, interactive: bool) -> Setup {
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
-    fs::write(dir.path().join(update::UPDATER_EXE), b"x").unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
+    fs::write(dir.path().join(update::UPDATER_EXE), b"x").unwrap_or_else(|error| panic!("{error}"));
     let (ux, out) = capture_ux();
     let calls: Calls = Arc::new(Mutex::new(Vec::new()));
     let seen = Arc::clone(&calls);
@@ -86,7 +86,7 @@ fn skipped_version_suppresses_the_prompt() {
     run.prompter
         .settings
         .set_skipped_version(Some("2026.11.24.0"))
-        .unwrap_or_else(|e| panic!("{e}"));
+        .unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(run.prompter.offer(&release("v2026.11.24.0")), None);
     assert!(lock(&run.calls).is_empty());
     assert_eq!(launch_count(), 0);
@@ -101,7 +101,7 @@ fn newer_release_after_a_skipped_one_prompts_again() {
     run.prompter
         .settings
         .set_skipped_version(Some("v2026.11.24.0"))
-        .unwrap_or_else(|e| panic!("{e}"));
+        .unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(
         run.prompter.offer(&release("v2026.12.1.0")),
         Some(UpdateDecision::Later)
@@ -245,7 +245,7 @@ fn skipped_version_stays_quiet_about_a_missing_updater() {
     run.prompter
         .settings
         .set_skipped_version(Some("2026.11.24.0"))
-        .unwrap_or_else(|e| panic!("{e}"));
+        .unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(run.prompter.offer(&release("v2026.11.24.0")), None);
     assert_eq!(
         run.out.text(),
@@ -328,7 +328,7 @@ fn manual_check_clears_a_skip_and_prompts_for_that_version() {
     run.prompter
         .settings
         .set_skipped_version(Some("2026.11.24.0"))
-        .unwrap_or_else(|e| panic!("{e}"));
+        .unwrap_or_else(|error| panic!("{error}"));
     manual(&run, Some(newer()));
     assert_eq!(
         lock(&run.calls).clone(),
@@ -371,7 +371,7 @@ fn manual_failure_is_reported_and_keeps_the_saved_skip() {
     run.prompter
         .settings
         .set_skipped_version(Some("2026.11.24.0"))
-        .unwrap_or_else(|e| panic!("{e}"));
+        .unwrap_or_else(|error| panic!("{error}"));
     manual(&run, None);
     assert!(
         run.out

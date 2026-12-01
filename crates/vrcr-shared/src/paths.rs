@@ -23,7 +23,7 @@ impl AppPaths {
     }
 
     pub fn from_env() -> Self {
-        let get = |k: &str| std::env::var_os(k).map(PathBuf::from).unwrap_or_default();
+        let get = |key: &str| std::env::var_os(key).map(PathBuf::from).unwrap_or_default();
         let program_data = std::env::var_os("ProgramData")
             .map_or_else(|| PathBuf::from(r"C:\ProgramData"), PathBuf::from);
         Self::new(get("LOCALAPPDATA"), program_data)
@@ -61,8 +61,8 @@ impl AppPaths {
     }
 
     pub fn vrc_tools_dir(&self, custom: Option<&Path>) -> Option<PathBuf> {
-        if let Some(c) = custom.filter(|c| !c.as_os_str().is_empty() && c.is_dir()) {
-            return Some(c.to_path_buf());
+        if let Some(path) = custom.filter(|path| !path.as_os_str().is_empty() && path.is_dir()) {
+            return Some(path.to_path_buf());
         }
         let tools = PathBuf::from(format!("{}Low", self.local_app_data.to_string_lossy()))
             .join("VRChat")
@@ -73,12 +73,14 @@ impl AppPaths {
 
     pub fn migrate_from_legacy_product(&self, log: &mut dyn FnMut(String)) {
         let new_root = self.state_root();
-        if let Err(e) = self.migrate_user_state(&new_root, log) {
-            log(format!("[migrate] rename migration failed: {e}"));
+        if let Err(error) = self.migrate_user_state(&new_root, log) {
+            log(format!("[migrate] rename migration failed: {error}"));
         }
         let legacy_program_data = self.program_data.join(legacy::STATE_DIR_NAME);
-        if let Err(e) = migrate_program_data(&legacy_program_data, &self.program_data_root(), log) {
-            log(format!("[migrate] ProgramData migration failed: {e}"));
+        if let Err(error) =
+            migrate_program_data(&legacy_program_data, &self.program_data_root(), log)
+        {
+            log(format!("[migrate] ProgramData migration failed: {error}"));
         }
     }
 
@@ -103,13 +105,13 @@ pub fn renamed_root_already_populated(new_root: &Path) -> bool {
 }
 
 fn dir_has_entries(dir: &Path) -> bool {
-    fs::read_dir(dir).is_ok_and(|mut d| d.next().is_some())
+    fs::read_dir(dir).is_ok_and(|mut read_dir| read_dir.next().is_some())
 }
 
 fn now_stamp() -> String {
     let secs = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
+        .map_or(0, |duration| duration.as_secs());
     format!("unix:{secs}")
 }
 
@@ -130,7 +132,7 @@ pub fn copy_legacy_root(
             if child
                 .components()
                 .next()
-                .is_some_and(|c| c.as_os_str().eq_ignore_ascii_case("logs"))
+                .is_some_and(|component| component.as_os_str().eq_ignore_ascii_case("logs"))
             {
                 continue;
             }
@@ -168,7 +170,7 @@ pub fn migrate_program_data(
     fs::create_dir_all(new_root)?;
     let mut copied = 0usize;
     for entry in fs::read_dir(legacy_root)?.flatten() {
-        if !entry.file_type().is_ok_and(|t| t.is_file()) {
+        if !entry.file_type().is_ok_and(|file_type| file_type.is_file()) {
             continue;
         }
         let dst = new_root.join(entry.file_name());
@@ -191,8 +193,8 @@ pub fn migrate_legacy_local_app_state(
     legacy_low: &Path,
     log: &mut dyn FnMut(String),
 ) {
-    if let Err(e) = try_migrate_local_app_state(source, legacy_low, log) {
-        log(format!("[migrate] failed: {e}"));
+    if let Err(error) = try_migrate_local_app_state(source, legacy_low, log) {
+        log(format!("[migrate] failed: {error}"));
     }
 }
 
@@ -213,18 +215,18 @@ fn try_migrate_local_app_state(
     for entry in fs::read_dir(source)?.flatten() {
         let name = entry.file_name();
         let path = entry.path();
-        if entry.file_type().is_ok_and(|t| t.is_dir()) {
+        if entry.file_type().is_ok_and(|file_type| file_type.is_dir()) {
             if name.eq_ignore_ascii_case("logs") {
                 let _ = fs::remove_dir_all(&path);
                 continue;
             }
             let dst = legacy_low.join(&name);
             if dst.is_dir() {
-                for f in fs::read_dir(&path).into_iter().flatten().flatten() {
-                    let target = dst.join(f.file_name());
-                    if f.file_type().is_ok_and(|t| t.is_file())
+                for entry in fs::read_dir(&path).into_iter().flatten().flatten() {
+                    let target = dst.join(entry.file_name());
+                    if entry.file_type().is_ok_and(|file_type| file_type.is_file())
                         && !target.exists()
-                        && fs::rename(f.path(), &target).is_ok()
+                        && fs::rename(entry.path(), &target).is_ok()
                     {
                         moved_files += 1;
                     }
@@ -236,7 +238,7 @@ fn try_migrate_local_app_state(
         }
     }
     for entry in fs::read_dir(source)?.flatten() {
-        if !entry.file_type().is_ok_and(|t| t.is_file()) {
+        if !entry.file_type().is_ok_and(|file_type| file_type.is_file()) {
             continue;
         }
         let dst = legacy_low.join(entry.file_name());

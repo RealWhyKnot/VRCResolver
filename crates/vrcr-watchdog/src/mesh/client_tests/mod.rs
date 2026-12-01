@@ -24,7 +24,7 @@ impl Write for Capture {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
         self.0
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
             .extend_from_slice(buf);
         Ok(buf.len())
     }
@@ -36,7 +36,13 @@ impl Write for Capture {
 
 impl Capture {
     fn text(&self) -> String {
-        String::from_utf8_lossy(&self.0.lock().unwrap_or_else(|e| e.into_inner())).into_owned()
+        String::from_utf8_lossy(
+            &self
+                .0
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()),
+        )
+        .into_owned()
     }
 }
 
@@ -49,7 +55,7 @@ struct Harness {
 
 impl Harness {
     fn new() -> Harness {
-        let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+        let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
         let out = Capture::default();
         let ux = Ux::new(Box::new(out.clone()), Style::plain(), String::new);
         let log_path = dir.path().join("watchdog.log");
@@ -70,16 +76,16 @@ impl Harness {
     }
 
     fn v3(cache_has_node: bool) -> Harness {
-        let h = Harness::new();
+        let harness = Harness::new();
         if cache_has_node {
-            seed_cache(&h.client.inner.cfg.welcome_cache_path);
+            seed_cache(&harness.client.inner.cfg.welcome_cache_path);
         }
         {
-            let mut s = super::lock(&h.client.inner.server);
-            s.is_v3 = true;
-            s.current_host = PROXY_HOST.to_owned();
+            let mut guard = super::lock(&harness.client.inner.server);
+            guard.is_v3 = true;
+            guard.current_host = PROXY_HOST.to_owned();
         }
-        h
+        harness
     }
 
     async fn json(&self, text: &str) {
@@ -125,12 +131,12 @@ fn seed_cache(path: &Path) {
 fn mp_frame(items: Vec<rmpv::Value>) -> Vec<u8> {
     let mut out = Vec::new();
     rmpv::encode::write_value(&mut out, &rmpv::Value::Array(items))
-        .unwrap_or_else(|e| panic!("{e}"));
+        .unwrap_or_else(|error| panic!("{error}"));
     out
 }
 
-fn mp_str(s: &str) -> rmpv::Value {
-    rmpv::Value::from(s)
+fn mp_str(text: &str) -> rmpv::Value {
+    rmpv::Value::from(text)
 }
 
 fn done(rx: &mut oneshot::Receiver<MeshResult>) -> Option<MeshResult> {

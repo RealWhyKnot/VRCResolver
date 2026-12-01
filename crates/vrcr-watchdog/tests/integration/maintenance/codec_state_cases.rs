@@ -4,7 +4,7 @@ use super::*;
 fn backoff_retries_transient_after_a_day_and_permanent_after_a_week() {
     let env = Env::new();
     let installer = Installer::new(&env);
-    let hours = |h: u64| Duration::from_secs(h * 3600);
+    let hours = |height: u64| Duration::from_secs(height * 3600);
     let mut state = CodecState::default();
     let cases = [
         (Some(codec::FAIL_TIMEOUT), hours(12), true),
@@ -68,13 +68,13 @@ fn installed_state_is_never_retried() {
 
 #[test]
 fn legacy_state_file_without_failure_class_still_parses() {
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let path = dir.path().join("codec-state.json");
     fs::write(
         &path,
         r#"{"codecs":{"9NMZLZ57R3T7":{"status":"failed","last_attempt_utc":"2026-08-20T00:00:00Z","package_family_name":"Microsoft.HEVCVideoExtension"}}}"#,
     )
-    .unwrap_or_else(|e| panic!("{e}"));
+    .unwrap_or_else(|error| panic!("{error}"));
     let state = codec::load_state(&path);
     let entry = &state.codecs["9NMZLZ57R3T7"];
     assert_eq!(entry.status, "failed");
@@ -88,13 +88,13 @@ fn legacy_state_file_without_failure_class_still_parses() {
 
 #[test]
 fn csharp_written_state_with_fractional_time_and_null_class_parses() {
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let path = dir.path().join("codec-state.json");
     fs::write(
         &path,
         r#"{"codecs":{"a":{"status":"installed","failure_class":null,"last_attempt_utc":"2026-08-21T12:00:00.1234567Z","package_family_name":"p"},"b":{"status":"failed","failure_class":"timeout","last_attempt_utc":null,"package_family_name":"q","extra":1}}}"#,
     )
-    .unwrap_or_else(|e| panic!("{e}"));
+    .unwrap_or_else(|error| panic!("{error}"));
     let state = codec::load_state(&path);
     assert_eq!(state.codecs["a"].status, "installed");
     assert_eq!(
@@ -107,7 +107,7 @@ fn csharp_written_state_with_fractional_time_and_null_class_parses() {
 
 #[test]
 fn state_round_trips_and_garbage_loads_empty() {
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let path = dir.path().join("codec-state.json");
     let mut state = CodecState::default();
     state.codecs.insert(
@@ -124,7 +124,7 @@ fn state_round_trips_and_garbage_loads_empty() {
         "{text}"
     );
 
-    fs::write(&path, "{not json").unwrap_or_else(|e| panic!("{e}"));
+    fs::write(&path, "{not json").unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(codec::load_state(&path), CodecState::default());
     assert_eq!(
         codec::load_state(&dir.path().join("missing.json")),
@@ -134,7 +134,7 @@ fn state_round_trips_and_garbage_loads_empty() {
 
 #[test]
 fn run_check_reports_saves_state_and_refreshes_capabilities() {
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let path = dir.path().join("codec-state.json");
     let refreshes = Arc::new(AtomicUsize::new(0));
     let count = std::sync::Arc::clone(&refreshes);
@@ -146,7 +146,7 @@ fn run_check_reports_saves_state_and_refreshes_capabilities() {
         Log::disabled(),
     );
     let mut env = Env::new();
-    env.mf = Box::new(|c| c == "av1");
+    env.mf = Box::new(|text| text == "av1");
     env.winget = Box::new(|_| WingetResult::exited(1, "No package found"));
     let (ux, out) = capture_ux();
     block_on(codec::run_check(&Installer::new(&env), &path, &caps, &ux));

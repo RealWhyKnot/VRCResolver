@@ -12,10 +12,10 @@ fn effective_budget_keeps_a_margin_and_clamps() {
 #[tokio::test]
 async fn malformed_json_yields_internal_error_fallback() {
     let ipc = Ipc::builder(FakeMesh::offline(), Ux::sink(), Log::disabled()).build();
-    let v = ask(&ipc, "{not json at all").await;
-    assert_eq!(v["action"], action::FALLBACK_NATIVE);
-    assert_eq!(reason(&v), fallback::INTERNAL_ERROR);
-    assert_eq!(v["id"], "");
+    let value = ask(&ipc, "{not json at all").await;
+    assert_eq!(value["action"], action::FALLBACK_NATIVE);
+    assert_eq!(reason(&value), fallback::INTERNAL_ERROR);
+    assert_eq!(value["id"], "");
 }
 
 #[tokio::test]
@@ -67,13 +67,13 @@ async fn empty_null_and_urlless_requests_are_rejected() {
 #[tokio::test]
 async fn non_resolve_action_is_rejected_with_its_id() {
     let ipc = Ipc::builder(FakeMesh::offline(), Ux::sink(), Log::disabled()).build();
-    let v = ask(
+    let value = ask(
         &ipc,
         "{\"action\":\"ping\",\"id\":\"x1\",\"url\":\"https://example.com/v\",\"player\":\"avpro\"}",
     )
     .await;
-    assert_eq!(reason(&v), fallback::INTERNAL_ERROR);
-    assert_eq!(v["id"], "x1");
+    assert_eq!(reason(&value), fallback::INTERNAL_ERROR);
+    assert_eq!(value["id"], "x1");
 }
 
 #[tokio::test]
@@ -115,9 +115,9 @@ async fn oversized_request_without_newline_is_rejected() {
     ipc.handle(&mut server).await;
     drop(server);
     let out = writer.await.unwrap_or_default();
-    let v: Value =
+    let value: Value =
         serde_json::from_slice(out.strip_suffix(b"\n").unwrap_or(&out)).unwrap_or_default();
-    assert_eq!(reason(&v), fallback::INTERNAL_ERROR);
+    assert_eq!(reason(&value), fallback::INTERNAL_ERROR);
 }
 
 #[tokio::test]
@@ -147,10 +147,10 @@ async fn mesh_errors_become_internal_error_fallbacks_and_get_reported() {
         Ux::sink(),
         Log::disabled(),
     )
-    .report_fallback(move |_, r| {
+    .report_fallback(move |_, text| {
         sink.lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .push(r.to_owned())
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push(text.to_owned())
     })
     .build();
     assert_eq!(
@@ -158,7 +158,9 @@ async fn mesh_errors_become_internal_error_fallbacks_and_get_reported() {
         fallback::INTERNAL_ERROR
     );
     assert_eq!(
-        *reported.lock().unwrap_or_else(|e| e.into_inner()),
+        *reported
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()),
         [fallback::INTERNAL_ERROR]
     );
 }
@@ -177,9 +179,9 @@ async fn discovery_in_progress_is_retried_with_a_fresh_id() {
     ]);
     let ipc = Ipc::builder(std::sync::Arc::clone(&mesh), Ux::sink(), Log::disabled()).build();
     let started = Instant::now();
-    let v = ask(&ipc, UNITY_720).await;
-    assert_eq!(v["url"], MESH_MEDIA);
-    assert_eq!(v["id"], "probe1");
+    let value = ask(&ipc, UNITY_720).await;
+    assert_eq!(value["url"], MESH_MEDIA);
+    assert_eq!(value["id"], "probe1");
     assert_eq!(started.elapsed(), Duration::from_millis(400));
     let sent = mesh.resolves();
     assert_eq!(sent.len(), 2);

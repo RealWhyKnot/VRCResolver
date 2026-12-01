@@ -21,8 +21,10 @@ use vrcr_watchdog::maintenance::update::{
     self, CheckOutcome, Release, UpdateGate, UpdateStart, Version,
 };
 
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 fn capture_ux() -> (Ux, Capture) {
@@ -30,12 +32,12 @@ fn capture_ux() -> (Ux, Capture) {
     (out.ux(), out)
 }
 
-fn block_on<F: std::future::Future>(f: F) -> F::Output {
+fn block_on<F: std::future::Future>(file: F) -> F::Output {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
-        .unwrap_or_else(|e| panic!("{e}"))
-        .block_on(f)
+        .unwrap_or_else(|error| panic!("{error}"))
+        .block_on(file)
 }
 
 const HEVC: Codec = Codec {
@@ -96,7 +98,9 @@ impl CodecEnv for &Env {
 fn run_codecs(env: &Env, state: &mut CodecState) -> (bool, Vec<CodecOutcome>) {
     let installer = Installer::new(env);
     let mut seen = Vec::new();
-    let dirty = block_on(installer.run(&[HEVC], state, |o| seen.push(o.clone())));
+    let dirty = block_on(installer.run(&[HEVC], state, |codec_outcome| {
+        seen.push(codec_outcome.clone())
+    }));
     (dirty, seen)
 }
 
@@ -147,7 +151,7 @@ fn rt() -> tokio::runtime::Runtime {
         .worker_threads(2)
         .enable_all()
         .build()
-        .unwrap_or_else(|e| panic!("{e}"))
+        .unwrap_or_else(|error| panic!("{error}"))
 }
 
 const GENEROUS: Duration = Duration::from_secs(5);

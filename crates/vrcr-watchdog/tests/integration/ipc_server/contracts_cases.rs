@@ -8,8 +8,8 @@ async fn skip_native_hint_never_clears_an_active_hint() {
     let ipc = Ipc::builder(std::sync::Arc::clone(&mesh), Ux::sink(), Log::disabled())
         .og_hint(std::sync::Arc::clone(&hint))
         .build();
-    let v = ask(&ipc, &req("avpro", ",\"skip_native_hint\":true")).await;
-    assert_eq!(reason(&v), og_reason::PRIOR_LOAD_FAILURE);
+    let value = ask(&ipc, &req("avpro", ",\"skip_native_hint\":true")).await;
+    assert_eq!(reason(&value), og_reason::PRIOR_LOAD_FAILURE);
     assert_eq!(hint.live_entry_count(), 1);
     assert_eq!(mesh.resolves().len(), 0);
 }

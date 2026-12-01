@@ -20,8 +20,8 @@ pub fn decode(encoded: &str) -> Option<String> {
     }
     let normalized: String = encoded
         .chars()
-        .filter(|c| !matches!(c, ' ' | '\t' | '\r' | '\n'))
-        .map(|c| match c {
+        .filter(|character| !matches!(character, ' ' | '\t' | '\r' | '\n'))
+        .map(|character| match character {
             '-' => '+',
             '_' => '/',
             other => other,

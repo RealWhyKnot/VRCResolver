@@ -2,11 +2,11 @@ use super::*;
 
 #[test]
 fn remove_child_clears_every_trace() {
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let host = FakeHost::new(Behaviour::RunChild, &dir);
     let clock = ManualClock::utc(NOW);
-    let (m, _) = manager(&host, &clock);
-    assert!(m.ensure_ready(51234).is_some());
+    let (relay_tls, _) = manager(&host, &clock);
+    assert!(relay_tls.ensure_ready(51234).is_some());
     let foreign = custom_cert(
         "Some Vendor Root",
         &["vendor.example"],
@@ -17,17 +17,17 @@ fn remove_child_clears_every_trace() {
     host.seed(
         MachineStore::My,
         tls::generate(now())
-            .unwrap_or_else(|e| panic!("{e}"))
+            .unwrap_or_else(|error| panic!("{error}"))
             .cert_der,
     );
-    fs::create_dir_all(&host.paths.program_data_root).unwrap_or_else(|e| panic!("{e}"));
+    fs::create_dir_all(&host.paths.program_data_root).unwrap_or_else(|error| panic!("{error}"));
     fs::write(
         host.paths.program_data_root.join(LEGACY_PORTS_FILE),
         "50005\n",
     )
-    .unwrap_or_else(|e| panic!("{e}"));
+    .unwrap_or_else(|error| panic!("{error}"));
     fs::create_dir_all(host.paths.legacy_program_data_root.join("sub"))
-        .unwrap_or_else(|e| panic!("{e}"));
+        .unwrap_or_else(|error| panic!("{error}"));
 
     let (ux, out) = capture_ux();
     assert_eq!(
@@ -49,15 +49,15 @@ fn remove_child_clears_every_trace() {
         *host
             .deleted_bindings
             .lock()
-            .unwrap_or_else(|e| e.into_inner()),
+            .unwrap_or_else(|poisoned| poisoned.into_inner()),
         vec![50005]
     );
 
     let mut failing = FakeHost::new(Behaviour::RunChild, &dir);
     failing.netsh_fails = true;
-    fs::create_dir_all(&failing.paths.state_dir).unwrap_or_else(|e| panic!("{e}"));
+    fs::create_dir_all(&failing.paths.state_dir).unwrap_or_else(|error| panic!("{error}"));
     fs::write(failing.paths.state_dir.join("relay_port.txt"), "50006")
-        .unwrap_or_else(|e| panic!("{e}"));
+        .unwrap_or_else(|error| panic!("{error}"));
     let (ux, out) = capture_ux();
     assert_eq!(tls::run_remove(&failing, &failing.paths, &ux), 1);
     assert!(

@@ -94,7 +94,7 @@ struct StubPipe {
 impl StubPipe {
     fn start(name: &str, reply: Option<&str>, delay: Duration) -> Self {
         let full = pipe::full_name(name);
-        let reply = reply.map(|r| format!("{r}\n"));
+        let reply = reply.map(|text| format!("{text}\n"));
         let (tx, lines) = mpsc::unbounded_channel();
         let first = delay.is_zero().then(|| {
             ServerOptions::new()
@@ -123,12 +123,14 @@ impl StubPipe {
                 tokio::spawn(async move {
                     let mut buf = Vec::new();
                     let mut byte = [0u8; 1];
-                    while conn.read(&mut byte).await.is_ok_and(|n| n == 1) && byte[0] != b'\n' {
+                    while conn.read(&mut byte).await.is_ok_and(|count| count == 1)
+                        && byte[0] != b'\n'
+                    {
                         buf.push(byte[0]);
                     }
                     let _ = tx.send(String::from_utf8_lossy(&buf).into_owned());
-                    if let Some(r) = reply {
-                        let _ = conn.write_all(r.as_bytes()).await;
+                    if let Some(text) = reply {
+                        let _ = conn.write_all(text.as_bytes()).await;
                         let _ = conn.flush().await;
                     }
                     let mut rest = Vec::new();
@@ -182,7 +184,10 @@ fn install_fake_og(rig: &Rig) {
 }
 
 fn actions(lines: &[serde_json::Value]) -> Vec<&str> {
-    lines.iter().filter_map(|l| l["action"].as_str()).collect()
+    lines
+        .iter()
+        .filter_map(|value| value["action"].as_str())
+        .collect()
 }
 
 fn resolved_line(url: &str) -> String {
@@ -314,7 +319,7 @@ async fn run_prints_exactly_the_resolved_url_and_exits_zero() {
     let _server = StubPipe::start(&rig.pipe_name, Some(&line), Duration::ZERO);
     let args: Vec<String> = ["--no-check-certificate", "-f", "best[height<=1080]", URL]
         .iter()
-        .map(|s| (*s).to_owned())
+        .map(|text| (*text).to_owned())
         .collect();
     let code = rig.shim().run(&args).await;
     assert_eq!(code, 0);
@@ -351,7 +356,7 @@ async fn run_sends_the_player_vrchat_asked_for_at_a_720_cap() {
             URL,
         ]
         .iter()
-        .map(|s| (*s).to_owned())
+        .map(|text| (*text).to_owned())
         .collect();
         assert_eq!(rig.shim().run(&args).await, 0, "{fmt}");
         let req = server.next_line().await;
@@ -415,7 +420,7 @@ fn cmd() -> &'static Path {
 }
 
 fn strings(items: &[&str]) -> Vec<String> {
-    items.iter().map(|s| (*s).to_owned()).collect()
+    items.iter().map(|text| (*text).to_owned()).collect()
 }
 
 #[tokio::test]

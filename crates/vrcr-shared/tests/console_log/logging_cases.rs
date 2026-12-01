@@ -18,9 +18,9 @@ fn wrapper_fallback_detail_is_file_only() {
 #[test]
 fn utc_stamps_format_like_the_old_logger() {
     let at = UNIX_EPOCH + Duration::from_millis(1_760_400_000_123);
-    let s = UtcStamp::at(at);
-    assert_eq!(s.log_prefix(), "2025-10-14T00:00:00.123Z");
-    assert_eq!(s.file_stamp(), "20251014-000000-123");
+    let utc_stamp = UtcStamp::at(at);
+    assert_eq!(utc_stamp.log_prefix(), "2025-10-14T00:00:00.123Z");
+    assert_eq!(utc_stamp.file_stamp(), "20251014-000000-123");
     assert_eq!(
         UtcStamp::at(UNIX_EPOCH).log_prefix(),
         "1970-01-01T00:00:00.000Z"
@@ -29,7 +29,7 @@ fn utc_stamps_format_like_the_old_logger() {
 
 #[test]
 fn log_lines_carry_a_utc_prefix_and_track_the_last_write() {
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let path = dir.path().join("x.log");
     let log = Log::to_file(&path);
     assert!(log.last_write().is_none());
@@ -47,17 +47,17 @@ fn log_lines_carry_a_utc_prefix_and_track_the_last_write() {
 
 #[test]
 fn installed_log_names_its_file_by_component_and_prunes_old_ones() {
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let old = dir.path().join("watchdog-20200101-000000-000.log");
     let other = dir.path().join("updater-20200101-000000-000.log");
-    for p in [&old, &other] {
-        fs::write(p, b"x").unwrap_or_else(|e| panic!("{e}"));
-        let f = fs::File::options()
+    for path in [&old, &other] {
+        fs::write(path, b"x").unwrap_or_else(|error| panic!("{error}"));
+        let file = fs::File::options()
             .write(true)
-            .open(p)
-            .unwrap_or_else(|e| panic!("{e}"));
-        f.set_modified(SystemTime::now() - Duration::from_secs(8 * 24 * 3600))
-            .unwrap_or_else(|e| panic!("{e}"));
+            .open(path)
+            .unwrap_or_else(|error| panic!("{error}"));
+        file.set_modified(SystemTime::now() - Duration::from_secs(8 * 24 * 3600))
+            .unwrap_or_else(|error| panic!("{error}"));
     }
 
     let log = Log::install(dir.path(), "watchdog");
@@ -69,7 +69,7 @@ fn installed_log_names_its_file_by_component_and_prunes_old_ones() {
     assert!(other.exists());
     let name = current
         .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
+        .map(|text| text.to_string_lossy().into_owned())
         .unwrap_or_default();
     assert!(
         name.starts_with("watchdog-")
@@ -86,11 +86,11 @@ fn installed_log_names_its_file_by_component_and_prunes_old_ones() {
 
 #[test]
 fn prune_keeps_recent_logs_and_unrelated_files() {
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let recent = dir.path().join("watchdog-20261013-000000-000.log");
     let unrelated = dir.path().join("watchdog.txt");
-    fs::write(&recent, b"x").unwrap_or_else(|e| panic!("{e}"));
-    fs::write(&unrelated, b"x").unwrap_or_else(|e| panic!("{e}"));
+    fs::write(&recent, b"x").unwrap_or_else(|error| panic!("{error}"));
+    fs::write(&unrelated, b"x").unwrap_or_else(|error| panic!("{error}"));
     log::prune(
         dir.path(),
         "watchdog",
@@ -102,7 +102,7 @@ fn prune_keeps_recent_logs_and_unrelated_files() {
 
 #[test]
 fn prune_drops_the_oldest_logs_past_the_size_budget() {
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let names = [
         "watchdog-20261010-000000-000.log",
         "watchdog-20261011-000000-000.log",
@@ -110,17 +110,20 @@ fn prune_drops_the_oldest_logs_past_the_size_budget() {
         "watchdog-20261013-000000-000.log",
     ];
     for name in names {
-        fs::write(dir.path().join(name), [b'x'; 100]).unwrap_or_else(|e| panic!("{e}"));
+        fs::write(dir.path().join(name), [b'x'; 100]).unwrap_or_else(|error| panic!("{error}"));
     }
     let other = dir.path().join("updater-20261001-000000-000.log");
     let crash = dir.path().join("crash-watchdog-20261001-000000.log");
-    for p in [&other, &crash] {
-        fs::write(p, [b'x'; 500]).unwrap_or_else(|e| panic!("{e}"));
+    for path in [&other, &crash] {
+        fs::write(path, [b'x'; 500]).unwrap_or_else(|error| panic!("{error}"));
     }
 
     log::prune_within(dir.path(), "watchdog", SystemTime::now(), 250);
 
-    let left: Vec<bool> = names.iter().map(|n| dir.path().join(n).exists()).collect();
+    let left: Vec<bool> = names
+        .iter()
+        .map(|name| dir.path().join(name).exists())
+        .collect();
     assert_eq!(left, vec![false, false, true, true]);
     assert!(other.exists());
     assert!(crash.exists());
@@ -138,7 +141,7 @@ fn disabled_log_swallows_lines() {
 
 #[test]
 fn crash_report_redacts_the_profile_and_user_name() {
-    let r = Report {
+    let report = Report {
         component: "watchdog",
         kind: "panic",
         terminating: true,
@@ -149,7 +152,7 @@ fn crash_report_redacts_the_profile_and_user_name() {
         snapshot: Some("mesh=up user=ALICE".to_owned()),
         detail: r"panic at c:\users\alice\src\main.rs:1",
     };
-    let text = crash::render(&r, UNIX_EPOCH);
+    let text = crash::render(&report, UNIX_EPOCH);
     let red = crash::redact(&text, Some(r"C:\Users\Alice"), Some("alice"));
     assert!(red.starts_with(
         "=== vrcresolver crash log ===\ntimestamp:    1970-01-01T00:00:00.0000000Z\n"

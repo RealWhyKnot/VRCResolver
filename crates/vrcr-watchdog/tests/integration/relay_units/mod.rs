@@ -56,7 +56,7 @@ fn read(dir: &TempDir, name: &str) -> String {
 
 fn proxy(url: &str, name: &str) -> String {
     let normalized = Url::parse(url)
-        .unwrap_or_else(|e| panic!("{e}"))
+        .unwrap_or_else(|error| panic!("{error}"))
         .to_string();
     let ns = hex::encode(&Sha256::digest(normalized.as_bytes())[..8]);
     format!("proxy/{ns}/{name}?target={}", b64::encode(&normalized))
@@ -132,7 +132,7 @@ fn chunked(
 ) -> impl futures_util::Stream<Item = std::io::Result<Bytes>> + Unpin {
     let parts: Vec<std::io::Result<Bytes>> = input
         .chunks(size.max(1))
-        .map(|c| Ok(Bytes::copy_from_slice(c)))
+        .map(|bytes| Ok(Bytes::copy_from_slice(bytes)))
         .collect();
     futures_util::stream::iter(parts)
 }
@@ -140,13 +140,16 @@ fn chunked(
 fn stream_localize(input: &[u8], size: usize, max: u64) -> (String, manifest::LocalizeResult) {
     let rt = tokio::runtime::Builder::new_current_thread()
         .build()
-        .unwrap_or_else(|e| panic!("{e}"));
+        .unwrap_or_else(|error| panic!("{error}"));
     rt.block_on(async {
         let mut out: Vec<u8> = Vec::new();
-        let r = localize_stream(&policy(), chunked(input, size), &mut out, max)
+        let localize_result = localize_stream(&policy(), chunked(input, size), &mut out, max)
             .await
-            .unwrap_or_else(|e| panic!("{e}"));
-        (String::from_utf8(out).unwrap_or_else(|e| panic!("{e}")), r)
+            .unwrap_or_else(|error| panic!("{error}"));
+        (
+            String::from_utf8(out).unwrap_or_else(|error| panic!("{error}")),
+            localize_result,
+        )
     })
 }
 

@@ -22,11 +22,11 @@ pub fn line_is_bypass_entry(raw: &str) -> bool {
         return false;
     }
     let body = trimmed.split('#').next().unwrap_or_default();
-    let mut tokens = body.split([' ', '\t']).filter(|t| !t.is_empty());
+    let mut tokens = body.split([' ', '\t']).filter(|text| !text.is_empty());
     if tokens.next() != Some(MARKER_IP) {
         return false;
     }
-    tokens.any(|t| t.eq_ignore_ascii_case(GATEWAY_HOST))
+    tokens.any(|text| text.eq_ignore_ascii_case(GATEWAY_HOST))
 }
 
 pub fn contains_bypass_entry(text: &str) -> bool {

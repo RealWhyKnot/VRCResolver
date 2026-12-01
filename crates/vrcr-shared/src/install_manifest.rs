@@ -7,7 +7,7 @@ pub fn normalize_rel(path: &str) -> Option<PathBuf> {
     if cleaned.is_empty() || cleaned.starts_with('/') || cleaned.contains(':') {
         return None;
     }
-    let parts: Vec<&str> = cleaned.split('/').filter(|p| !p.is_empty()).collect();
+    let parts: Vec<&str> = cleaned.split('/').filter(|part| !part.is_empty()).collect();
     if parts.is_empty() || parts.iter().any(|part| !is_safe_component(part)) {
         return None;
     }

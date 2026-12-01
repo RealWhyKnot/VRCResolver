@@ -5,16 +5,16 @@ use url::{Host, Url};
 pub fn is_blocked(addr: IpAddr) -> bool {
     match addr {
         IpAddr::V4(v4) => {
-            let [a, b, ..] = v4.octets();
-            a == 0
+            let [first, second, ..] = v4.octets();
+            first == 0
                 || v4.is_multicast()
                 || v4.is_broadcast()
-                || a == 10
-                || (a == 100 && (64..=127).contains(&b))
-                || a == 127
-                || (a == 169 && b == 254)
-                || (a == 172 && (16..=31).contains(&b))
-                || (a == 192 && b == 168)
+                || first == 10
+                || (first == 100 && (64..=127).contains(&second))
+                || first == 127
+                || (first == 169 && second == 254)
+                || (first == 172 && (16..=31).contains(&second))
+                || (first == 192 && second == 168)
         }
         IpAddr::V6(v6) => {
             if v6.is_loopback() || v6.is_unspecified() || v6.is_multicast() {
@@ -23,14 +23,14 @@ pub fn is_blocked(addr: IpAddr) -> bool {
             if let Some(mapped) = v6.to_ipv4_mapped() {
                 return is_blocked(IpAddr::V4(mapped));
             }
-            let [a, b, ..] = v6.octets();
-            (a & 0xFE) == 0xFC || (a == 0xFE && (b & 0xC0) == 0x80)
+            let [first, second, ..] = v6.octets();
+            (first & 0xFE) == 0xFC || (first == 0xFE && (second & 0xC0) == 0x80)
         }
     }
 }
 
 pub fn is_safe_to_emit(url: Option<&str>) -> bool {
-    let Some(url) = url.filter(|u| !u.trim().is_empty()) else {
+    let Some(url) = url.filter(|url| !url.trim().is_empty()) else {
         return false;
     };
     let Ok(parsed) = Url::parse(url) else {
@@ -43,10 +43,10 @@ pub fn is_safe_to_emit(url: Option<&str>) -> bool {
         None => false,
         Some(Host::Ipv4(v4)) => !is_blocked(IpAddr::V4(v4)),
         Some(Host::Ipv6(v6)) => !is_blocked(IpAddr::V6(v6)),
-        Some(Host::Domain(d)) => {
-            !d.is_empty()
-                && !d.eq_ignore_ascii_case("localhost")
-                && !ends_with_ignore_case(d, ".localhost")
+        Some(Host::Domain(detail)) => {
+            !detail.is_empty()
+                && !detail.eq_ignore_ascii_case("localhost")
+                && !ends_with_ignore_case(detail, ".localhost")
         }
     }
 }
@@ -63,8 +63,8 @@ pub fn is_avpro_compatible_url(url: &str) -> bool {
     !(path.ends_with(".flv") || path.ends_with(".f4v"))
 }
 
-pub(crate) fn ends_with_ignore_case(s: &str, suffix: &str) -> bool {
-    s.len() >= suffix.len()
-        && s.is_char_boundary(s.len() - suffix.len())
-        && s[s.len() - suffix.len()..].eq_ignore_ascii_case(suffix)
+pub(crate) fn ends_with_ignore_case(text: &str, suffix: &str) -> bool {
+    text.len() >= suffix.len()
+        && text.is_char_boundary(text.len() - suffix.len())
+        && text[text.len() - suffix.len()..].eq_ignore_ascii_case(suffix)
 }

@@ -80,9 +80,12 @@ impl FakeMesh {
     }
 
     fn always(step: Step) -> Arc<FakeMesh> {
-        let m = FakeMesh::connected(Vec::new());
-        *m.repeat.lock().unwrap_or_else(|e| e.into_inner()) = Some(step);
-        m
+        let fake_mesh = FakeMesh::connected(Vec::new());
+        *fake_mesh
+            .repeat
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(step);
+        fake_mesh
     }
 
     fn offline() -> Arc<FakeMesh> {
@@ -92,14 +95,14 @@ impl FakeMesh {
     fn resolves(&self) -> Vec<ResolveRequest> {
         self.resolves
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone()
     }
 
     fn feedback(&self) -> Vec<Feedback> {
         self.feedback
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone()
     }
 }
@@ -120,7 +123,7 @@ impl Mesh for FakeMesh {
     ) -> Result<MeshResult, String> {
         self.resolves
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
             .push(req.clone());
         self.started.notify_one();
         let step = if !self.connected {
@@ -129,12 +132,12 @@ impl Mesh for FakeMesh {
             let next = self
                 .script
                 .lock()
-                .unwrap_or_else(|e| e.into_inner())
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .pop_front();
             next.or_else(|| {
                 self.repeat
                     .lock()
-                    .unwrap_or_else(|e| e.into_inner())
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
                     .clone()
             })
             .unwrap_or_else(|| fallback_step(fallback::SERVER_UNREACHABLE))
@@ -166,8 +169,9 @@ impl Mesh for FakeMesh {
                     retry_after_ms,
                     ..ResolveResponse::default()
                 };
-                if let Some((k, v)) = extra {
-                    resp.extra.insert(k.to_owned(), Value::String(v.to_owned()));
+                if let Some((key, value)) = extra {
+                    resp.extra
+                        .insert(key.to_owned(), Value::String(value.to_owned()));
                 }
                 Ok(MeshResult {
                     frame: serde_json::to_vec(&resp).unwrap_or_default(),
@@ -179,11 +183,11 @@ impl Mesh for FakeMesh {
         }
     }
 
-    fn send_playback_feedback(&self, f: Feedback) {
+    fn send_playback_feedback(&self, feedback: Feedback) {
         self.feedback
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .push(f);
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push(feedback);
     }
 }
 
@@ -192,14 +196,14 @@ async fn exchange(ipc: &Ipc<FakeMesh>, line: &str) -> String {
     client
         .write_all(format!("{line}\n").as_bytes())
         .await
-        .unwrap_or_else(|e| panic!("{e}"));
+        .unwrap_or_else(|error| panic!("{error}"));
     ipc.handle(&mut server).await;
     drop(server);
     let mut out = String::new();
     client
         .read_to_string(&mut out)
         .await
-        .unwrap_or_else(|e| panic!("{e}"));
+        .unwrap_or_else(|error| panic!("{error}"));
     out
 }
 
@@ -210,7 +214,7 @@ async fn ask(ipc: &Ipc<FakeMesh>, line: &str) -> Value {
         .next()
         .unwrap_or_else(|| panic!("no reply for {line}"));
     assert!(lines.next().is_none(), "more than one reply: {out}");
-    serde_json::from_str(first).unwrap_or_else(|e| panic!("{e}: {first}"))
+    serde_json::from_str(first).unwrap_or_else(|error| panic!("{error}: {first}"))
 }
 
 fn req(player: &str, extra: &str) -> String {
@@ -220,13 +224,13 @@ fn req(player: &str, extra: &str) -> String {
 }
 
 fn open_gate(now: vrcr_watchdog::clock::Now) -> Arc<HealthGate> {
-    let g = HealthGate::new(
+    let health_gate = HealthGate::new(
         health::DEFAULT_COOLDOWN,
         health::DEFAULT_VERDICT_TIMEOUT,
         now,
     );
     for _ in 0..health::OPEN_THRESHOLD {
-        g.record_resolve_outcome(
+        health_gate.record_resolve_outcome(
             URL,
             vrcr_watchdog::health::ResolveOutcome {
                 healthy: false,
@@ -234,7 +238,7 @@ fn open_gate(now: vrcr_watchdog::clock::Now) -> Arc<HealthGate> {
             },
         );
     }
-    Arc::new(g)
+    Arc::new(health_gate)
 }
 
 fn seeded_cache(dir: &TempDir) -> Arc<ResolveCache> {
@@ -265,8 +269,8 @@ fn seeded_cache(dir: &TempDir) -> Arc<ResolveCache> {
 
 const UNITY_720: &str = "{\"action\":\"resolve\",\"id\":\"probe1\",\"url\":\"https://example.com/v\",\"player\":\"unity\",\"maxHeight\":720}";
 
-fn reason(v: &Value) -> &str {
-    v["reason"].as_str().unwrap_or_default()
+fn reason(value: &Value) -> &str {
+    value["reason"].as_str().unwrap_or_default()
 }
 
 #[cfg(windows)]
@@ -278,7 +282,7 @@ mod pipe {
 
     #[test]
     fn sddl_grants_the_user_and_system_and_labels_the_pipe_low() {
-        let sid = current_user_sid().unwrap_or_else(|e| panic!("{e}"));
+        let sid = current_user_sid().unwrap_or_else(|error| panic!("{error}"));
         assert!(sid.starts_with("S-1-5-"), "{sid}");
         assert_eq!(
             pipe_sddl("S-1-5-21-1"),
@@ -343,41 +347,42 @@ mod pipe {
         let server = ipc.serve(&name);
 
         let mut tasks = Vec::new();
-        for i in 0..4 {
+        for index in 0..4 {
             let name = name.clone();
             tasks.push(tokio::spawn(async move {
                 let client = connect(&name).await;
                 let mut reader = BufReader::new(client);
-                let line = if i == 0 {
+                let line = if index == 0 {
                     "{not json".to_owned()
                 } else {
                     format!(
-                        "{{\"action\":\"resolve\",\"id\":\"p{i}\",\"url\":\"{URL}\",\"player\":\"avpro\"}}"
+                        "{{\"action\":\"resolve\",\"id\":\"p{index}\",\"url\":\"{URL}\",\"player\":\"avpro\"}}"
                     )
                 };
                 reader
                     .get_mut()
                     .write_all(format!("{line}\n").as_bytes())
                     .await
-                    .unwrap_or_else(|e| panic!("{e}"));
+                    .unwrap_or_else(|error| panic!("{error}"));
                 let mut reply = String::new();
                 reader
                     .read_line(&mut reply)
                     .await
-                    .unwrap_or_else(|e| panic!("{e}"));
+                    .unwrap_or_else(|error| panic!("{error}"));
                 let mut rest = String::new();
                 let _ = reader.read_line(&mut rest).await;
-                (i, reply, rest)
+                (index, reply, rest)
             }));
         }
-        for t in tasks {
-            let (i, reply, rest) = t.await.unwrap_or_else(|e| panic!("{e}"));
-            let v: Value = serde_json::from_str(&reply).unwrap_or_else(|e| panic!("{e}: {reply}"));
-            if i == 0 {
-                assert_eq!(reason(&v), fallback::INTERNAL_ERROR);
+        for handle in tasks {
+            let (index, reply, rest) = handle.await.unwrap_or_else(|error| panic!("{error}"));
+            let value: Value =
+                serde_json::from_str(&reply).unwrap_or_else(|error| panic!("{error}: {reply}"));
+            if index == 0 {
+                assert_eq!(reason(&value), fallback::INTERNAL_ERROR);
             } else {
-                assert_eq!(v["url"], MESH_MEDIA);
-                assert_eq!(v["id"], format!("p{i}"));
+                assert_eq!(value["url"], MESH_MEDIA);
+                assert_eq!(value["id"], format!("p{index}"));
             }
             assert_eq!(rest, "", "server should hang up after one reply");
         }

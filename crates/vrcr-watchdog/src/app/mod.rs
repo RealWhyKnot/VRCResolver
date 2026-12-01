@@ -40,7 +40,7 @@ pub const STEP_BUDGETS: [(&str, u64); 9] = [
 pub fn step_budget(name: &str) -> Duration {
     STEP_BUDGETS
         .iter()
-        .find(|(n, _)| *n == name)
+        .find(|(step, _)| *step == name)
         .map_or(Duration::from_millis(500), |(_, ms)| {
             Duration::from_millis(*ms)
         })
@@ -56,8 +56,8 @@ pub enum Channel {
 impl Channel {
     pub fn parse(raw: Option<&str>) -> Channel {
         match raw.map(str::trim) {
-            Some(v) if v.eq_ignore_ascii_case("release") => Channel::Release,
-            Some(v) if v.eq_ignore_ascii_case("nightly") => Channel::Nightly,
+            Some(value) if value.eq_ignore_ascii_case("release") => Channel::Release,
+            Some(value) if value.eq_ignore_ascii_case("nightly") => Channel::Nightly,
             _ => Channel::Dev,
         }
     }
@@ -93,9 +93,10 @@ impl BuildInfo {
         channel: Option<&str>,
         runtime: &str,
     ) -> BuildInfo {
-        let known = |v: Option<&str>| {
-            v.map(str::trim)
-                .filter(|v| !v.is_empty())
+        let known = |value: Option<&str>| {
+            value
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
                 .unwrap_or("<unknown>")
                 .to_owned()
         };
@@ -156,10 +157,10 @@ pub enum Instance<M> {
     Failed(String),
 }
 
-fn describe(e: CreateError) -> String {
-    match e {
+fn describe(error: CreateError) -> String {
+    match error {
         CreateError::AccessDenied => "access denied".to_owned(),
-        CreateError::Other(m) => m,
+        CreateError::Other(message) => message,
     }
 }
 
@@ -167,13 +168,13 @@ fn create_pair<M>(
     create: &impl Fn(&str) -> Result<M, CreateError>,
 ) -> Result<(M, M, bool), String> {
     let primary = match create(wire::WATCHDOG_MUTEX) {
-        Ok(m) => m,
+        Ok(message) => message,
         Err(CreateError::AccessDenied) => {
             let primary = create(wire::WATCHDOG_MUTEX_LOCAL).map_err(describe)?;
             let legacy = create(legacy::WATCHDOG_MUTEX_LOCAL).map_err(describe)?;
             return Ok((primary, legacy, true));
         }
-        Err(CreateError::Other(e)) => return Err(e),
+        Err(CreateError::Other(text)) => return Err(text),
     };
     match create(legacy::WATCHDOG_MUTEX) {
         Ok(legacy) => Ok((primary, legacy, false)),
@@ -181,7 +182,7 @@ fn create_pair<M>(
             let legacy = create(legacy::WATCHDOG_MUTEX_LOCAL).map_err(describe)?;
             Ok((primary, legacy, true))
         }
-        Err(CreateError::Other(e)) => Err(e),
+        Err(CreateError::Other(text)) => Err(text),
     }
 }
 
@@ -190,7 +191,7 @@ pub fn acquire_instance<M: InstanceMutex>(
 ) -> (Instance<M>, bool) {
     let (mut primary, mut legacy, local) = match create_pair(&create) {
         Ok(created) => created,
-        Err(e) => return (Instance::Failed(e), false),
+        Err(text) => return (Instance::Failed(text), false),
     };
     let acquired = primary.try_acquire();
     let legacy_acquired = legacy.try_acquire();
@@ -225,24 +226,24 @@ where
             &format!("local video relay ready: {scheme}://{RELAY_HOST}:{port}"),
         );
     };
-    let could_not_start = |e: &io::Error| {
+    let could_not_start = |error: &io::Error| {
         ux.log_warn(
             Component::Relay,
-            &format!("local video relay could not start on port {port}: {e}"),
+            &format!("local video relay could not start on port {port}: {error}"),
         );
-        e.to_string()
+        error.to_string()
     };
     match start(port, tls).await {
         Ok(server) => {
             ready(scheme);
             Ok((server, scheme))
         }
-        Err(e) if !secure => Err(could_not_start(&e)),
-        Err(e) => {
+        Err(error) if !secure => Err(could_not_start(&error)),
+        Err(error) => {
             ux.event(vrcr_shared::console::Notice::SecurePlaybackRetry);
             ux.log_warn(
                 Component::Relay,
-                &format!("secure local video failed: {e} -- retrying local HTTP fallback."),
+                &format!("secure local video failed: {error} -- retrying local HTTP fallback."),
             );
             ports.write_scheme_file("http");
             match start(port, None).await {
@@ -250,7 +251,7 @@ where
                     ready("http");
                     Ok((server, "http"))
                 }
-                Err(e) => Err(could_not_start(&e)),
+                Err(error) => Err(could_not_start(&error)),
             }
         }
     }
@@ -308,26 +309,26 @@ pub struct Snapshot {
     pub fast_shutdown: bool,
 }
 
-fn cs_bool(b: bool) -> &'static str {
-    if b { "True" } else { "False" }
+fn cs_bool(flag: bool) -> &'static str {
+    if flag { "True" } else { "False" }
 }
 
-pub fn snapshot_state(s: &Snapshot) -> String {
+pub fn snapshot_state(snapshot: &Snapshot) -> String {
     let mut out = String::new();
-    match &s.mesh {
-        Some(m) => {
+    match &snapshot.mesh {
+        Some(mesh_snapshot) => {
             let _ = writeln!(
                 out,
                 "mesh:    connected={} server_protocol_version={} node={} warp_active={}",
-                cs_bool(m.connected),
-                m.server_protocol_version,
-                m.node.as_deref().unwrap_or("?"),
-                m.warp_active.map_or("?", cs_bool)
+                cs_bool(mesh_snapshot.connected),
+                mesh_snapshot.server_protocol_version,
+                mesh_snapshot.node.as_deref().unwrap_or("?"),
+                mesh_snapshot.warp_active.map_or("?", cs_bool)
             );
         }
         None => out.push_str("mesh:    <not constructed>\n"),
     }
-    match &s.patch {
+    match &snapshot.patch {
         Some(dir) => {
             let _ = writeln!(
                 out,
@@ -338,13 +339,13 @@ pub fn snapshot_state(s: &Snapshot) -> String {
         None => out.push_str("patch:   <not constructed>\n"),
     }
     let state = |on: bool| if on { "<running>" } else { "<not constructed>" };
-    let _ = writeln!(out, "ipc:     {}", state(s.ipc));
-    let _ = writeln!(out, "terminal: {}", state(s.terminal));
+    let _ = writeln!(out, "ipc:     {}", state(snapshot.ipc));
+    let _ = writeln!(out, "terminal: {}", state(snapshot.terminal));
     let _ = writeln!(
         out,
         "shutdown_started={} fast_shutdown={}",
-        u8::from(s.shutdown_started),
-        cs_bool(s.fast_shutdown)
+        u8::from(snapshot.shutdown_started),
+        cs_bool(snapshot.fast_shutdown)
     );
     out
 }

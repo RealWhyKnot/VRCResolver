@@ -37,12 +37,12 @@ const T0: u64 = crate::common::T_2026_09_29;
 const PLAYBACK: &str = "https://us1.vrcresolver.com/api/proxy/manifest.m3u8?q=abc";
 const SOURCE: &str = "https://virtualfilm.institute/watch?v=abc";
 
-fn secs(s: u64) -> Duration {
-    Duration::from_secs(s)
+fn secs(seconds: u64) -> Duration {
+    Duration::from_secs(seconds)
 }
 
-fn ms(m: u64) -> Duration {
-    Duration::from_millis(m)
+fn ms(minutes: u64) -> Duration {
+    Duration::from_millis(minutes)
 }
 
 #[derive(Default)]
@@ -52,7 +52,7 @@ impl PlaybackSink for Sink {
     fn send_playback_feedback(&self, feedback: Feedback) {
         self.0
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
             .push(feedback);
     }
 }
@@ -61,14 +61,21 @@ impl Sink {
     fn all(&self) -> Vec<(String, &'static str, i32, Option<i32>)> {
         self.0
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
             .iter()
-            .map(|f| (f.url.clone(), f.kind, f.ms_since_open, f.delivered_height))
+            .map(|feedback| {
+                (
+                    feedback.url.clone(),
+                    feedback.kind,
+                    feedback.ms_since_open,
+                    feedback.delivered_height,
+                )
+            })
             .collect()
     }
 
     fn kinds(&self) -> Vec<&'static str> {
-        self.all().into_iter().map(|f| f.1).collect()
+        self.all().into_iter().map(|file| file.1).collect()
     }
 }
 
@@ -87,7 +94,7 @@ struct Rig {
 
 impl Rig {
     fn new() -> Rig {
-        let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+        let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
         let log_path = dir.path().join("watchdog.log");
         Rig {
             clock: ManualClock::utc(T0),
@@ -123,22 +130,22 @@ impl Rig {
     }
 
     fn deps(&self, audio: AudioCheck) -> MonitorDeps {
-        let mut d = MonitorDeps::new(
+        let mut monitor_deps = MonitorDeps::new(
             Arc::<Sink>::clone(&self.sink),
             Arc::new(RwLock::new(FirstPartyPolicy::default())),
             self.out.ux(),
             self.log.clone(),
         );
-        d.cache = self.cache.clone();
-        d.og_hint = self.hint.clone();
-        d.health = self.gate.clone();
-        d.silent_stall_window = secs(300);
+        monitor_deps.cache = self.cache.clone();
+        monitor_deps.og_hint = self.hint.clone();
+        monitor_deps.health = self.gate.clone();
+        monitor_deps.silent_stall_window = secs(300);
         let probes = std::sync::Arc::clone(&self.probes);
-        d.audio = Box::new(move || {
+        monitor_deps.audio = Box::new(move || {
             probes.fetch_add(1, Ordering::SeqCst);
             audio.clone()
         });
-        d
+        monitor_deps
     }
 
     fn monitor(&self) -> VrcLogMonitor {
@@ -153,19 +160,19 @@ impl Rig {
         self.clock.get()
     }
 
-    fn feed(&self, m: &mut VrcLogMonitor, text: &str) {
-        m.process_text(text, self.now());
+    fn feed(&self, log_monitor: &mut VrcLogMonitor, text: &str) {
+        log_monitor.process_text(text, self.now());
     }
 
-    fn tick(&self, m: &mut VrcLogMonitor, d: Duration) {
-        self.clock.advance(d);
-        m.fire_due(self.now());
+    fn tick(&self, log_monitor: &mut VrcLogMonitor, duration: Duration) {
+        self.clock.advance(duration);
+        log_monitor.fire_due(self.now());
     }
 
     fn gate_open(&self) -> bool {
         self.gate
             .as_ref()
-            .is_some_and(|g| g.should_short_circuit(false, SOURCE).0)
+            .is_some_and(|health_gate| health_gate.should_short_circuit(false, SOURCE).0)
     }
 
     fn store(&self, playback: &str) {
@@ -197,7 +204,7 @@ impl Rig {
     fn cached(&self, playback: &str) -> bool {
         self.cache
             .as_ref()
-            .is_some_and(|c| c.source_url_for_resolved(playback).is_some())
+            .is_some_and(|resolve_cache| resolve_cache.source_url_for_resolved(playback).is_some())
     }
 
     fn file_log(&self) -> String {
@@ -220,7 +227,7 @@ struct LogDir {
 impl LogDir {
     fn new(root: &Path) -> LogDir {
         let path = root.join("VRChat");
-        fs::create_dir_all(&path).unwrap_or_else(|e| panic!("{e}"));
+        fs::create_dir_all(&path).unwrap_or_else(|error| panic!("{error}"));
         LogDir {
             path,
             clock: SystemTime::UNIX_EPOCH + secs(T0),
@@ -229,7 +236,7 @@ impl LogDir {
 
     fn write(&mut self, name: &str, content: &str) -> PathBuf {
         let file = self.path.join(name);
-        fs::write(&file, content).unwrap_or_else(|e| panic!("{e}"));
+        fs::write(&file, content).unwrap_or_else(|error| panic!("{error}"));
         self.touch(&file);
         file
     }
@@ -238,8 +245,8 @@ impl LogDir {
         OpenOptions::new()
             .append(true)
             .open(file)
-            .and_then(|mut f| f.write_all(content.as_bytes()))
-            .unwrap_or_else(|e| panic!("{e}"));
+            .and_then(|mut file| file.write_all(content.as_bytes()))
+            .unwrap_or_else(|error| panic!("{error}"));
         self.touch(file);
     }
 
@@ -248,8 +255,8 @@ impl LogDir {
         File::options()
             .write(true)
             .open(file)
-            .and_then(|f| f.set_modified(self.clock))
-            .unwrap_or_else(|e| panic!("{e}"));
+            .and_then(|file| file.set_modified(self.clock))
+            .unwrap_or_else(|error| panic!("{error}"));
     }
 }
 

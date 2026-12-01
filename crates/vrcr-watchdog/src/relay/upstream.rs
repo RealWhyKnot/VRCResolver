@@ -124,7 +124,7 @@ impl ReqwestUpstream {
         }
         let client = builder
             .build()
-            .map_err(|e| format!("configure upstream HTTP client: {e}"))?;
+            .map_err(|error| format!("configure upstream HTTP client: {error}"))?;
         Ok(ReqwestUpstream { client })
     }
 }
@@ -151,7 +151,7 @@ impl Upstream for ReqwestUpstream {
                     && let Some(location) = response
                         .headers()
                         .get(http::header::LOCATION)
-                        .and_then(|v| v.to_str().ok())
+                        .and_then(|header| header.to_str().ok())
                     && let Ok(next) = url.join(location)
                 {
                     count += 1;
@@ -181,22 +181,22 @@ impl Upstream for ReqwestUpstream {
     }
 }
 
-fn describe(e: reqwest::Error) -> UpstreamError {
-    let e = e.without_url();
-    let mut message = e.to_string();
-    let mut source = std::error::Error::source(&e);
-    while let Some(s) = source {
+fn describe(error: reqwest::Error) -> UpstreamError {
+    let error = error.without_url();
+    let mut message = error.to_string();
+    let mut source = std::error::Error::source(&error);
+    while let Some(cause) = source {
         message.push_str(": ");
-        message.push_str(&s.to_string());
-        source = s.source();
+        message.push_str(&cause.to_string());
+        source = cause.source();
     }
     let kind = if message.contains("blocked internal address") {
         "blocked_address"
-    } else if e.is_timeout() {
+    } else if error.is_timeout() {
         "timeout"
-    } else if e.is_redirect() {
+    } else if error.is_redirect() {
         "redirect_error"
-    } else if e.is_connect() {
+    } else if error.is_connect() {
         "connect_error"
     } else {
         "request_error"
@@ -212,7 +212,10 @@ impl Resolve for GuardedResolver {
         Box::pin(async move {
             let addrs: Vec<SocketAddr> =
                 tokio::net::lookup_host((host.as_str(), 0)).await?.collect();
-            if let Some(bad) = addrs.iter().find(|a| url_guard::is_blocked(a.ip())) {
+            if let Some(bad) = addrs
+                .iter()
+                .find(|socket_addr| url_guard::is_blocked(socket_addr.ip()))
+            {
                 let err =
                     io::Error::new(io::ErrorKind::PermissionDenied, blocked_message(bad.ip()));
                 return Err(Box::<dyn std::error::Error + Send + Sync>::from(err));

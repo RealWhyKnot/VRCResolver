@@ -2,66 +2,69 @@ use super::*;
 
 #[tokio::test]
 async fn idle_connections_do_not_block_new_requests() {
-    let h = harness(None).await;
+    let harness = harness(None).await;
     let mut connections = Vec::new();
     for _ in 0..128 {
-        connections.push(Conn::open(h.server.port()).await);
+        connections.push(Conn::open(harness.server.port()).await);
     }
-    let mut client = Conn::open(h.server.port()).await;
+    let mut client = Conn::open(harness.server.port()).await;
     client.send("GET", "/missing", &[]).await;
     let reply = client.read_reply(false).await;
     assert_eq!(reply.status, 404);
-    assert_eq!(h.script.snapshot().len(), 0);
-    h.server.stop().await;
+    assert_eq!(harness.script.snapshot().len(), 0);
+    harness.server.stop().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn gate_rejects_before_touching_upstream() {
-    let h = harness(None).await;
-    let port = h.server.port();
+    let harness = harness(None).await;
+    let port = harness.server.port();
     let good = play("gate", "seg.ts", &upstream_url("full-10", "seg.ts"));
-    let mut c = Conn::open(port).await;
+    let mut conn = Conn::open(port).await;
 
-    c.send("GET", &good, &[("Origin", "https://evil.example")])
+    conn.send("GET", &good, &[("Origin", "https://evil.example")])
         .await;
-    assert_eq!(c.reply(false).await.status, 403);
-    assert_eq!(c.get("/not-play/gate/seg.ts").await.status, 404);
-    c.send("POST", &good, &[("Content-Length", "0")]).await;
-    let r = c.reply(false).await;
-    assert_eq!(r.status, 405);
-    assert_eq!(r.header("allow"), Some("GET, HEAD"));
-    assert_eq!(c.get("/play/gate/seg.ts").await.status, 400);
+    assert_eq!(conn.reply(false).await.status, 403);
+    assert_eq!(conn.get("/not-play/gate/seg.ts").await.status, 404);
+    conn.send("POST", &good, &[("Content-Length", "0")]).await;
+    let reply = conn.reply(false).await;
+    assert_eq!(reply.status, 405);
+    assert_eq!(reply.header("allow"), Some("GET, HEAD"));
+    assert_eq!(conn.get("/play/gate/seg.ts").await.status, 400);
     let evil = play("gate", "seg.ts", "https://example.com/api/proxy/seg.ts");
-    assert_eq!(c.get(&evil).await.status, 403);
+    assert_eq!(conn.get(&evil).await.status, 403);
     let file = play("gate", "seg.ts", "file:///C:/Windows/win.ini");
-    assert_eq!(c.get(&file).await.status, 403);
-    c.send_raw(&format!(
+    assert_eq!(conn.get(&file).await.status, 403);
+    conn.send_raw(&format!(
         "GET {good} HTTP/1.1\r\nHost: us1.vrcresolver.com:{port}\r\n\r\n"
     ))
     .await;
-    assert_eq!(c.reply(false).await.status, 403);
-    c.send_raw(&format!(
+    assert_eq!(conn.reply(false).await.status, 403);
+    conn.send_raw(&format!(
         "GET {good} HTTP/1.1\r\nHost: localhost.youtube.com:{}\r\n\r\n",
         port.wrapping_add(1)
     ))
     .await;
-    assert_eq!(c.reply(false).await.status, 403);
+    assert_eq!(conn.reply(false).await.status, 403);
 
-    assert_eq!(h.script.seen_urls(), <[std::string::String; 0]>::default());
     assert_eq!(
-        h.activity.wedged_port(&format!(
+        harness.script.seen_urls(),
+        <[std::string::String; 0]>::default()
+    );
+    assert_eq!(
+        harness.activity.wedged_port(&format!(
             "https://localhost.youtube.com:{port}/play/gate/seg.ts"
         )),
         None
     );
-    assert_eq!(h.stats.activity().relay_requests, 0);
+    assert_eq!(harness.stats.activity().relay_requests, 0);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn full_body_streams_with_cleaned_headers() {
-    let h = harness(None).await;
-    let mut c = Conn::open(h.server.port()).await;
-    c.send(
+    let harness = harness(None).await;
+    let mut conn = Conn::open(harness.server.port()).await;
+    conn.send(
         "GET",
         &play("full", "seg.ts", &upstream_url("full-100000", "seg.ts")),
         &[
@@ -72,17 +75,17 @@ async fn full_body_streams_with_cleaned_headers() {
         ],
     )
     .await;
-    let r = c.reply(false).await;
-    assert_eq!(r.status, 200);
-    assert!(r.complete);
-    assert_eq!(r.header("content-length"), Some("100000"));
-    assert_eq!(r.header("content-type"), Some("video/mp2t"));
-    assert_eq!(r.header("x-lazy-hls"), Some("HIT"));
-    assert_eq!(r.header("cf-ray"), None);
-    assert_eq!(r.body.len(), 100_000);
-    assert!(r.body.iter().all(|b| *b == b'v'));
+    let reply = conn.reply(false).await;
+    assert_eq!(reply.status, 200);
+    assert!(reply.complete);
+    assert_eq!(reply.header("content-length"), Some("100000"));
+    assert_eq!(reply.header("content-type"), Some("video/mp2t"));
+    assert_eq!(reply.header("x-lazy-hls"), Some("HIT"));
+    assert_eq!(reply.header("cf-ray"), None);
+    assert_eq!(reply.body.len(), 100_000);
+    assert!(reply.body.iter().all(|byte| *byte == b'v'));
 
-    let seen = h.script.snapshot();
+    let seen = harness.script.snapshot();
     assert_eq!(seen.len(), 1);
     assert_eq!(seen[0].method, Method::GET);
     assert_eq!(seen[0].url, upstream_url("full-100000", "seg.ts"));
@@ -94,106 +97,142 @@ async fn full_body_streams_with_cleaned_headers() {
 
     assert!(
         eventually(
-            || h.stats.activity().upstream_relay_bytes == 100_000,
+            || harness.stats.activity().upstream_relay_bytes == 100_000,
             WITHIN
         )
         .await
     );
-    let a = h.stats.activity();
-    assert_eq!((a.relay_requests, a.upstream_relay_requests), (1, 1));
-    assert!(eventually(|| h.script.open() == 0 && h.server.in_flight() == 0, WITHIN).await);
+    let activity = harness.stats.activity();
+    assert_eq!(
+        (activity.relay_requests, activity.upstream_relay_requests),
+        (1, 1)
+    );
+    assert!(
+        eventually(
+            || harness.script.open() == 0 && harness.server.in_flight() == 0,
+            WITHIN
+        )
+        .await
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn range_and_head_keep_the_connection_usable() {
-    let h = harness(None).await;
-    let mut c = Conn::open(h.server.port()).await;
+    let harness = harness(None).await;
+    let mut conn = Conn::open(harness.server.port()).await;
     let path = play("rng", "video.mp4", &upstream_url("full-5000", "video.mp4"));
 
-    c.send("GET", &path, &[("Range", "bytes=0-99")]).await;
-    let r = c.reply(false).await;
-    assert_eq!(r.status, 206);
-    assert_eq!(r.header("content-range"), Some("bytes 0-99/5000"));
-    assert_eq!(r.body.len(), 100);
-    assert!(r.complete);
+    conn.send("GET", &path, &[("Range", "bytes=0-99")]).await;
+    let reply = conn.reply(false).await;
+    assert_eq!(reply.status, 206);
+    assert_eq!(reply.header("content-range"), Some("bytes 0-99/5000"));
+    assert_eq!(reply.body.len(), 100);
+    assert!(reply.complete);
 
-    c.send("HEAD", &path, &[]).await;
-    let r = c.reply(true).await;
-    assert_eq!(r.status, 200);
-    assert_eq!(r.header("content-length"), Some("5000"));
+    conn.send("HEAD", &path, &[]).await;
+    let reply = conn.reply(true).await;
+    assert_eq!(reply.status, 200);
+    assert_eq!(reply.header("content-length"), Some("5000"));
 
-    let r = c.get(&path).await;
-    assert_eq!((r.status, r.body.len(), r.complete), (200, 5000, true));
+    let reply = conn.get(&path).await;
+    assert_eq!(
+        (reply.status, reply.body.len(), reply.complete),
+        (200, 5000, true)
+    );
 
-    let seen = h.script.snapshot();
+    let seen = harness.script.snapshot();
     assert_eq!(seen[0].headers["range"], "bytes=0-99");
     assert_eq!(seen[1].method, Method::HEAD);
-    assert!(eventually(|| h.script.open() == 0 && h.server.in_flight() == 0, WITHIN).await);
+    assert!(
+        eventually(
+            || harness.script.open() == 0 && harness.server.in_flight() == 0,
+            WITHIN
+        )
+        .await
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn broken_upstream_bodies_end_the_client_response_quickly() {
-    let h = harness(None).await;
-    let port = h.server.port();
+    let harness = harness(None).await;
+    let port = harness.server.port();
     for mode in ["short", "throw"] {
-        let mut c = Conn::open(port).await;
+        let mut conn = Conn::open(port).await;
         let started = Instant::now();
-        let r = c
+        let reply = conn
             .get(&play(mode, "seg.ts", &upstream_url(mode, "seg.ts")))
             .await;
-        assert_eq!(r.status, 200, "{mode}");
-        assert!(!r.complete, "{mode}");
-        assert!(r.body.len() <= 500, "{mode}");
+        assert_eq!(reply.status, 200, "{mode}");
+        assert!(!reply.complete, "{mode}");
+        assert!(reply.body.len() <= 500, "{mode}");
         assert!(started.elapsed() < WITHIN, "{mode}");
     }
-    let mut c = Conn::open(port).await;
-    let r = c
+    let mut conn = Conn::open(port).await;
+    let reply = conn
         .get(&play("ok", "seg.ts", &upstream_url("full-1000", "seg.ts")))
         .await;
-    assert!(r.complete);
-    assert!(eventually(|| h.script.open() == 0 && h.server.in_flight() == 0, WITHIN).await);
-    let text = h.out.logs();
+    assert!(reply.complete);
+    assert!(
+        eventually(
+            || harness.script.open() == 0 && harness.server.in_flight() == 0,
+            WITHIN
+        )
+        .await
+    );
+    let text = harness.out.logs();
     assert!(text.contains("reason=upstream_short_body"), "{text}");
     assert!(text.contains("reason=upstream_body_error"), "{text}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn client_leaving_releases_the_upstream() {
-    let h = harness(None).await;
-    let mut c = Conn::open(h.server.port()).await;
-    c.send(
+    let harness = harness(None).await;
+    let mut conn = Conn::open(harness.server.port()).await;
+    conn.send(
         "GET",
         &play("lv", "seg.ts", &upstream_url("endless", "seg.ts")),
         &[],
     )
     .await;
-    assert!(c.fill().await);
-    assert!(eventually(|| h.script.open() == 1, WITHIN).await);
-    drop(c);
-    assert!(eventually(|| h.script.open() == 0 && h.server.in_flight() == 0, WITHIN).await);
+    assert!(conn.fill().await);
+    assert!(eventually(|| harness.script.open() == 1, WITHIN).await);
+    drop(conn);
+    assert!(
+        eventually(
+            || harness.script.open() == 0 && harness.server.in_flight() == 0,
+            WITHIN
+        )
+        .await
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn shutdown_mid_stream_drops_everything() {
-    let h = harness(None).await;
-    let mut c = Conn::open(h.server.port()).await;
-    c.send(
+    let harness = harness(None).await;
+    let mut conn = Conn::open(harness.server.port()).await;
+    conn.send(
         "GET",
         &play("sd", "seg.ts", &upstream_url("endless", "seg.ts")),
         &[],
     )
     .await;
-    assert!(c.fill().await);
-    tokio::time::timeout(WITHIN, h.server.stop())
+    assert!(conn.fill().await);
+    tokio::time::timeout(WITHIN, harness.server.stop())
         .await
         .unwrap_or_else(|_| panic!("stop hung"));
-    let r = tokio::time::timeout(Duration::from_secs(10), c.read_reply(false))
+    let reply = tokio::time::timeout(Duration::from_secs(10), conn.read_reply(false))
         .await
         .unwrap_or_else(|_| panic!("client never saw the close"));
-    assert!(!r.complete);
-    assert!(eventually(|| h.script.open() == 0 && h.server.in_flight() == 0, WITHIN).await);
+    assert!(!reply.complete);
     assert!(
-        TcpStream::connect((Ipv4Addr::LOCALHOST, h.server.port()))
+        eventually(
+            || harness.script.open() == 0 && harness.server.in_flight() == 0,
+            WITHIN
+        )
+        .await
+    );
+    assert!(
+        TcpStream::connect((Ipv4Addr::LOCALHOST, harness.server.port()))
             .await
             .is_err()
     );
@@ -201,7 +240,7 @@ async fn shutdown_mid_stream_drops_everything() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn reqwest_upstream_refuses_internal_targets() {
-    let up = ReqwestUpstream::new(tls()).unwrap_or_else(|e| panic!("{e}"));
+    let up = ReqwestUpstream::new(tls()).unwrap_or_else(|error| panic!("{error}"));
     for target in [
         "http://127.0.0.1/api/proxy/x.ts",
         "http://localhost:9/api/proxy/x.ts?sig=secret",
@@ -211,18 +250,18 @@ async fn reqwest_upstream_refuses_internal_targets() {
     ] {
         let req = UpstreamRequest {
             method: Method::GET,
-            url: Url::parse(target).unwrap_or_else(|e| panic!("{e}")),
+            url: Url::parse(target).unwrap_or_else(|error| panic!("{error}")),
             headers: HeaderMap::new(),
         };
         match up.send(req).await {
             Ok(_) => panic!("{target} was not refused"),
-            Err(e) => {
-                assert_eq!(e.kind, "blocked_address", "{target}: {e}");
+            Err(error) => {
+                assert_eq!(error.kind, "blocked_address", "{target}: {error}");
                 assert!(
-                    e.message.contains("blocked internal address"),
-                    "{target}: {e}"
+                    error.message.contains("blocked internal address"),
+                    "{target}: {error}"
                 );
-                assert!(!e.message.contains("/api/proxy"), "{target}: {e}");
+                assert!(!error.message.contains("/api/proxy"), "{target}: {error}");
             }
         }
     }
@@ -232,16 +271,16 @@ async fn reqwest_upstream_refuses_internal_targets() {
 async fn relay_streams_through_the_real_http_client() {
     let stub = stub_origin().await;
     let up = ReqwestUpstream::with_overrides(tls(), &[("us1.vrcresolver.com", stub.addr)])
-        .unwrap_or_else(|e| panic!("{e}"));
+        .unwrap_or_else(|error| panic!("{error}"));
     let out = Capture::default();
     let (deps, stats, _) = deps(Arc::new(up), &out);
     let server = RelayServer::start(RelayConfig::http(0), deps)
         .await
-        .unwrap_or_else(|e| panic!("{e}"));
+        .unwrap_or_else(|error| panic!("{error}"));
     let origin = format!("http://us1.vrcresolver.com:{}", stub.addr.port());
-    let mut c = Conn::open(server.port()).await;
+    let mut conn = Conn::open(server.port()).await;
 
-    c.send(
+    conn.send(
         "GET",
         &play(
             "rq",
@@ -251,30 +290,37 @@ async fn relay_streams_through_the_real_http_client() {
         &[("Cookie", "session=secret")],
     )
     .await;
-    let r = c.reply(false).await;
-    assert_eq!((r.status, r.body.len(), r.complete), (200, 50000, true));
-    assert_eq!(r.header("content-type"), Some("video/mp4"));
+    let reply = conn.reply(false).await;
+    assert_eq!(
+        (reply.status, reply.body.len(), reply.complete),
+        (200, 50000, true)
+    );
+    assert_eq!(reply.header("content-type"), Some("video/mp4"));
 
-    let mut c = Conn::open(server.port()).await;
-    let r = c
+    let mut conn = Conn::open(server.port()).await;
+    let reply = conn
         .get(&play("rq", "x.ts", &format!("{origin}/api/proxy/hop/x.ts")))
         .await;
-    assert_eq!((r.status, r.body.len()), (200, 50000));
+    assert_eq!((reply.status, reply.body.len()), (200, 50000));
 
-    let mut c = Conn::open(server.port()).await;
-    let r = c
+    let mut conn = Conn::open(server.port()).await;
+    let reply = conn
         .get(&play(
             "rq",
             "x.ts",
             &format!("{origin}/api/proxy/redirect/x.ts"),
         ))
         .await;
-    assert_eq!(r.status, 502);
+    assert_eq!(reply.status, 502);
     let text = out.logs();
     assert!(text.contains("blocked_address"), "{text}");
     assert!(text.contains("sent=502 reason=blocked_address"), "{text}");
 
-    let heads = stub.heads.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let heads = stub
+        .heads
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
     assert_eq!(heads.len(), 4, "{heads:?}");
     let first = heads[0].to_ascii_lowercase();
     assert!(first.contains("accept-encoding: identity"), "{first}");

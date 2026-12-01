@@ -14,7 +14,7 @@ fn panel_draws_a_box_and_colors_states() {
     assert!(frames[0].plain.starts_with("+ status -"));
     assert!(frames[0].plain.ends_with('+'));
     assert_eq!(frames[0].width(), 80);
-    assert!(frames.iter().all(|f| f.width() == 80));
+    assert!(frames.iter().all(|frame| frame.width() == 80));
     assert_eq!(frames[1].runs[3].color, Color::Green);
     assert_eq!(frames[2].runs[3].color, Color::Yellow);
     let narrow = blocks::panel("status", &rows, 40, &ASCII);
@@ -98,15 +98,20 @@ fn command_help_keeps_names_and_descriptions_visible_at_all_widths() {
 fn frame_gate_reuses_frames_and_ignores_the_spinner_when_still() {
     let mut gate = FrameGate::default();
     assert_eq!(gate.last_width(), None);
-    let mut l = line("", 120);
-    let a = gate.frame(&idle(), &no_bandwidth(), t0(), &l);
-    l.spinner = 7;
-    let b = gate.frame(&idle(), &no_bandwidth(), t0() + Duration::from_secs(1), &l);
-    assert_eq!(a, b);
+    let mut line_input = line("", 120);
+    let first = gate.frame(&idle(), &no_bandwidth(), t0(), &line_input);
+    line_input.spinner = 7;
+    let spun = gate.frame(
+        &idle(),
+        &no_bandwidth(),
+        t0() + Duration::from_secs(1),
+        &line_input,
+    );
+    assert_eq!(first, spun);
     assert_eq!(gate.last_width(), Some(120));
-    l.input = "x";
-    let c = gate.frame(&idle(), &no_bandwidth(), t0(), &l);
-    assert_ne!(a, c);
+    line_input.input = "x";
+    let typed = gate.frame(&idle(), &no_bandwidth(), t0(), &line_input);
+    assert_ne!(first, typed);
 }
 
 #[test]
@@ -116,57 +121,73 @@ fn overlay_line_only_writes_changes_and_clears_its_width() {
     let frame = Frame::plain("abc", Color::Gray);
     assert!(
         ov.render_if_changed(&mut out, &frame, false)
-            .unwrap_or_else(|e| panic!("{e}"))
+            .unwrap_or_else(|error| panic!("{error}"))
     );
     assert!(
         !ov.render_if_changed(&mut out, &frame, false)
-            .unwrap_or_else(|e| panic!("{e}"))
+            .unwrap_or_else(|error| panic!("{error}"))
     );
-    ov.clear(&mut out).unwrap_or_else(|e| panic!("{e}"));
+    ov.clear(&mut out).unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(String::from_utf8_lossy(&out), "abc\r   \r");
     assert!(!ov.visible());
 
     let mut out = Vec::new();
-    park_caret(&mut out, 0).unwrap_or_else(|e| panic!("{e}"));
-    park_caret(&mut out, 12).unwrap_or_else(|e| panic!("{e}"));
+    park_caret(&mut out, 0).unwrap_or_else(|error| panic!("{error}"));
+    park_caret(&mut out, 12).unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(String::from_utf8_lossy(&out), "\r\r\x1b[12C");
 
     let mut out = Vec::new();
-    write_runs(&mut out, &[Run::new("a", Color::Green)], true).unwrap_or_else(|e| panic!("{e}"));
+    write_runs(&mut out, &[Run::new("a", Color::Green)], true)
+        .unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(String::from_utf8_lossy(&out), "\x1b[92ma\x1b[0m");
 }
 
 #[test]
 fn status_and_update_render() {
-    let h = harness_with(Some(100));
-    h.stats.record_relay_bytes(false, 4096, t0());
-    h.run("status");
-    let out = h.out.text();
+    let harness = harness_with(Some(100));
+    harness.stats.record_relay_bytes(false, 4096, t0());
+    harness.run("status");
+    let out = harness.out.text();
     assert!(out.contains("+ status "));
     assert!(out.contains("serving VRChat"));
     assert!(out.contains("4.0 KB served"));
-    h.run("update");
-    assert!(h.out.text().ends_with("  Checking for stable updates.\n"));
-    assert_eq!(h.update_checks.load(std::sync::atomic::Ordering::SeqCst), 1);
+    harness.run("update");
+    assert!(
+        harness
+            .out
+            .text()
+            .ends_with("  Checking for stable updates.\n")
+    );
+    assert_eq!(
+        harness
+            .update_checks
+            .load(std::sync::atomic::Ordering::SeqCst),
+        1
+    );
 }
 
 #[test]
 fn render_writes_the_status_line_through_the_overlay() {
-    let h = harness();
-    let guard = h.core.renderer().attach();
-    h.typed("he");
-    let out = h.out.text();
+    let harness = harness();
+    let guard = harness.core.renderer().attach();
+    harness.typed("he");
+    let out = harness.out.text();
     assert!(out.contains("VRChat waiting 0 B served  resolver idle online  vrcr> help "));
     drop(guard);
-    let before = h.out.text().len();
-    h.core.renderer().render_overlay();
-    assert_eq!(h.out.text().len(), before);
+    let before = harness.out.text().len();
+    harness.core.renderer().render_overlay();
+    assert_eq!(harness.out.text().len(), before);
 }
 
 #[test]
 fn status_rows_describe_idle_and_disconnected_states() {
     let rows = status_rows(&idle(), &no_bandwidth(), false, t0(), &ASCII);
-    let find = |n: &str| rows.iter().find(|r| r.0 == n).cloned().unwrap_or_default();
+    let find = |name: &str| {
+        rows.iter()
+            .find(|result| result.0 == name)
+            .cloned()
+            .unwrap_or_default()
+    };
     assert_eq!(find("local video").1, "waiting");
     assert_eq!(find("local video").2, "0 B served total");
     assert_eq!(find("resolver").1, "reconnecting");
@@ -178,25 +199,30 @@ fn status_rows_describe_idle_and_disconnected_states() {
 
 #[test]
 fn terminal_ready_is_logged_without_an_extra_console_tip() {
-    let h = harness();
-    h.core.renderer().log_ready();
-    assert_eq!(h.out.text(), "");
-    assert!(h.out.logs().contains("[terminal] Type help for commands."));
+    let harness = harness();
+    harness.core.renderer().log_ready();
+    assert_eq!(harness.out.text(), "");
+    assert!(
+        harness
+            .out
+            .logs()
+            .contains("[terminal] Type help for commands.")
+    );
 }
 
 #[test]
 fn replies_are_plain_and_keep_all_log_levels() {
-    let h = harness();
-    let renderer = h.core.renderer();
+    let harness = harness();
+    let renderer = harness.core.renderer();
     renderer.info("Information.");
     renderer.success("Ready.");
     renderer.warn("Warning.");
     renderer.error("Error.");
     assert_eq!(
-        h.out.text(),
+        harness.out.text(),
         "  Information.\n  Ready.\n  Warning.\n  Error.\n"
     );
-    let log = h.out.logs();
+    let log = harness.out.logs();
     for line in [
         "[terminal] Information.",
         "[terminal] Ready.",
@@ -206,9 +232,9 @@ fn replies_are_plain_and_keep_all_log_levels() {
         assert!(log.contains(line), "{log}");
     }
     for command in ["help", "status", "update", "unknown-command"] {
-        h.run(command);
+        harness.run(command);
     }
-    let text = h.out.text();
+    let text = harness.out.text();
     for old in ["[terminal]", "[warn]", "[err]", "* "] {
         assert!(!text.contains(old), "{text}");
     }
@@ -216,14 +242,14 @@ fn replies_are_plain_and_keep_all_log_levels() {
 
 #[test]
 fn command_replies_keep_warning_and_error_colors() {
-    let h = harness_styled(
+    let harness = harness_styled(
         None,
         vrcr_shared::console::Style {
             color: true,
             unicode: false,
         },
     );
-    let renderer = h.core.renderer();
+    let renderer = harness.core.renderer();
     renderer.info("Information.");
     renderer.success("Ready.");
     renderer.warn("Warning.");
@@ -237,7 +263,7 @@ fn command_replies_keep_warning_and_error_colors() {
     .into_iter()
     .map(|(color, text)| format!("{}  {}{text}\x1b[0m\n", Color::DarkGray.sgr(), color.sgr()))
     .collect();
-    assert_eq!(h.out.text(), expected);
-    assert!(h.out.logs().contains("[terminal][warn] Warning."));
-    assert!(h.out.logs().contains("[terminal][err] Error."));
+    assert_eq!(harness.out.text(), expected);
+    assert!(harness.out.logs().contains("[terminal][warn] Warning."));
+    assert!(harness.out.logs().contains("[terminal][err] Error."));
 }

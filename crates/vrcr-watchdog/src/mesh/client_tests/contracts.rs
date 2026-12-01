@@ -2,12 +2,12 @@ use super::*;
 
 #[tokio::test]
 async fn rate_limited_cooldown_is_clamped_to_the_ceiling() {
-    let h = Harness::new();
+    let harness = Harness::new();
 
-    h.json(r#"{"action":"rate_limited","meshAction":"resolve","limit":10,"windowSeconds":60,"retryAfterSeconds":86400}"#)
+    harness.json(r#"{"action":"rate_limited","meshAction":"resolve","limit":10,"windowSeconds":60,"retryAfterSeconds":86400}"#)
         .await;
 
-    let until = h.cooldown().unwrap_or_else(|| panic!("no cooldown"));
+    let until = harness.cooldown().unwrap_or_else(|| panic!("no cooldown"));
     assert!(until <= Instant::now() + Duration::from_secs(61));
     assert!(until > Instant::now());
 }

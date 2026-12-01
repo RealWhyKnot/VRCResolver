@@ -31,8 +31,10 @@ const DROPPED_RESPONSE_HEADERS: [&str; 9] = [
 pub fn should_drop_response_header(name: &str) -> bool {
     DROPPED_RESPONSE_HEADERS
         .iter()
-        .any(|d| d.eq_ignore_ascii_case(name))
-        || name.get(..3).is_some_and(|p| p.eq_ignore_ascii_case("cf-"))
+        .any(|detail| detail.eq_ignore_ascii_case(name))
+        || name
+            .get(..3)
+            .is_some_and(|part| part.eq_ignore_ascii_case("cf-"))
 }
 
 pub fn forward_request_headers(src: &HeaderMap) -> HeaderMap {
@@ -79,17 +81,17 @@ pub fn copy_response_headers(src: &HeaderMap, body_rewritten: bool) -> CopiedHea
     let mut passed = 0;
     let mut dropped = 0;
     for name in src.keys() {
-        let n = name.as_str();
-        if should_drop_response_header(n) {
+        let key = name.as_str();
+        if should_drop_response_header(key) {
             dropped += 1;
             continue;
         }
-        if n == "content-length" || n == "content-type" {
+        if key == "content-length" || key == "content-type" {
             continue;
         }
         if body_rewritten
             && matches!(
-                n,
+                key,
                 "accept-ranges"
                     | "content-digest"
                     | "content-encoding"
@@ -105,8 +107,8 @@ pub fn copy_response_headers(src: &HeaderMap, body_rewritten: bool) -> CopiedHea
             dropped += 1;
             continue;
         }
-        if let Ok(v) = HeaderValue::from_bytes(&join_values(src, name)) {
-            headers.insert(name.clone(), v);
+        if let Ok(header) = HeaderValue::from_bytes(&join_values(src, name)) {
+            headers.insert(name.clone(), header);
             passed += 1;
         }
     }
@@ -119,29 +121,29 @@ pub fn copy_response_headers(src: &HeaderMap, body_rewritten: bool) -> CopiedHea
 
 fn join_values(src: &HeaderMap, name: &HeaderName) -> Vec<u8> {
     let mut out = Vec::new();
-    for (i, v) in src.get_all(name).iter().enumerate() {
-        if i > 0 {
+    for (index, header) in src.get_all(name).iter().enumerate() {
+        if index > 0 {
             out.extend_from_slice(b", ");
         }
-        out.extend_from_slice(v.as_bytes());
+        out.extend_from_slice(header.as_bytes());
     }
     out
 }
 
 pub fn first_header(src: &HeaderMap, name: &str) -> Option<String> {
     src.get(name)
-        .and_then(|v| v.to_str().ok())
+        .and_then(|header| header.to_str().ok())
         .map(str::to_owned)
 }
 
 pub fn long_header(src: &HeaderMap, name: &str) -> i64 {
     first_header(src, name)
-        .and_then(|v| v.trim().parse::<i64>().ok())
+        .and_then(|value| value.trim().parse::<i64>().ok())
         .unwrap_or(-1)
 }
 
 pub fn content_length(src: &HeaderMap) -> Option<u64> {
     src.get(CONTENT_LENGTH)
-        .and_then(|v| v.to_str().ok())
-        .and_then(|v| v.trim().parse::<u64>().ok())
+        .and_then(|header| header.to_str().ok())
+        .and_then(|value| value.trim().parse::<u64>().ok())
 }

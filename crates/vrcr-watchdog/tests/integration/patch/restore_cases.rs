@@ -2,24 +2,24 @@ use super::*;
 
 #[test]
 fn missing_wrapper_with_backup_restores_once_and_never_moves_target_again() {
-    let r = Rig::new();
+    let rig = Rig::new();
     let vrc = vrc_bundled();
-    write(&r.backup, &vrc);
-    let m = r.manager();
+    write(&rig.backup, &vrc);
+    let patch_manager = rig.manager();
 
-    m.tick_once();
-    assert!(r.target.is_file());
-    assert!(!r.backup.exists());
-    assert_eq!(read(&r.target).len(), vrc.len());
+    patch_manager.tick_once();
+    assert!(rig.target.is_file());
+    assert!(!rig.backup.exists());
+    assert_eq!(read(&rig.target).len(), vrc.len());
 
-    let before = r.snapshot();
+    let before = rig.snapshot();
     for _ in 0..5 {
-        m.tick_once();
+        patch_manager.tick_once();
     }
-    assert_eq!(r.snapshot(), before);
-    assert_eq!(read(&r.target), vrc);
+    assert_eq!(rig.snapshot(), before);
+    assert_eq!(read(&rig.target), vrc);
     assert_eq!(
-        r.out
+        rig.out
             .logs()
             .matches("our yt-dlp wrapper is missing")
             .count(),
@@ -29,25 +29,25 @@ fn missing_wrapper_with_backup_restores_once_and_never_moves_target_again() {
 
 #[test]
 fn restore_now_after_patch_leaves_only_vanilla_and_writes_the_flag() {
-    let r = Rig::new();
-    r.write_wrapper();
+    let rig = Rig::new();
+    rig.write_wrapper();
     let vrc = vrc_bundled();
-    write(&r.target, &vrc);
-    let m = r.manager();
-    m.tick_once();
-    m.tick_once();
-    assert!(wrapper_identity::contains_marker(&r.target));
-    assert!(r.backup.is_file());
+    write(&rig.target, &vrc);
+    let patch_manager = rig.manager();
+    patch_manager.tick_once();
+    patch_manager.tick_once();
+    assert!(wrapper_identity::contains_marker(&rig.target));
+    assert!(rig.backup.is_file());
 
-    assert!(m.restore_now("test"));
+    assert!(patch_manager.restore_now("test"));
 
-    assert_eq!(r.entries(), vec!["yt-dlp.exe".to_owned()]);
-    assert_eq!(read(&r.target), vrc);
-    assert!(r.flag().is_file());
-    let log = r.log_text();
+    assert_eq!(rig.entries(), vec!["yt-dlp.exe".to_owned()]);
+    assert_eq!(read(&rig.target), vrc);
+    assert!(rig.flag().is_file());
+    let log = rig.log_text();
     let lines: Vec<&str> = log
         .lines()
-        .filter(|l| l.contains("[patch] restore (test): "))
+        .filter(|line| line.contains("[patch] restore (test): "))
         .collect();
     assert_eq!(lines.len(), 1, "{log}");
     assert!(
@@ -60,132 +60,136 @@ fn restore_now_after_patch_leaves_only_vanilla_and_writes_the_flag() {
 
 #[test]
 fn restore_now_logs_a_failed_flag_write_by_error_kind_only() {
-    let r = Rig::new();
-    r.write_wrapper();
+    let rig = Rig::new();
+    rig.write_wrapper();
     let vrc = vrc_bundled();
-    write(&r.target, &vrc);
-    fs::create_dir_all(r.flag()).unwrap_or_else(|e| panic!("{e}"));
-    let m = r.manager();
-    m.tick_once();
-    m.tick_once();
+    write(&rig.target, &vrc);
+    fs::create_dir_all(rig.flag()).unwrap_or_else(|error| panic!("{error}"));
+    let patch_manager = rig.manager();
+    patch_manager.tick_once();
+    patch_manager.tick_once();
 
-    assert!(m.restore_now("console-close"));
+    assert!(patch_manager.restore_now("console-close"));
 
-    assert_eq!(r.entries(), vec!["yt-dlp.exe".to_owned()]);
-    assert_eq!(read(&r.target), vrc);
-    assert!(!r.flag().is_file());
-    let log = r.log_text();
+    assert_eq!(rig.entries(), vec!["yt-dlp.exe".to_owned()]);
+    assert_eq!(read(&rig.target), vrc);
+    assert!(!rig.flag().is_file());
+    let log = rig.log_text();
     let line = log
         .lines()
-        .find(|l| l.contains("[patch] restore (console-close): "))
+        .find(|line| line.contains("[patch] restore (console-close): "))
         .unwrap_or_else(|| panic!("{log}"));
     assert!(line.contains(" flag=failed ("), "{line}");
     assert!(line.ends_with(')'), "{line}");
-    let scratch = r.dir.path().to_string_lossy().to_lowercase();
+    let scratch = rig.dir.path().to_string_lossy().to_lowercase();
     assert!(!line.to_lowercase().contains(&scratch), "{line}");
     assert!(!line.contains("clean_exit"), "{line}");
 }
 
 #[test]
 fn restore_now_racing_a_running_loop_never_leaves_the_wrapper() {
-    let r = Rig::new();
-    r.write_wrapper();
+    let rig = Rig::new();
+    rig.write_wrapper();
     let vrc = vrc_bundled();
-    for i in 0..50u64 {
-        for name in r.entries() {
-            fs::remove_file(r.tools.join(name)).unwrap_or_else(|e| panic!("{e}"));
+    for index in 0..50u64 {
+        for name in rig.entries() {
+            fs::remove_file(rig.tools.join(name)).unwrap_or_else(|error| panic!("{error}"));
         }
-        write(&r.target, &vrc);
-        let m = r.manager_with(Some(r.tools.clone()), Duration::from_millis(20));
-        assert!(m.start());
-        std::thread::sleep(Duration::from_millis(i % 10 * 7));
-        assert!(m.restore_now(&format!("race {i}")));
+        write(&rig.target, &vrc);
+        let patch_manager = rig.manager_with(Some(rig.tools.clone()), Duration::from_millis(20));
+        assert!(patch_manager.start());
+        std::thread::sleep(Duration::from_millis(index % 10 * 7));
+        assert!(patch_manager.restore_now(&format!("race {index}")));
         std::thread::sleep(Duration::from_millis(60));
-        assert_eq!(r.entries(), vec!["yt-dlp.exe".to_owned()], "iteration {i}");
-        assert_eq!(read(&r.target), vrc, "iteration {i}");
+        assert_eq!(
+            rig.entries(),
+            vec!["yt-dlp.exe".to_owned()],
+            "iteration {index}"
+        );
+        assert_eq!(read(&rig.target), vrc, "iteration {index}");
     }
 }
 
 #[test]
 fn tick_after_restore_now_does_not_reapply() {
-    let r = Rig::new();
-    r.write_wrapper();
+    let rig = Rig::new();
+    rig.write_wrapper();
     let vrc = vrc_bundled();
-    write(&r.target, &vrc);
-    let m = r.manager();
-    m.tick_once();
-    m.tick_once();
-    assert!(m.restore_now("test"));
+    write(&rig.target, &vrc);
+    let patch_manager = rig.manager();
+    patch_manager.tick_once();
+    patch_manager.tick_once();
+    assert!(patch_manager.restore_now("test"));
     for _ in 0..4 {
-        m.tick_once();
+        patch_manager.tick_once();
     }
-    assert_eq!(r.entries(), vec!["yt-dlp.exe".to_owned()]);
-    assert_eq!(read(&r.target), vrc);
+    assert_eq!(rig.entries(), vec!["yt-dlp.exe".to_owned()]);
+    assert_eq!(read(&rig.target), vrc);
 }
 
 #[test]
 fn restore_now_without_a_tools_folder_still_writes_the_flag() {
-    let r = Rig::new();
-    r.write_wrapper();
-    let m = r.manager_with(None, Duration::from_secs(3));
-    assert!(m.restore_now("patch-refused"));
-    assert!(r.flag().is_file());
+    let rig = Rig::new();
+    rig.write_wrapper();
+    let patch_manager = rig.manager_with(None, Duration::from_secs(3));
+    assert!(patch_manager.restore_now("patch-refused"));
+    assert!(rig.flag().is_file());
 }
 
 #[test]
 fn restore_helper_moves_the_og_into_place() {
-    let r = Rig::new();
-    write(&r.target, b"PATCHED");
-    write(&r.backup, b"VANILLA");
+    let rig = Rig::new();
+    write(&rig.target, b"PATCHED");
+    write(&rig.backup, b"VANILLA");
     assert!(restore_ytdlp_in_tools(
-        &r.tools,
+        &rig.tools,
         None,
-        &r.ux(),
+        &rig.ux(),
         &Log::disabled()
     ));
-    assert_eq!(read(&r.target), b"VANILLA");
-    assert_eq!(r.entries().len(), 1);
+    assert_eq!(read(&rig.target), b"VANILLA");
+    assert_eq!(rig.entries().len(), 1);
 }
 
 #[cfg(windows)]
 #[test]
 fn restore_helper_fails_when_the_target_is_fully_locked() {
     use std::os::windows::fs::OpenOptionsExt;
-    let r = Rig::new();
-    write(&r.target, b"PATCHED");
-    write(&r.backup, b"VANILLA");
+    let rig = Rig::new();
+    write(&rig.target, b"PATCHED");
+    write(&rig.backup, b"VANILLA");
     let lock = OpenOptions::new()
         .read(true)
         .share_mode(0)
-        .open(&r.target)
-        .unwrap_or_else(|e| panic!("{e}"));
-    let ok = restore_ytdlp_in_tools(&r.tools, None, &r.ux(), &Log::disabled());
+        .open(&rig.target)
+        .unwrap_or_else(|error| panic!("{error}"));
+    let ok = restore_ytdlp_in_tools(&rig.tools, None, &rig.ux(), &Log::disabled());
     drop(lock);
     assert!(!ok);
-    assert!(r.backup.is_file());
-    assert!(r.out.logs().contains("restore error: "));
+    assert!(rig.backup.is_file());
+    assert!(rig.out.logs().contains("restore error: "));
 }
 
 #[test]
 fn restore_helper_is_not_a_failure_when_the_target_is_not_ours() {
-    let r = Rig::new();
-    write(&r.target, b"PATCHED");
+    let rig = Rig::new();
+    write(&rig.target, b"PATCHED");
     assert!(restore_ytdlp_in_tools(
-        &r.tools,
+        &rig.tools,
         None,
-        &r.ux(),
+        &rig.ux(),
         &Log::disabled()
     ));
-    assert_eq!(read(&r.target), b"PATCHED");
+    assert_eq!(read(&rig.target), b"PATCHED");
 }
 
 #[test]
 fn restore_helper_fails_for_a_missing_directory() {
-    let r = Rig::new();
+    let rig = Rig::new();
     assert!(!restore_ytdlp_in_tools(
-        &r.tools.join("does-not-exist"),
+        &rig.tools.join("does-not-exist"),
         None,
-        &r.ux(),
+        &rig.ux(),
         &Log::disabled()
     ));
 }

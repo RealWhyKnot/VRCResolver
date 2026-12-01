@@ -87,7 +87,7 @@ impl KeyDecoder {
             unit => {
                 self.high = None;
                 match char::from_u32(u32::from(unit)) {
-                    Some(c) if !c.is_control() => Key::Char(c),
+                    Some(character) if !character.is_control() => Key::Char(character),
                     _ => Key::Ignored,
                 }
             }
@@ -98,13 +98,13 @@ impl KeyDecoder {
 pub fn interactive_allowed(support: OutputSupport, disabled: Option<&str>) -> bool {
     support.input_is_terminal
         && support.output_supported
-        && !disabled.is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+        && !disabled.is_some_and(|value| value == "1" || value.eq_ignore_ascii_case("true"))
 }
 
 pub fn animations_allowed(support: OutputSupport, disabled: Option<&str>) -> bool {
     support.input_is_terminal
         && support.output_supported
-        && !disabled.is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+        && !disabled.is_some_and(|value| value == "1" || value.eq_ignore_ascii_case("true"))
 }
 
 pub struct Core {
@@ -143,10 +143,10 @@ impl Core {
 
     pub fn handle_key(&self, key: Key) {
         match key {
-            Key::CtrlU | Key::Escape => self.edit(|b| b.clear(), false),
+            Key::CtrlU | Key::Escape => self.edit(|input_buffer| input_buffer.clear(), false),
             Key::CtrlL => self.renderer.clear_screen(),
             Key::CtrlC => {
-                self.edit_quiet(|b| b.clear(), false);
+                self.edit_quiet(|input_buffer| input_buffer.clear(), false);
                 self.renderer.warn("input cancelled.");
             }
             Key::Enter => self.submit(),
@@ -169,14 +169,14 @@ impl Core {
             Key::End => self.edit(InputBuffer::move_end, true),
             Key::Up => self.edit(InputBuffer::previous_history, false),
             Key::Down => self.edit(InputBuffer::next_history, false),
-            Key::Char(c) => self.edit(|b| b.append(c), true),
+            Key::Char(character) => self.edit(|input_buffer| input_buffer.append(character), true),
             Key::Ignored => {}
         }
     }
 
-    fn edit_quiet(&self, f: impl FnOnce(&mut InputBuffer), suggest: bool) {
+    fn edit_quiet(&self, callback: impl FnOnce(&mut InputBuffer), suggest: bool) {
         let mut st = self.renderer.input();
-        f(&mut st.buffer);
+        callback(&mut st.buffer);
         st.ghost = if suggest && st.buffer.at_end() {
             self.commands.suggest(&st.buffer.text())
         } else {
@@ -184,8 +184,8 @@ impl Core {
         };
     }
 
-    fn edit(&self, f: impl FnOnce(&mut InputBuffer), suggest: bool) {
-        self.edit_quiet(f, suggest);
+    fn edit(&self, callback: impl FnOnce(&mut InputBuffer), suggest: bool) {
+        self.edit_quiet(callback, suggest);
         self.redraw();
     }
 
@@ -199,7 +199,10 @@ impl Core {
         let text = self.input_text();
         let completion = self.commands.complete(&text);
         if !completion.replacement.is_empty() {
-            self.edit(|b| b.set(&completion.replacement), true);
+            self.edit(
+                |input_buffer| input_buffer.set(&completion.replacement),
+                true,
+            );
             return;
         }
         if show_when_ambiguous && !completion.suggestions.is_empty() {
@@ -239,7 +242,7 @@ impl Core {
         if let Err(panic) = catch_unwind(AssertUnwindSafe(|| command.run(&ctx, &parsed.args))) {
             let reason = panic
                 .downcast_ref::<&str>()
-                .map(|s| (*s).to_owned())
+                .map(|text| (*text).to_owned())
                 .or_else(|| panic.downcast_ref::<String>().cloned())
                 .unwrap_or_else(|| "unknown".to_owned());
             self.renderer.error(&format!("command failed: {reason}"));
@@ -255,20 +258,29 @@ struct StopSignal {
 impl StopSignal {
     #[cfg(windows)]
     fn is_set(&self) -> bool {
-        *self.stopped.lock().unwrap_or_else(|e| e.into_inner())
+        *self
+            .stopped
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     fn set(&self) {
-        *self.stopped.lock().unwrap_or_else(|e| e.into_inner()) = true;
+        *self
+            .stopped
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = true;
         self.wake.notify_all();
     }
 
     fn wait(&self, timeout: Duration) -> bool {
-        let guard = self.stopped.lock().unwrap_or_else(|e| e.into_inner());
+        let guard = self
+            .stopped
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let (guard, _) = self
             .wake
-            .wait_timeout_while(guard, timeout, |s| !*s)
-            .unwrap_or_else(|e| e.into_inner());
+            .wait_timeout_while(guard, timeout, |flag| !*flag)
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         *guard
     }
 }
@@ -303,9 +315,15 @@ impl Terminal {
         if self.started.swap(true, Ordering::SeqCst) || !key_input_available() {
             return false;
         }
-        *self.overlay.lock().unwrap_or_else(|e| e.into_inner()) = Some(self.core.renderer.attach());
+        *self
+            .overlay
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(self.core.renderer.attach());
         self.core.renderer.log_ready();
-        let mut done = self.done.lock().unwrap_or_else(|e| e.into_inner());
+        let mut done = self
+            .done
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         done.push(self.spawn("terminal-input", input_loop));
         done.push(self.spawn("terminal-render", render_loop));
         true
@@ -333,11 +351,15 @@ impl Terminal {
         drop(
             self.overlay
                 .lock()
-                .unwrap_or_else(|e| e.into_inner())
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .take(),
         );
-        let waiting: Vec<Receiver<()>> =
-            std::mem::take(&mut *self.done.lock().unwrap_or_else(|e| e.into_inner()));
+        let waiting: Vec<Receiver<()>> = std::mem::take(
+            &mut *self
+                .done
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()),
+        );
         for rx in waiting {
             let _ = rx.recv_timeout(STOP_WAIT);
         }
@@ -351,7 +373,7 @@ impl Drop for Terminal {
         drop(
             self.overlay
                 .lock()
-                .unwrap_or_else(|e| e.into_inner())
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .take(),
         );
     }

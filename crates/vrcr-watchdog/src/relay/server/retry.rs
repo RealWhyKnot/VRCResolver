@@ -137,12 +137,14 @@ fn play_key(sample: &TimingSample) -> String {
 fn has_play(plays: &Mutex<HashMap<String, SystemTime>>, play: &str) -> bool {
     plays
         .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
         .contains_key(play)
 }
 
 fn remember_play(plays: &Mutex<HashMap<String, SystemTime>>, play: &str, now: SystemTime) -> bool {
-    let mut plays = plays.lock().unwrap_or_else(|e| e.into_inner());
+    let mut plays = plays
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     if plays.contains_key(play) {
         return false;
     }
@@ -150,7 +152,7 @@ fn remember_play(plays: &Mutex<HashMap<String, SystemTime>>, play: &str, now: Sy
         && let Some(oldest) = plays
             .iter()
             .min_by_key(|(_, at)| **at)
-            .map(|(k, _)| k.clone())
+            .map(|(key, _)| key.clone())
     {
         plays.remove(&oldest);
     }

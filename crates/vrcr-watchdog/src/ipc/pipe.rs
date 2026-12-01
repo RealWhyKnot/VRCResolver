@@ -41,18 +41,18 @@ impl Drop for Local {
     }
 }
 
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(std::iter::once(0)).collect()
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-unsafe fn from_wide(p: *const u16) -> String {
+unsafe fn from_wide(part: *const u16) -> String {
     let mut len = 0usize;
     // SAFETY: The caller supplies a live NUL-terminated UTF-16 allocation for the entire scan and copy.
     unsafe {
-        while *p.add(len) != 0 {
+        while *part.add(len) != 0 {
             len += 1;
         }
-        String::from_utf16_lossy(std::slice::from_raw_parts(p, len))
+        String::from_utf16_lossy(std::slice::from_raw_parts(part, len))
     }
 }
 

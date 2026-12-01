@@ -77,8 +77,8 @@ pub fn no_sound_reason(audio: &AudioCheck) -> String {
     let device = audio
         .device
         .as_deref()
-        .filter(|d| !d.is_empty())
-        .map(|d| format!(" '{d}'"))
+        .filter(|detail| !detail.is_empty())
+        .map(|detail| format!(" '{detail}'"))
         .unwrap_or_default();
     format!(
         "Windows' default playback device{device} is held by another app in exclusive mode (Voicemeeter, ASIO or KS outputs can do this)"

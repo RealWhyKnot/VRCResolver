@@ -50,23 +50,23 @@ pub fn cpu_percent(
 }
 
 fn push_spread(out: &mut String, key: &str, series: &mut Series) {
-    if let Some(s) = series.spread() {
+    if let Some(spread) = series.spread() {
         let _ = write!(
             out,
             " {key}=p50:{},p95:{},max:{},n:{}",
-            s.p50, s.p95, s.max, s.count
+            spread.p50, spread.p95, spread.max, spread.count
         );
     }
 }
 
 fn push_usage(out: &mut String, usage: Option<&ProcessUsage>) {
-    if let Some(u) = usage {
+    if let Some(process_usage) = usage {
         let _ = write!(
             out,
             " ws_mib={} private_mib={} handles={}",
-            mib(u.working_set),
-            mib(u.private_bytes),
-            u.handles
+            mib(process_usage.working_set),
+            mib(process_usage.private_bytes),
+            process_usage.handles
         );
     }
 }
@@ -77,10 +77,10 @@ pub fn perf_line(
     usage: Option<&ProcessUsage>,
     cpu: Option<f64>,
 ) -> String {
-    let mut s = format!("[perf] window={}s", window.as_secs());
+    let mut text = format!("[perf] window={}s", window.as_secs());
     if snap.relay_requests > 0 {
         let _ = write!(
-            s,
+            text,
             " relay_req={} relay_err={} relay_mib={}",
             snap.relay_requests,
             snap.relay_errors,
@@ -89,64 +89,68 @@ pub fn perf_line(
     }
     if !snap.hitch_reasons.is_empty() {
         let _ = write!(
-            s,
+            text,
             " hitches={}",
             crate::diagnostics::counts(&snap.hitch_reasons)
         );
     }
     if !snap.upstream_statuses.is_empty() {
         let _ = write!(
-            s,
+            text,
             " statuses={}",
             crate::diagnostics::counts(&snap.upstream_statuses)
         );
     }
-    push_spread(&mut s, "seg_header_ms", &mut snap.segment_header);
-    push_spread(&mut s, "seg_total_ms", &mut snap.segment_total);
-    push_spread(&mut s, "manifest_ms", &mut snap.manifest_total);
+    push_spread(&mut text, "seg_header_ms", &mut snap.segment_header);
+    push_spread(&mut text, "seg_total_ms", &mut snap.segment_total);
+    push_spread(&mut text, "manifest_ms", &mut snap.manifest_total);
     if snap.resolves > 0 {
-        let _ = write!(s, " resolves={}", snap.resolves);
-        for (key, n) in [
+        let _ = write!(text, " resolves={}", snap.resolves);
+        for (key, count) in [
             ("cached", snap.resolves_cached),
             ("fallback", snap.resolves_fallback),
             ("failed", snap.resolves_failed),
         ] {
-            if n > 0 {
-                let _ = write!(s, " {key}={n}");
+            if count > 0 {
+                let _ = write!(text, " {key}={count}");
             }
         }
     }
-    push_spread(&mut s, "resolve_ms", &mut snap.resolve_ms);
-    push_spread(&mut s, "mesh_rtt_ms", &mut snap.mesh_rtt);
-    if let Some(c) = cpu {
-        let _ = write!(s, " cpu={c:.1}%");
+    push_spread(&mut text, "resolve_ms", &mut snap.resolve_ms);
+    push_spread(&mut text, "mesh_rtt_ms", &mut snap.mesh_rtt);
+    if let Some(value) = cpu {
+        let _ = write!(text, " cpu={value:.1}%");
     }
-    push_usage(&mut s, usage);
-    s
+    push_usage(&mut text, usage);
+    text
 }
 
-pub fn session_line(up: Duration, a: &Activity, usage: Option<&ProcessUsage>) -> String {
-    let mut s = format!(
+pub fn session_line(up: Duration, activity: &Activity, usage: Option<&ProcessUsage>) -> String {
+    let mut text = format!(
         "[session] up={} resolves={} cached={} local_video={} relay_req={} relay_mib={} upstream_mib={} reconnects={}",
         format_uptime(up),
-        a.resolves_total,
-        a.resolves_cache_hits,
-        a.resolves_via_lh_yt,
-        a.relay_requests,
-        mib(a.relay_bytes),
-        mib(a.upstream_relay_bytes),
-        a.reconnects
+        activity.resolves_total,
+        activity.resolves_cache_hits,
+        activity.resolves_via_lh_yt,
+        activity.relay_requests,
+        mib(activity.relay_bytes),
+        mib(activity.upstream_relay_bytes),
+        activity.reconnects
     );
-    if let Some(u) = usage {
+    if let Some(process_usage) = usage {
         let _ = write!(
-            s,
+            text,
             " cpu_s={:.1} peak_ws_mib={}",
-            u.cpu_100ns.to_f64().expect("u64 values fit finite f64") / 10_000_000.0,
-            mib(u.peak_working_set)
+            process_usage
+                .cpu_100ns
+                .to_f64()
+                .expect("u64 values fit finite f64")
+                / 10_000_000.0,
+            mib(process_usage.peak_working_set)
         );
     }
-    push_usage(&mut s, usage);
-    s
+    push_usage(&mut text, usage);
+    text
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -175,24 +179,24 @@ pub fn logical_cores() -> usize {
 }
 
 pub fn system_line(info: &SystemInfo) -> String {
-    let mut s = "[startup] system".to_owned();
+    let mut text = "[startup] system".to_owned();
     if let Some(cpu) = &info.cpu {
-        let _ = write!(s, " cpu=\"{cpu}\"");
+        let _ = write!(text, " cpu=\"{cpu}\"");
     }
-    let _ = write!(s, " cores={}", info.cores);
-    if let Some(m) = info.memory {
+    let _ = write!(text, " cores={}", info.cores);
+    if let Some(memory_status) = info.memory {
         let _ = write!(
-            s,
+            text,
             " ram_gib={} ram_free_gib={}",
-            gib(m.total),
-            gib(m.available)
+            gib(memory_status.total),
+            gib(memory_status.available)
         );
     }
     if let Some(free) = info.disk_free {
-        let _ = write!(s, " disk_free_gib={}", gib(free));
+        let _ = write!(text, " disk_free_gib={}", gib(free));
     }
-    let _ = write!(s, " settings={}", info.settings);
-    s
+    let _ = write!(text, " settings={}", info.settings);
+    text
 }
 
 pub struct Phases {
@@ -224,16 +228,16 @@ impl Phases {
     }
 
     pub fn names(&self) -> Vec<&'static str> {
-        self.marks.iter().map(|(n, _)| *n).collect()
+        self.marks.iter().map(|(name, _)| *name).collect()
     }
 
     pub fn line(&self) -> String {
-        let mut s = "[startup] phases".to_owned();
+        let mut text = "[startup] phases".to_owned();
         for (name, took) in &self.marks {
-            let _ = write!(s, " {name}={}ms", took.as_millis());
+            let _ = write!(text, " {name}={}ms", took.as_millis());
         }
-        let _ = write!(s, " total={}ms", (self.last - self.started).as_millis());
-        s
+        let _ = write!(text, " total={}ms", (self.last - self.started).as_millis());
+        text
     }
 }
 
@@ -255,7 +259,7 @@ impl PerfReporter {
         tokio::spawn(async move {
             let mut mark = Mark {
                 at: Instant::now(),
-                cpu_100ns: win::process_usage().map(|u| u.cpu_100ns),
+                cpu_100ns: win::process_usage().map(|process_usage| process_usage.cpu_100ns),
             };
             loop {
                 let stopping = tokio::select! {
@@ -277,9 +281,12 @@ impl PerfReporter {
         let mut snap = self.stats.perf.take();
         if snap.is_active() {
             let cpu = match (previous.cpu_100ns, usage) {
-                (Some(before), Some(u)) => {
-                    cpu_percent(before, u.cpu_100ns, at - previous.at, self.cores)
-                }
+                (Some(before), Some(process_usage)) => cpu_percent(
+                    before,
+                    process_usage.cpu_100ns,
+                    at - previous.at,
+                    self.cores,
+                ),
                 _ => None,
             };
             self.log
@@ -287,7 +294,7 @@ impl PerfReporter {
         }
         Mark {
             at,
-            cpu_100ns: usage.map(|u| u.cpu_100ns),
+            cpu_100ns: usage.map(|process_usage| process_usage.cpu_100ns),
         }
     }
 

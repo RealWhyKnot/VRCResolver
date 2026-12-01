@@ -33,8 +33,8 @@ impl Fixture {
         ResolveCache::new(self.path(), self.clock.now(), Log::disabled())
     }
 
-    fn in_hours(&self, h: u64) -> String {
-        iso8601_utc(self.clock.get() + Duration::from_secs(h * 3600))
+    fn in_hours(&self, height: u64) -> String {
+        iso8601_utc(self.clock.get() + Duration::from_secs(height * 3600))
     }
 }
 
@@ -290,8 +290,8 @@ fn cap_evicts_the_oldest_fetched_at_first() {
     let fixture = Fixture::new();
     let cache = fixture.cache();
     let expires = fixture.in_hours(10);
-    for i in 0..502 {
-        let url = format!("https://example.com/v={i}");
+    for index in 0..502 {
+        let url = format!("https://example.com/v={index}");
         cache.store(
             &key(NODE, &url, "avpro", None, 1080),
             &resolved(Some(expires.clone())),

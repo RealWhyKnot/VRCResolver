@@ -75,7 +75,7 @@ pub fn disabled_by_env() -> bool {
 }
 
 pub fn disabled_value(value: Option<&str>) -> bool {
-    matches!(value, Some(v) if v == "1" || v.eq_ignore_ascii_case("true"))
+    matches!(value, Some(value) if value == "1" || value.eq_ignore_ascii_case("true"))
 }
 
 pub struct RelayTls<'a> {
@@ -157,10 +157,10 @@ impl<'a> RelayTls<'a> {
         match self.trusted(&thumb) {
             Ok(true) => return Ok((material, false)),
             Ok(false) => {}
-            Err(e) => {
+            Err(error) => {
                 self.ux.log_warn(
                     Component::Relay,
-                    &format!("HTTPS readiness check failed: {e}"),
+                    &format!("HTTPS readiness check failed: {error}"),
                 );
                 if repair {
                     return Err(SetupError::Failed);
@@ -206,13 +206,13 @@ impl<'a> RelayTls<'a> {
                 );
                 return Err(SetupError::Failed);
             }
-            Elevated::Failed(e) => {
+            Elevated::Failed(text) => {
                 if !repair {
                     self.ux
                         .event(vrcr_shared::console::Notice::SecureSetupLaunchFailed);
                 }
                 self.ux
-                    .log_warn(Component::Relay, &format!("HTTPS elevation error: {e}"));
+                    .log_warn(Component::Relay, &format!("HTTPS elevation error: {text}"));
                 return Err(SetupError::Failed);
             }
         }
@@ -225,9 +225,9 @@ impl<'a> RelayTls<'a> {
                 return Ok((material, true));
             }
             Ok(false) => {}
-            Err(e) => self.ux.log_warn(
+            Err(error) => self.ux.log_warn(
                 Component::Relay,
-                &format!("HTTPS verification failed after elevation: {e}"),
+                &format!("HTTPS verification failed after elevation: {error}"),
             ),
         }
         if !repair {
@@ -243,13 +243,13 @@ impl<'a> RelayTls<'a> {
 
     fn config(&self, material: &CertMaterial) -> Option<Arc<rustls::ServerConfig>> {
         match server_config(material) {
-            Ok(c) => Some(c),
-            Err(e) => {
+            Ok(server_config) => Some(server_config),
+            Err(text) => {
                 self.ux
                     .event(vrcr_shared::console::Notice::CertificateReadFailed);
                 self.ux.log_warn(
                     Component::Relay,
-                    &format!("HTTPS certificate could not be loaded: {e}"),
+                    &format!("HTTPS certificate could not be loaded: {text}"),
                 );
                 None
             }
@@ -278,31 +278,31 @@ impl<'a> RelayTls<'a> {
     }
 
     fn load_or_create(&self, require_saved: bool) -> Option<CertMaterial> {
-        if let Some(m) = self.load() {
-            return Some(m);
+        if let Some(cert_material) = self.load() {
+            return Some(cert_material);
         }
         let material = match generate((self.now)()) {
-            Ok(m) => m,
-            Err(e) => {
+            Ok(cert_material) => cert_material,
+            Err(text) => {
                 if !require_saved {
                     self.ux
                         .event(vrcr_shared::console::Notice::CertificateCreateFailed);
                 }
                 self.ux.log_warn(
                     Component::Relay,
-                    &format!("HTTPS certificate could not be created: {e}"),
+                    &format!("HTTPS certificate could not be created: {text}"),
                 );
                 return None;
             }
         };
-        if let Err(e) = self.save(&material) {
+        if let Err(error) = self.save(&material) {
             if !require_saved {
                 self.ux
                     .event(vrcr_shared::console::Notice::CertificateSaveFailed);
             }
             self.ux.log_warn(
                 Component::Relay,
-                &format!("HTTPS certificate could not be saved: {e}"),
+                &format!("HTTPS certificate could not be saved: {error}"),
             );
             if require_saved {
                 return None;
@@ -342,14 +342,14 @@ pub fn run_bootstrap(
 ) -> i32 {
     let port_ok = args
         .first()
-        .and_then(|p| p.trim().parse::<u16>().ok())
+        .and_then(|part| part.trim().parse::<u16>().ok())
         .is_some_and(valid_port);
     if !port_ok {
         ux.event(vrcr_shared::console::Notice::SecurePortInvalid);
         ux.log_error(Component::Relay, "HTTPS setup failed: invalid port.");
         return 2;
     }
-    let der = match args.get(1).map(|h| hex::decode(h.trim())) {
+    let der = match args.get(1).map(|host| hex::decode(host.trim())) {
         Some(Ok(der)) => der,
         _ => {
             ux.event(vrcr_shared::console::Notice::CertificateInvalid);
@@ -357,29 +357,31 @@ pub fn run_bootstrap(
             return 2;
         }
     };
-    if let Err(e) = validate_for_trust(&der, now) {
+    if let Err(text) = validate_for_trust(&der, now) {
         ux.event(vrcr_shared::console::Notice::SecureSetupFailed);
-        ux.log_error(Component::Relay, &format!("HTTPS setup failed: {e}"));
+        ux.log_error(Component::Relay, &format!("HTTPS setup failed: {text}"));
         return 2;
     }
     let keep = thumbprint(&der);
     let trusted = host.store_add(MachineStore::Root, &der).and_then(|()| {
-        host.store_remove(MachineStore::Root, &|c| is_ours(c) && thumbprint(c) != keep)
+        host.store_remove(MachineStore::Root, &|bytes| {
+            is_ours(bytes) && thumbprint(bytes) != keep
+        })
     });
-    if let Err(e) = trusted {
+    if let Err(error) = trusted {
         ux.event(vrcr_shared::console::Notice::SecureSetupFailed);
-        ux.log_error(Component::Relay, &format!("HTTPS setup failed: {e}"));
+        ux.log_error(Component::Relay, &format!("HTTPS setup failed: {error}"));
         return 1;
     }
-    if let Err(e) = host.store_remove(MachineStore::My, &is_ours) {
+    if let Err(error) = host.store_remove(MachineStore::My, &is_ours) {
         ux.event(vrcr_shared::console::Notice::OldCertificateRemoveFailed);
         ux.log_warn(
             Component::Relay,
-            &format!("HTTPS setup could not remove the old personal certificate: {e}"),
+            &format!("HTTPS setup could not remove the old personal certificate: {error}"),
         );
     }
-    for p in legacy_ports(paths) {
-        let _ = host.delete_legacy_binding(p);
+    for position in legacy_ports(paths) {
+        let _ = host.delete_legacy_binding(position);
     }
     let _ = remove_file_if_present(&paths.program_data_root.join(LEGACY_PFX_FILE));
     0
@@ -390,14 +392,14 @@ pub fn needs_removal(host: &dyn TlsHost, paths: &ChildPaths) -> bool {
         paths.program_data_root.join(LEGACY_PFX_FILE),
         paths.program_data_root.join(LEGACY_PORTS_FILE),
     ];
-    if legacy_files.iter().any(|p| p.exists()) || paths.legacy_program_data_root.is_dir() {
+    if legacy_files.iter().any(|path| path.exists()) || paths.legacy_program_data_root.is_dir() {
         return true;
     }
     [MachineStore::My, MachineStore::Root]
         .into_iter()
         .any(|store| {
             host.store_certs(store)
-                .map_or(true, |certs| certs.iter().any(|c| is_ours(c)))
+                .map_or(true, |certs| certs.iter().any(|bytes| is_ours(bytes)))
         })
 }
 
@@ -412,22 +414,22 @@ pub fn run_check(host: &dyn TlsHost, paths: &ChildPaths) -> i32 {
 pub fn run_remove(host: &dyn TlsHost, paths: &ChildPaths, ux: &Ux) -> i32 {
     let mut errors = 0;
     for port in legacy_ports(paths) {
-        if let Err(e) = host.delete_legacy_binding(port) {
+        if let Err(error) = host.delete_legacy_binding(port) {
             errors += 1;
             ux.event(vrcr_shared::console::Notice::OldConnectionRemoveFailed);
             ux.log_warn(
                 Component::Relay,
-                &format!("HTTPS cleanup could not remove sslcert for port {port}: {e}"),
+                &format!("HTTPS cleanup could not remove sslcert for port {port}: {error}"),
             );
         }
     }
     let mut step = |result: io::Result<()>, what: &str| {
-        if let Err(e) = result {
+        if let Err(error) = result {
             errors += 1;
             ux.event(vrcr_shared::console::Notice::SecureCleanupFailed);
             ux.log_warn(
                 Component::Relay,
-                &format!("HTTPS cleanup could not {what}: {e}"),
+                &format!("HTTPS cleanup could not {what}: {error}"),
             );
         }
     };
@@ -455,7 +457,7 @@ pub fn run_remove(host: &dyn TlsHost, paths: &ChildPaths, ux: &Ux) -> i32 {
         remove_file_if_present(&paths.state_dir.join(CERT_FILE)),
         "delete certificate file",
     );
-    if fs::read_dir(&paths.program_data_root).is_ok_and(|mut d| d.next().is_none()) {
+    if fs::read_dir(&paths.program_data_root).is_ok_and(|mut read_dir| read_dir.next().is_none()) {
         let _ = fs::remove_dir(&paths.program_data_root);
     }
     if paths.legacy_program_data_root.is_dir() {
@@ -466,21 +468,26 @@ pub fn run_remove(host: &dyn TlsHost, paths: &ChildPaths, ux: &Ux) -> i32 {
 
 fn remove_file_if_present(path: &Path) -> io::Result<()> {
     match fs::remove_file(path) {
-        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
         _ => Ok(()),
     }
 }
 
 pub fn legacy_ports(paths: &ChildPaths) -> Vec<u16> {
-    let parse = |s: &str| s.trim().parse::<u16>().ok().filter(|p| valid_port(*p));
+    let parse = |text: &str| {
+        text.trim()
+            .parse::<u16>()
+            .ok()
+            .filter(|position| valid_port(*position))
+    };
     let mut ports = Vec::new();
     for name in ["relay_last_port.txt", "relay_port.txt"] {
-        if let Some(p) = fs::read_to_string(paths.state_dir.join(name))
+        if let Some(position) = fs::read_to_string(paths.state_dir.join(name))
             .ok()
             .as_deref()
             .and_then(parse)
         {
-            ports.push(p);
+            ports.push(position);
         }
     }
     if let Ok(text) = fs::read_to_string(paths.program_data_root.join(LEGACY_PORTS_FILE)) {

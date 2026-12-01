@@ -28,7 +28,7 @@ fn resolve_line(id: &str, url: &str) -> String {
 
 #[tokio::test]
 async fn an_unvalidated_live_answer_is_played_but_never_cached() {
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let cache = temp_cache(&dir);
     let mesh = FakeMesh::connected(vec![live_step(false), live_step(false)]);
     let ipc = Ipc::builder(std::sync::Arc::clone(&mesh), Ux::sink(), Log::disabled())
@@ -45,7 +45,7 @@ async fn an_unvalidated_live_answer_is_played_but_never_cached() {
 
 #[tokio::test]
 async fn a_validated_live_answer_is_cached() {
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let cache = temp_cache(&dir);
     let mesh = FakeMesh::connected(vec![live_step(true)]);
     let ipc = Ipc::builder(std::sync::Arc::clone(&mesh), Ux::sink(), Log::disabled())
@@ -57,7 +57,7 @@ async fn a_validated_live_answer_is_cached() {
 
 #[tokio::test]
 async fn a_cached_answer_is_never_served_while_the_failure_hint_is_active() {
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let cache = seeded_cache(&dir);
     let hint = Arc::new(OgFallbackHint::default());
     hint.record_load_failure(URL);
@@ -66,9 +66,9 @@ async fn a_cached_answer_is_never_served_while_the_failure_hint_is_active() {
         .cache(std::sync::Arc::clone(&cache))
         .og_hint(hint)
         .build();
-    let v = ask(&ipc, UNITY_720).await;
-    assert_eq!(reason(&v), og_reason::PRIOR_LOAD_FAILURE);
-    assert!(v["url"].is_null());
+    let value = ask(&ipc, UNITY_720).await;
+    assert_eq!(reason(&value), og_reason::PRIOR_LOAD_FAILURE);
+    assert!(value["url"].is_null());
     assert_eq!(mesh.resolves().len(), 0);
 }
 
@@ -83,7 +83,7 @@ fn relay_failure(reason: &str) -> vrcr_watchdog::relay::retry::RouteFailure {
 #[tokio::test]
 async fn a_relay_gateway_error_retries_through_the_mesh_instead_of_native() {
     for status in ["http_502", "http_503", "http_504", "upstream_timeout"] {
-        let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+        let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
         let cache = seeded_cache(&dir);
         let hint = Arc::new(OgFallbackHint::default());
         let failed = vrcr_watchdog::relay::retry::route_failure_handler(
@@ -98,16 +98,16 @@ async fn a_relay_gateway_error_retries_through_the_mesh_instead_of_native() {
             .cache(std::sync::Arc::clone(&cache))
             .og_hint(hint)
             .build();
-        let v = ask(&ipc, UNITY_720).await;
-        assert_eq!(v["action"], action::RESOLVED, "{status}");
-        assert_eq!(v["url"], MESH_MEDIA, "{status}");
+        let value = ask(&ipc, UNITY_720).await;
+        assert_eq!(value["action"], action::RESOLVED, "{status}");
+        assert_eq!(value["url"], MESH_MEDIA, "{status}");
         assert_eq!(mesh.resolves().len(), 1, "{status}");
     }
 }
 
 #[tokio::test]
 async fn a_relay_refusal_still_sends_the_next_resolve_to_native() {
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let cache = seeded_cache(&dir);
     let hint = Arc::new(OgFallbackHint::default());
     let failed = vrcr_watchdog::relay::retry::route_failure_handler(
@@ -122,8 +122,8 @@ async fn a_relay_refusal_still_sends_the_next_resolve_to_native() {
         .cache(std::sync::Arc::clone(&cache))
         .og_hint(hint)
         .build();
-    let v = ask(&ipc, UNITY_720).await;
-    assert_eq!(reason(&v), og_reason::PRIOR_LOAD_FAILURE);
+    let value = ask(&ipc, UNITY_720).await;
+    assert_eq!(reason(&value), og_reason::PRIOR_LOAD_FAILURE);
     assert_eq!(mesh.resolves().len(), 0);
 }
 
@@ -134,10 +134,10 @@ async fn first_party_playback_urls_pass_through_and_are_remembered() {
     let ipc = Ipc::builder(std::sync::Arc::clone(&mesh), Ux::sink(), Log::disabled())
         .emitted(std::sync::Arc::clone(&emitted))
         .build();
-    let v = ask(&ipc, &resolve_line("fp1", PROXY)).await;
-    assert_eq!(v["action"], action::RESOLVED);
-    assert_eq!(v["url"], PROXY);
-    assert_eq!(v["id"], "fp1");
+    let value = ask(&ipc, &resolve_line("fp1", PROXY)).await;
+    assert_eq!(value["action"], action::RESOLVED);
+    assert_eq!(value["url"], PROXY);
+    assert_eq!(value["id"], "fp1");
     assert_eq!(mesh.resolves().len(), 0);
     let origin = emitted
         .origin_by_url(PROXY)
@@ -156,10 +156,10 @@ async fn first_party_playback_urls_pass_through_despite_a_hint_or_a_paused_gate(
             .og_hint(hint)
             .health(open_gate(vrcr_watchdog::clock::system()))
             .build();
-        let v = ask(&ipc, &resolve_line("fp2", url)).await;
-        assert_eq!(v["action"], action::RESOLVED, "{url}");
-        assert_eq!(v["url"], url);
-        assert!(v["reason"].is_null(), "{v}");
+        let value = ask(&ipc, &resolve_line("fp2", url)).await;
+        assert_eq!(value["action"], action::RESOLVED, "{url}");
+        assert_eq!(value["url"], url);
+        assert!(value["reason"].is_null(), "{value}");
         assert_eq!(mesh.resolves().len(), 0);
     }
 }
@@ -218,7 +218,7 @@ async fn an_og_blocked_source_is_resolved_even_while_the_gate_is_paused() {
 
 #[tokio::test]
 async fn arming_records_the_hint_before_the_cache_is_evicted() {
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let cache = temp_cache(&dir);
     let cached_when_hint_ran = Arc::new(std::sync::Mutex::new(Vec::<usize>::new()));
     let hint = {
@@ -226,7 +226,7 @@ async fn arming_records_the_hint_before_the_cache_is_evicted() {
         let seen = std::sync::Arc::clone(&cached_when_hint_ran);
         Arc::new(OgFallbackHint::new(Arc::new(move || {
             seen.lock()
-                .unwrap_or_else(|e| e.into_inner())
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .push(cache.count());
             SystemTime::now()
         })))
@@ -241,7 +241,7 @@ async fn arming_records_the_hint_before_the_cache_is_evicted() {
     assert_eq!((evicted, lease.is_some()), (1, true));
     let seen = cached_when_hint_ran
         .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
         .clone();
     assert_eq!(seen.first(), Some(&1), "{seen:?}");
 }
@@ -259,7 +259,10 @@ async fn resolved_mesh_urls_map_back_to_the_request() {
         .unwrap_or_else(|| panic!("remembered"));
     assert_eq!(origin.source_url, URL);
     assert_eq!(
-        emitted.origin_by_id("x1").map(|o| o.source_url).as_deref(),
+        emitted
+            .origin_by_id("x1")
+            .map(|origin| origin.source_url)
+            .as_deref(),
         Some(URL)
     );
 }
@@ -267,7 +270,7 @@ async fn resolved_mesh_urls_map_back_to_the_request() {
 #[tokio::test(start_paused = true)]
 async fn cdn4_live_playlist_after_a_load_failure_goes_to_the_fallback_without_the_mesh() {
     let cdn4 = "https://live.cdn4.io/ttfcvr/index.m3u8";
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let cache = temp_cache(&dir);
     let hint = Arc::new(OgFallbackHint::default());
     let mesh = FakeMesh::connected(vec![resolved_step(), resolved_step()]);
@@ -363,8 +366,8 @@ async fn a_source_whose_player_rejected_hls_is_requested_as_unity() {
     let ipc = Ipc::builder(std::sync::Arc::clone(&mesh), capture.ux(), Log::disabled())
         .og_hint(Arc::clone(&hint))
         .build();
-    let v = ask(&ipc, &req("avpro", ",\"maxHeight\":360")).await;
-    assert_eq!(v["url"], MESH_MEDIA);
+    let value = ask(&ipc, &req("avpro", ",\"maxHeight\":360")).await;
+    assert_eq!(value["url"], MESH_MEDIA);
     let sent = mesh.resolves();
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].player, Some(Player::Unity));
@@ -458,8 +461,8 @@ async fn a_prior_load_failure_fallback_is_logged_as_a_fallback() {
     let ipc = Ipc::builder(std::sync::Arc::clone(&mesh), capture.ux(), Log::disabled())
         .og_hint(hint)
         .build();
-    let v = ask(&ipc, &req("avpro", "")).await;
-    assert_eq!(reason(&v), og_reason::PRIOR_LOAD_FAILURE);
+    let value = ask(&ipc, &req("avpro", "")).await;
+    assert_eq!(reason(&value), og_reason::PRIOR_LOAD_FAILURE);
     let logs = capture.logs();
     assert!(logs.contains(
         "resolve fallback req=x1 kind=resolve host=example.com decision=fallback_native reason=prior_load_failure"

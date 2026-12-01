@@ -53,10 +53,10 @@ impl Log {
 
     pub fn to_file(path: &Path) -> Log {
         let log = Log::default();
-        if let Ok(f) = OpenOptions::new().create(true).append(true).open(path) {
+        if let Ok(file) = OpenOptions::new().create(true).append(true).open(path) {
             let mut st = log.state();
-            st.written = f.metadata().map(|m| m.len()).unwrap_or(0);
-            st.writer = Some(f);
+            st.written = file.metadata().map(|metadata| metadata.len()).unwrap_or(0);
+            st.writer = Some(file);
             st.component = "test".to_owned();
         }
         log
@@ -89,17 +89,19 @@ impl Log {
 
     pub fn line(&self, text: &str) {
         let now = SystemTime::now();
-        let ms = now.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis());
+        let ms = now
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |duration| duration.as_millis());
         self.inner
             .last_write_ms
             .store(u64::try_from(ms).unwrap_or(u64::MAX), Ordering::Relaxed);
         let mut st = self.state();
-        let Some(w) = st.writer.as_mut() else {
+        let Some(file) = st.writer.as_mut() else {
             return;
         };
         let text = crate::logutil::sanitize_for_console(text, usize::MAX);
         let record = format!("{} {}\n", UtcStamp::at(now).log_prefix(), text);
-        if w.write_all(record.as_bytes()).is_err() {
+        if file.write_all(record.as_bytes()).is_err() {
             return;
         }
         st.written += u64::try_from(record.len()).expect("record length fits the byte counter");
@@ -110,14 +112,17 @@ impl Log {
 
     pub fn close(&self) {
         let mut st = self.state();
-        if let Some(w) = st.writer.as_mut() {
-            let _ = w.flush();
+        if let Some(file) = st.writer.as_mut() {
+            let _ = file.flush();
         }
         st.writer = None;
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
-        self.inner.state.lock().unwrap_or_else(|e| e.into_inner())
+        self.inner
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 }
 
@@ -162,13 +167,13 @@ pub fn prune_within(dir: &Path, component: &str, now: SystemTime, budget: u64) {
         let Ok(meta) = entry.metadata() else {
             continue;
         };
-        if meta.modified().is_ok_and(|t| t < cutoff) {
+        if meta.modified().is_ok_and(|time| time < cutoff) {
             let _ = fs::remove_file(entry.path());
         } else {
             kept.push((entry.path(), meta.len()));
         }
     }
-    kept.sort_by(|a, b| b.0.cmp(&a.0));
+    kept.sort_by(|first, right| right.0.cmp(&first.0));
     let mut total = 0u64;
     for (path, len) in kept {
         total = total.saturating_add(len);
@@ -182,7 +187,7 @@ fn newest(dir: &Path, component: &str) -> Option<PathBuf> {
     fs::read_dir(dir)
         .ok()?
         .flatten()
-        .filter(|e| is_component_log(&e.file_name().to_string_lossy(), component))
-        .map(|e| e.path())
+        .filter(|entry| is_component_log(&entry.file_name().to_string_lossy(), component))
+        .map(|entry| entry.path())
         .max()
 }

@@ -273,22 +273,22 @@ fn write_clears_and_restores_the_active_overlay() {
     let (ux, buf) = ux(Style::plain());
     let counts = Arc::new(Mutex::new(Counts::default()));
     let guard = ux.use_overlay(Box::new(Counting(std::sync::Arc::clone(&counts))));
-    assert_eq!(counts.lock().map(|c| c.render).unwrap_or(0), 1);
+    assert_eq!(counts.lock().map(|guard| guard.render).unwrap_or(0), 1);
 
     ux.notice(Color::Gray, "hello");
 
     let (clear, render) = counts
         .lock()
-        .map(|c| (c.clear, c.render))
+        .map(|guard| (guard.clear, guard.render))
         .unwrap_or_default();
     assert_eq!((clear, render), (1, 2));
     assert!(buf.text().contains("12:34:56  hello\n"));
 
     drop(guard);
-    let cleared = counts.lock().map(|c| c.clear).unwrap_or(0);
+    let cleared = counts.lock().map(|guard| guard.clear).unwrap_or(0);
     assert_eq!(cleared, 2);
     ux.notice(Color::Gray, "after");
-    assert_eq!(counts.lock().map(|c| c.render).unwrap_or(0), 2);
+    assert_eq!(counts.lock().map(|guard| guard.render).unwrap_or(0), 2);
 }
 
 #[test]
@@ -300,7 +300,7 @@ fn a_stale_overlay_guard_does_not_remove_a_newer_overlay() {
     let _new = ux.use_overlay(Box::new(Counting(std::sync::Arc::clone(&second))));
     drop(old);
     ux.notice(Color::Gray, "x");
-    assert_eq!(second.lock().map(|c| c.render).unwrap_or(0), 2);
+    assert_eq!(second.lock().map(|guard| guard.render).unwrap_or(0), 2);
 }
 
 #[test]
@@ -391,14 +391,14 @@ fn style_detection_follows_redirect_no_color_and_ascii() {
 #[test]
 fn every_component_has_a_bracketed_tag() {
     use Component::*;
-    for c in [
+    for component in [
         Mesh, Ipc, Hosts, Patch, Wrapper, Heartbeat, Relay, Terminal, Codec, Report, Update,
         VrcLog, YtDlp, Shutdown,
     ] {
-        let t = c.tag();
+        let text = component.tag();
         assert!(
-            t.starts_with('[') && t.ends_with(']') && t.len() > 2,
-            "{c:?}"
+            text.starts_with('[') && text.ends_with(']') && text.len() > 2,
+            "{component:?}"
         );
     }
     assert_eq!(YtDlp.tag(), "[yt-dlp]");
@@ -407,8 +407,8 @@ fn every_component_has_a_bracketed_tag() {
 
 #[test]
 fn resolve_outcome_lines_keep_their_columns() {
-    let (c, line) = console::resolve_outcome_line("*", &outcome(ResolveStatus::Resolved));
-    assert_eq!(c, Color::Green);
+    let (color, line) = console::resolve_outcome_line("*", &outcome(ResolveStatus::Resolved));
+    assert_eq!(color, Color::Green);
     assert_eq!(
         line,
         format!(
@@ -439,8 +439,8 @@ fn resolve_outcome_lines_keep_their_columns() {
         host: "a-very-long-host-name-that-overflows.example.com",
         ..outcome(ResolveStatus::Failed)
     };
-    let (c, line) = console::resolve_outcome_line("*", &failed);
-    assert_eq!(c, Color::Red);
+    let (color, line) = console::resolve_outcome_line("*", &failed);
+    assert_eq!(color, Color::Red);
     assert_eq!(
         line,
         format!(
@@ -454,8 +454,8 @@ fn resolve_outcome_lines_keep_their_columns() {
         reason: Some("all_configs_failed"),
         ..outcome(ResolveStatus::Local)
     };
-    let (c, line) = console::resolve_outcome_line("*", &local);
-    assert_eq!(c, Color::Green);
+    let (color, line) = console::resolve_outcome_line("*", &local);
+    assert_eq!(color, Color::Green);
     assert_eq!(
         line,
         format!(
@@ -465,17 +465,17 @@ fn resolve_outcome_lines_keep_their_columns() {
         )
     );
 
-    let (c, line) = console::resolve_outcome_line("*", &outcome(ResolveStatus::Fallback));
-    assert_eq!(c, Color::Yellow);
+    let (color, line) = console::resolve_outcome_line("*", &outcome(ResolveStatus::Fallback));
+    assert_eq!(color, Color::Yellow);
     assert!(line.starts_with("* [resolve] !!  fallback  "));
-    let (c, line) = console::resolve_outcome_line(
+    let (color, line) = console::resolve_outcome_line(
         "*",
         &Outcome {
             reason: Some(""),
             ..outcome(ResolveStatus::Unexpected)
         },
     );
-    assert_eq!(c, Color::DarkGray);
+    assert_eq!(color, Color::DarkGray);
     assert!(line.starts_with("* [resolve] ??  unknown   ") && line.ends_with("1.2s"));
 }
 
@@ -518,7 +518,7 @@ fn banner_pads_labels_and_flags_dev_mode() {
         ("logs", "C:\\logs".to_owned()),
         ("state root", "C:\\state".to_owned()),
     ];
-    let b = Banner {
+    let banner = Banner {
         version: "2026.10.14.0",
         channel: Some("nightly"),
         sha: "abc1234",
@@ -526,9 +526,9 @@ fn banner_pads_labels_and_flags_dev_mode() {
         dev: true,
         paths: &paths,
     };
-    let lines: Vec<String> = console::banner_lines(&b)
+    let lines: Vec<String> = console::banner_lines(&banner)
         .into_iter()
-        .map(|(_, l)| l)
+        .map(|(_, line)| line)
         .collect();
     assert_eq!(lines[1], "  VRCResolver 2026.10.14.0 (nightly)");
     assert!(lines[4].starts_with("  debug: on"));
@@ -538,12 +538,12 @@ fn banner_pads_labels_and_flags_dev_mode() {
     let quiet = Banner {
         channel: None,
         dev: false,
-        ..b
+        ..banner
     };
     let quiet: Vec<String> = console::banner_lines(&quiet)
         .into_iter()
-        .map(|(_, l)| l)
+        .map(|(_, line)| line)
         .collect();
     assert_eq!(quiet[1], "  VRCResolver 2026.10.14.0");
-    assert!(!quiet.iter().any(|l| l.contains("debug")));
+    assert!(!quiet.iter().any(|line| line.contains("debug")));
 }

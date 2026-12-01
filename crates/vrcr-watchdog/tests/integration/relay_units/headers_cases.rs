@@ -47,7 +47,7 @@ fn response_header_drop_list_matches() {
 #[test]
 fn request_headers_forward_everything_but_credentials_and_framing() {
     let mut src = HeaderMap::new();
-    for (k, v) in [
+    for (key, value) in [
         ("host", "localhost.youtube.com:1"),
         ("cookie", "a=b"),
         ("authorization", "Bearer x"),
@@ -58,7 +58,7 @@ fn request_headers_forward_everything_but_credentials_and_framing() {
         ("range", "bytes=10-"),
         ("user-agent", "AVProMobileVideo"),
     ] {
-        src.insert(k, HeaderValue::from_static(v));
+        src.insert(key, HeaderValue::from_static(value));
     }
     let out = forward_request_headers(&src);
     let names: Vec<&str> = out.keys().map(http::HeaderName::as_str).collect();

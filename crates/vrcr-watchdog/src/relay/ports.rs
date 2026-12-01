@@ -30,14 +30,14 @@ impl RelayPortManager {
     }
 
     pub fn initialize(&self) -> bool {
-        if let Err(e) = fs::create_dir_all(&self.state_root) {
+        if let Err(error) = fs::create_dir_all(&self.state_root) {
             self.ux.log_warn(
                 Component::Relay,
-                &format!("could not create {}: {e}", self.state_root.display()),
+                &format!("could not create {}: {error}", self.state_root.display()),
             );
         }
         let previous = self.read_previous_port();
-        if let Some(prev) = previous.filter(|p| claim_specific(*p)) {
+        if let Some(prev) = previous.filter(|position| claim_specific(*position)) {
             self.publish(prev);
             self.ux.log_write(
                 Component::Relay,
@@ -117,16 +117,21 @@ impl RelayPortManager {
 
     fn read_previous_port(&self) -> Option<u16> {
         let text = fs::read_to_string(self.state_root.join(LAST_PORT_FILE)).ok()?;
-        text.trim().parse::<u16>().ok().filter(|p| *p > 1024)
+        text.trim()
+            .parse::<u16>()
+            .ok()
+            .filter(|position| *position > 1024)
     }
 
     fn write_atomic(&self, name: &str, content: &str) {
         let path = self.state_root.join(name);
         let tmp = self.state_root.join(format!("{name}.tmp"));
         let result = fs::write(&tmp, content).and_then(|()| fs::rename(&tmp, &path));
-        if let Err(e) = result {
-            self.ux
-                .log_warn(Component::Relay, &format!("could not write {name}: {e}"));
+        if let Err(error) = result {
+            self.ux.log_warn(
+                Component::Relay,
+                &format!("could not write {name}: {error}"),
+            );
         }
     }
 }

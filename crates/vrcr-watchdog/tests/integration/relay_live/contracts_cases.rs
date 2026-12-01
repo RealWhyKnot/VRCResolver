@@ -4,10 +4,10 @@ use super::*;
 async fn thirty_back_to_back_plays_share_one_connection() {
     let harness = harness(None).await;
     let mut connection = Conn::open(harness.server.port()).await;
-    for i in 0..30 {
+    for index in 0..30 {
         let reply = connection
             .get(&play(
-                &format!("p{i}"),
+                &format!("p{index}"),
                 "video.mp4",
                 &upstream_url("full-20000", "video.mp4"),
             ))
@@ -15,7 +15,7 @@ async fn thirty_back_to_back_plays_share_one_connection() {
         assert_eq!(
             (reply.status, reply.body.len(), reply.complete),
             (200, 20000, true),
-            "play {i}"
+            "play {index}"
         );
     }
     assert_eq!(harness.script.seen_urls().len(), 30);

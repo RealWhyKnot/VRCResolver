@@ -25,8 +25,8 @@ const READ_ATTEMPTS: u32 = 3;
 const READ_RETRY_DELAY: Duration = Duration::from_millis(200);
 const DECLINED_REASON: &str = "UAC declined or write blocked";
 
-fn error_text(e: &io::Error) -> String {
-    format!("{:?}: {e}", e.kind())
+fn error_text(error: &io::Error) -> String {
+    format!("{:?}: {error}", error.kind())
 }
 
 pub fn read_bypass_state(path: &Path) -> Result<bool, String> {
@@ -34,9 +34,11 @@ pub fn read_bypass_state(path: &Path) -> Result<bool, String> {
     for attempt in 1..=READ_ATTEMPTS {
         match fs::read(path) {
             Ok(bytes) => return Ok(contains_bypass_entry(&String::from_utf8_lossy(&bytes))),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
-            Err(e) if e.kind() == io::ErrorKind::PermissionDenied => return Err(error_text(&e)),
-            Err(e) => last = error_text(&e),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+            Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+                return Err(error_text(&error));
+            }
+            Err(error) => last = error_text(&error),
         }
         if attempt < READ_ATTEMPTS {
             thread::sleep(READ_RETRY_DELAY);
@@ -53,12 +55,12 @@ pub fn run_add(path: &Path, ux: &Ux) -> i32 {
         .append(true)
         .create(true)
         .open(path)
-        .and_then(|mut f| write!(f, "\r\n{MARKER_IP} {GATEWAY_HOST} # VRCResolver\r\n"));
+        .and_then(|mut file| write!(file, "\r\n{MARKER_IP} {GATEWAY_HOST} # VRCResolver\r\n"));
     match appended {
         Ok(()) => 0,
-        Err(e) => {
+        Err(error) => {
             ux.event(vrcr_shared::console::Notice::HostsAddFailed);
-            ux.log_error(Component::Hosts, &format!("add failed: {e}"));
+            ux.log_error(Component::Hosts, &format!("add failed: {error}"));
             1
         }
     }
@@ -66,16 +68,19 @@ pub fn run_add(path: &Path, ux: &Ux) -> i32 {
 
 pub fn run_remove(path: &Path, ux: &Ux) -> i32 {
     let bytes = match fs::read(path) {
-        Ok(b) => b,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return 0,
-        Err(e) => {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return 0,
+        Err(error) => {
             ux.event(vrcr_shared::console::Notice::HostsRemoveFailed);
-            ux.log_error(Component::Hosts, &format!("remove failed: {e}"));
+            ux.log_error(Component::Hosts, &format!("remove failed: {error}"));
             return 1;
         }
     };
     let text = String::from_utf8_lossy(&bytes);
-    let kept: Vec<&str> = text.lines().filter(|l| !line_is_bypass_entry(l)).collect();
+    let kept: Vec<&str> = text
+        .lines()
+        .filter(|line| !line_is_bypass_entry(line))
+        .collect();
     if kept.len() == text.lines().count() {
         return 0;
     }
@@ -86,9 +91,9 @@ pub fn run_remove(path: &Path, ux: &Ux) -> i32 {
     }
     match fs::write(path, out) {
         Ok(()) => 0,
-        Err(e) => {
+        Err(error) => {
             ux.event(vrcr_shared::console::Notice::HostsRemoveFailed);
-            ux.log_error(Component::Hosts, &format!("remove failed: {e}"));
+            ux.log_error(Component::Hosts, &format!("remove failed: {error}"));
             1
         }
     }
@@ -175,13 +180,13 @@ impl HostsManager {
                     "Permission declined. The hosts entry was left unchanged.",
                 );
             }
-            Elevated::Failed(e) => {
+            Elevated::Failed(text) => {
                 if !repair {
                     self.ux
                         .event(vrcr_shared::console::Notice::HostsSetupLaunchFailed);
                 }
                 self.ux
-                    .log_warn(Component::Hosts, &format!("elevation error: {e}"));
+                    .log_warn(Component::Hosts, &format!("elevation error: {text}"));
             }
         }
         outcome
@@ -205,7 +210,10 @@ impl HostsManager {
         before_hosts: impl FnOnce() -> T,
         approve: &dyn Fn() -> bool,
     ) -> (T, Result<bool, SetupError>) {
-        let _guard = self.prompt.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = self
+            .prompt
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         if repair {
             self.declined.store(false, Ordering::Release);
         }
@@ -216,13 +224,15 @@ impl HostsManager {
         match self.read_state() {
             Ok(true) => return Ok(false),
             Ok(false) => {}
-            Err(e) => {
+            Err(text) => {
                 if !repair {
                     self.ux
                         .event(vrcr_shared::console::Notice::HostsSetupIncomplete);
                 }
-                self.ux
-                    .log_warn(Component::Hosts, &format!("could not read hosts file: {e}"));
+                self.ux.log_warn(
+                    Component::Hosts,
+                    &format!("could not read hosts file: {text}"),
+                );
                 return Err(SetupError::Failed);
             }
         }
@@ -323,14 +333,17 @@ impl HostsTicker {
     }
 
     pub fn tick(&self) {
-        let mut st = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        let mut st = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let present = match self.hosts.read_state() {
-            Ok(p) => p,
-            Err(e) => {
+            Ok(flag) => flag,
+            Err(text) => {
                 if st.last_present.is_some() {
                     self.ux.log_warn(
                         Component::Hosts,
-                        &format!("tick: hosts file unreadable ({e}) -- skipping check"),
+                        &format!("tick: hosts file unreadable ({text}) -- skipping check"),
                     );
                     st.last_present = None;
                 }
@@ -368,9 +381,9 @@ impl HostsTicker {
             st.last_present = Some(false);
         }
         let started = (self.now)();
-        if let Err(e) = self.hosts.ensure_entry() {
-            self.log.line(&format!("[hosts] re-add threw: {e}"));
-            self.give_up(&mut st, &e);
+        if let Err(text) = self.hosts.ensure_entry() {
+            self.log.line(&format!("[hosts] re-add threw: {text}"));
+            self.give_up(&mut st, &text);
             return;
         }
         if self.hosts.is_active() {
@@ -428,7 +441,9 @@ pub struct TickerHandle {
 
 impl TickerHandle {
     pub fn is_running(&self) -> bool {
-        self.thread.as_ref().is_some_and(|t| !t.is_finished())
+        self.thread
+            .as_ref()
+            .is_some_and(|handle| !handle.is_finished())
     }
 
     pub fn stop(mut self) {
@@ -437,8 +452,8 @@ impl TickerHandle {
 
     fn shutdown(&mut self) {
         drop(self.stop.take());
-        if let Some(t) = self.thread.take() {
-            let _ = t.join();
+        if let Some(handle) = self.thread.take() {
+            let _ = handle.join();
         }
     }
 }

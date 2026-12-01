@@ -15,8 +15,10 @@ use vrcr_shared::wire::{ResolveRequest, action, fallback, feature, feedback};
 use vrcr_watchdog::ipc::{Feedback, Ipc, Mesh, MeshResult};
 use vrcr_watchdog::mesh::{MeshClient, PROXY_HOST, connect::Phase};
 
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
+fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 fn request(id: &str) -> ResolveRequest {
@@ -32,11 +34,11 @@ async fn resolve(client: &MeshClient, id: &str, within: Duration) -> MeshResult 
     client
         .resolve(&request(id), Instant::now() + within)
         .await
-        .unwrap_or_else(|e| panic!("{e}"))
+        .unwrap_or_else(|error| panic!("{error}"))
 }
 
-fn ms(d: Duration) -> u128 {
-    d.as_millis()
+fn ms(duration: Duration) -> u128 {
+    duration.as_millis()
 }
 
 fn probing(
@@ -44,41 +46,48 @@ fn probing(
     probe_after: Duration,
     pong_deadline: Duration,
 ) -> crate::common::mesh::TestClient {
-    client_for(server, |c| {
-        c.stall_probe_after = probe_after;
-        c.stall_pong_deadline = pong_deadline;
+    client_for(server, |config| {
+        config.stall_probe_after = probe_after;
+        config.stall_pong_deadline = pong_deadline;
     })
 }
 
 fn sent_deadline(json: &str) -> i64 {
-    let v: Value = serde_json::from_str(json).unwrap_or_else(|e| panic!("{e}"));
-    v["wrapper_deadline_ms"]
+    let value: Value = serde_json::from_str(json).unwrap_or_else(|error| panic!("{error}"));
+    value["wrapper_deadline_ms"]
         .as_i64()
         .unwrap_or_else(|| panic!("no deadline in {json}"))
 }
 
 async fn connected(server: &Server) -> crate::common::mesh::TestClient {
-    let t = client_for(server, |_| {});
-    t.client.start();
-    wait_until(|| t.client.is_connected(), 5_000, "mesh connected").await;
-    wait_until(|| t.client.server_protocol_version() > 0, 5_000, "welcome").await;
-    t
+    let rig = client_for(server, |_| {});
+    rig.client.start();
+    wait_until(|| rig.client.is_connected(), 5_000, "mesh connected").await;
+    wait_until(
+        || rig.client.server_protocol_version() > 0,
+        5_000,
+        "welcome",
+    )
+    .await;
+    rig
 }
 
 async fn ipc_round_trip(client: &MeshClient, line: &str) -> Value {
     let ipc = Ipc::builder(Arc::new(client.clone()), Ux::sink(), Log::disabled()).build();
-    let (mut a, mut b) = tokio::io::duplex(1 << 20);
-    a.write_all(format!("{line}\n").as_bytes())
+    let (mut client_end, mut server_end) = tokio::io::duplex(1 << 20);
+    client_end
+        .write_all(format!("{line}\n").as_bytes())
         .await
-        .unwrap_or_else(|e| panic!("{e}"));
-    ipc.handle(&mut b).await;
-    drop(b);
+        .unwrap_or_else(|error| panic!("{error}"));
+    ipc.handle(&mut server_end).await;
+    drop(server_end);
     let mut out = String::new();
-    a.read_to_string(&mut out)
+    client_end
+        .read_to_string(&mut out)
         .await
-        .unwrap_or_else(|e| panic!("{e}"));
+        .unwrap_or_else(|error| panic!("{error}"));
     let first = out.lines().next().unwrap_or_else(|| panic!("no reply"));
-    serde_json::from_str(first).unwrap_or_else(|e| panic!("{e}: {first}"))
+    serde_json::from_str(first).unwrap_or_else(|error| panic!("{error}: {first}"))
 }
 
 fn request_line(wrapper_deadline_ms: Option<i32>) -> String {

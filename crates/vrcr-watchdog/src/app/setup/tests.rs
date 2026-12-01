@@ -19,13 +19,17 @@ struct TestCertificateStore {
 
 impl TlsHost for TestCertificateStore {
     fn store_certs(&self, _store: MachineStore) -> io::Result<Vec<Vec<u8>>> {
-        Ok(self.cert.lock().unwrap_or_else(|e| e.into_inner()).clone())
+        Ok(self
+            .cert
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone())
     }
 
     fn store_add(&self, _store: MachineStore, der: &[u8]) -> io::Result<()> {
         self.cert
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
             .push(der.to_vec());
         Ok(())
     }
@@ -49,9 +53,9 @@ impl TlsHost for TestCertificateStore {
     fn elevate(&self, args: &str) -> Elevated {
         self.prompts.fetch_add(1, Ordering::Relaxed);
         let der = hex::decode(args.split_whitespace().last().unwrap_or_default())
-            .unwrap_or_else(|e| panic!("{e}"));
+            .unwrap_or_else(|error| panic!("{error}"));
         self.store_add(MachineStore::Root, &der)
-            .unwrap_or_else(|e| panic!("{e}"));
+            .unwrap_or_else(|error| panic!("{error}"));
         Elevated::Exited(0)
     }
 
@@ -61,8 +65,8 @@ impl TlsHost for TestCertificateStore {
 }
 
 fn console() -> (Ux, NamedTempFile) {
-    let output = NamedTempFile::new().unwrap_or_else(|e| panic!("{e}"));
-    let writer = output.reopen().unwrap_or_else(|e| panic!("{e}"));
+    let output = NamedTempFile::new().unwrap_or_else(|error| panic!("{error}"));
+    let writer = output.reopen().unwrap_or_else(|error| panic!("{error}"));
     let ux = Ux::new(Box::new(writer), Style::plain(), String::new);
     (ux, output)
 }

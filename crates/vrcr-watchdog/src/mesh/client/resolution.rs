@@ -25,9 +25,9 @@ impl Inner {
                 _ = next.changed() => {
                     woke = false;
                 }
-                r = &mut *reply => {
-                    return match r {
-                        Ok(m) => LinkWait::Reply(m),
+                result = &mut *reply => {
+                    return match result {
+                        Ok(mesh_result) => LinkWait::Reply(mesh_result),
                         Err(_) => LinkWait::Gone,
                     };
                 }
@@ -50,9 +50,9 @@ impl Inner {
         loop {
             let window_start = Self::now();
             tokio::select! {
-                r = &mut *reply => {
-                    return match r {
-                        Ok(m) => ReplyWait::Got(m),
+                result = &mut *reply => {
+                    return match result {
+                        Ok(mesh_result) => ReplyWait::Got(mesh_result),
                         Err(_) => ReplyWait::Dropped,
                     };
                 }
@@ -79,7 +79,7 @@ impl Inner {
         let cid = req
             .correlation_id
             .clone()
-            .filter(|c| !c.is_empty())
+            .filter(|text| !text.is_empty())
             .unwrap_or_else(|| id.clone());
         lock(&self.inflight_cids).insert(id.clone(), cid);
         let _guard = PendingGuard {
@@ -104,7 +104,7 @@ impl Inner {
         let mut drops = 0u32;
         loop {
             let link = match self.wait_for_link(rx).await {
-                LinkWait::Reply(m) => return m,
+                LinkWait::Reply(mesh_result) => return mesh_result,
                 LinkWait::Gone => {
                     self.forget_pending(&id);
                     if sends > 0 {
@@ -117,8 +117,8 @@ impl Inner {
                 }
                 LinkWait::Ready(link) => link,
             };
-            if let Ok(m) = rx.try_recv() {
-                return m;
+            if let Ok(mesh_result) = rx.try_recv() {
+                return mesh_result;
             }
             if lock(&self.server).protocol_version >= 2
                 && req.protocol_version.is_none()
@@ -128,24 +128,24 @@ impl Inner {
             }
             req.wrapper_deadline_ms = Some(frames::wire_deadline_for(deadline, Self::now()));
             let payload = match serde_json::to_string(&*req) {
-                Ok(p) => p,
-                Err(e) => {
+                Ok(part) => part,
+                Err(error) => {
                     self.forget_pending(&id);
                     self.ux.log_warn(
                         Component::Mesh,
-                        &format!("request serialization failed id={id}: {e}"),
+                        &format!("request serialization failed id={id}: {error}"),
                     );
                     return frames::fallback_result(&id, fallback::INTERNAL_ERROR);
                 }
             };
             let sent = match self.send_text(&link, payload).await {
-                Ok(s) => s,
-                Err(e) => {
+                Ok(flag) => flag,
+                Err(text) => {
                     self.ux.log_warn(
                         Component::Mesh,
                         &format!(
                             "send failed id={id}{cid}: {}",
-                            crate::diagnostics::error_kind(&e)
+                            crate::diagnostics::error_kind(&text)
                         ),
                     );
                     false
@@ -154,8 +154,8 @@ impl Inner {
             if !sent {
                 let link_dropped = tokio::select! {
                     () = link.wait_down() => true,
-                    r = &mut *rx => {
-                        return r.unwrap_or_else(|_| frames::fallback_result(&id, fallback::SERVER_UNREACHABLE));
+                    result = &mut *rx => {
+                        return result.unwrap_or_else(|_| frames::fallback_result(&id, fallback::SERVER_UNREACHABLE));
                     }
                     () = sleep(self.cfg.reconnect_grace) => {
                         self.forget_pending(&id);
@@ -177,10 +177,10 @@ impl Inner {
                 ));
             }
             match self.wait_for_reply(&link, rx).await {
-                ReplyWait::Got(m) => return m,
+                ReplyWait::Got(mesh_result) => return mesh_result,
                 ReplyWait::Dropped => {
-                    if let Ok(m) = rx.try_recv() {
-                        return m;
+                    if let Ok(mesh_result) = rx.try_recv() {
+                        return mesh_result;
                     }
                 }
             }
@@ -209,7 +209,7 @@ impl Inner {
         if drained.is_empty() {
             return;
         }
-        drained.sort_by(|a, b| a.0.cmp(&b.0));
+        drained.sort_by(|first, right| first.0.cmp(&right.0));
         let ids: Vec<&str> = drained.iter().map(|(id, _)| id.as_str()).collect();
         let list = if ids.len() <= MAX_IDS_IN_LINE {
             ids.join(",")
@@ -263,9 +263,9 @@ impl Inner {
         let oldest = recent
             .iter()
             .min_by_key(|(_, (_, at))| *at)
-            .map(|(k, _)| k.clone());
-        if let Some(k) = oldest {
-            recent.remove(&k);
+            .map(|(key, _)| key.clone());
+        if let Some(key) = oldest {
+            recent.remove(&key);
         }
     }
 }

@@ -267,7 +267,10 @@ fn release_notes_cannot_rebuild_an_anchor_from_pieces() {
     ] {
         let notes = format_release_notes(body).unwrap_or_default();
         let lowered = notes.to_ascii_lowercase();
-        let squeezed: String = lowered.chars().filter(|c| !c.is_whitespace()).collect();
+        let squeezed: String = lowered
+            .chars()
+            .filter(|character| !character.is_whitespace())
+            .collect();
         assert!(!squeezed.contains("<a"), "{body:?} -> {notes:?}");
         assert!(!squeezed.contains("</a"), "{body:?} -> {notes:?}");
     }
@@ -323,12 +326,12 @@ fn release_notes_are_none_when_nothing_is_left() {
 
 #[test]
 fn release_notes_cap_the_line_count() {
-    let body: String = (1..=25).map(|n| format!("- item {n}\n")).collect();
+    let body: String = (1..=25).map(|count| format!("- item {count}\n")).collect();
     let notes = format_release_notes(&body).unwrap_or_default();
     assert_eq!(notes.lines().count(), update_dialog::MAX_NOTES_LINES);
     assert!(notes.ends_with("\u{2022} item 9\n\u{2026}"));
     assert!(!notes.contains("item 10"));
-    let exact: String = (1..=10).map(|n| format!("- item {n}\n")).collect();
+    let exact: String = (1..=10).map(|count| format!("- item {count}\n")).collect();
     let whole = format_release_notes(&exact).unwrap_or_default();
     assert!(whole.ends_with("\u{2022} item 10"));
     assert!(!whole.contains(update_dialog::ELLIPSIS));
@@ -336,11 +339,15 @@ fn release_notes_cap_the_line_count() {
 
 #[test]
 fn release_notes_do_not_end_on_a_blank_line_before_the_ellipsis() {
-    let body: String = (1..=5).map(|n| format!("Section {n}\n\n")).collect();
+    let body: String = (1..=5)
+        .map(|count| format!("Section {count}\n\n"))
+        .collect();
     let notes = format_release_notes(&body).unwrap_or_default();
     assert_eq!(notes.lines().count(), update_dialog::MAX_NOTES_LINES - 1);
     assert!(notes.ends_with("Section 5"));
-    let long: String = (1..=6).map(|n| format!("Section {n}\n\n")).collect();
+    let long: String = (1..=6)
+        .map(|count| format!("Section {count}\n\n"))
+        .collect();
     let capped = format_release_notes(&long).unwrap_or_default();
     assert!(capped.ends_with("Section 5\n\u{2026}"), "{capped:?}");
 }
@@ -386,7 +393,7 @@ fn release_notes_cut_multibyte_text_on_char_boundaries() {
 #[test]
 fn huge_release_bodies_stay_capped() {
     let body: String = (0..20_000)
-        .map(|n| format!("- change {n} with **bold** and [link](u)\n"))
+        .map(|count| format!("- change {count} with **bold** and [link](u)\n"))
         .collect();
     let notes = format_release_notes(&body).unwrap_or_default();
     assert!(notes.chars().count() <= update_dialog::MAX_NOTES_CHARS);

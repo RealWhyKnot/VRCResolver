@@ -52,13 +52,20 @@ impl Tracks {
     fn record(&mut self, play: &str, sample: &TimingSample) -> Switch {
         match relay_kind(sample) {
             RelayKind::Manifest => {
-                if let Some(media) = sample.media.filter(|m| m.live && m.target_ms > 0) {
+                if let Some(media) = sample
+                    .media
+                    .filter(|media_info| media_info.live && media_info.target_ms > 0)
+                {
                     self.track(play).target_ms = media.target_ms;
                 }
                 Switch::Stay
             }
             RelayKind::Segment => {
-                let Some(track) = self.entries.get_mut(play).filter(|t| t.target_ms > 0) else {
+                let Some(track) = self
+                    .entries
+                    .get_mut(play)
+                    .filter(|track| track.target_ms > 0)
+                else {
                     return Switch::Stay;
                 };
                 let Some(slow) = slower_than_playback(sample, track.target_ms) else {
@@ -68,7 +75,7 @@ impl Tracks {
                     track.recent.pop_front();
                 }
                 track.recent.push_back(slow);
-                let slow_count = track.recent.iter().filter(|s| **s).count();
+                let slow_count = track.recent.iter().filter(|flag| **flag).count();
                 let switch = if slow_count < SLOW_TO_SWITCH {
                     Switch::Stay
                 } else if track.direct {
@@ -105,7 +112,7 @@ impl SlowStreams {
         let switch = self
             .tracks
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
             .record(play, sample);
         let message = match switch {
             Switch::Stay => return false,
@@ -121,8 +128,11 @@ impl SlowStreams {
     }
 
     pub fn direct_origin(&self, play: &str, target: &str) -> Option<Url> {
-        let tracks = self.tracks.lock().unwrap_or_else(|e| e.into_inner());
-        if !tracks.entries.get(play).is_some_and(|t| t.direct) {
+        let tracks = self
+            .tracks
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if !tracks.entries.get(play).is_some_and(|track| track.direct) {
             return None;
         }
         drop(tracks);
@@ -130,8 +140,11 @@ impl SlowStreams {
     }
 
     pub fn give_up(&self, play: &str, ux: &Ux) {
-        let mut tracks = self.tracks.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(track) = tracks.entries.get_mut(play).filter(|t| t.direct) else {
+        let mut tracks = self
+            .tracks
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let Some(track) = tracks.entries.get_mut(play).filter(|track| track.direct) else {
             return;
         };
         track.direct = false;
@@ -161,8 +174,8 @@ pub fn origin_of(target: &str) -> Option<Url> {
     }
     let encoded = proxied
         .query_pairs()
-        .find(|(k, _)| k == "url")
-        .map(|(_, v)| v.into_owned())?;
+        .find(|(key, _)| key == "url")
+        .map(|(_, value)| value.into_owned())?;
     let decoded = URL_SAFE_NO_PAD.decode(encoded.trim_end_matches('=')).ok()?;
     let origin = Url::parse(std::str::from_utf8(&decoded).ok()?).ok()?;
     (origin.scheme() == "https" && origin.domain().is_some_and(direct_host)).then_some(origin)

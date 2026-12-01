@@ -43,8 +43,8 @@ pub struct ShutdownCoordinator {
     done: Mutex<Option<watch::Receiver<bool>>>,
 }
 
-pub fn panic_text(e: &tokio::task::JoinError) -> String {
-    if e.is_cancelled() {
+pub fn panic_text(error: &tokio::task::JoinError) -> String {
+    if error.is_cancelled() {
         return "cancelled".to_owned();
     }
     "panicked".to_owned()
@@ -56,10 +56,10 @@ pub async fn cancel_all(tasks: Vec<(CancellationToken, JoinHandle<()>)>) -> Resu
     }
     let mut result = Ok(());
     for (_, handle) in tasks {
-        if let Err(e) = handle.await
+        if let Err(error) = handle.await
             && result.is_ok()
         {
-            result = Err(panic_text(&e));
+            result = Err(panic_text(&error));
         }
     }
     result
@@ -84,13 +84,16 @@ impl ShutdownCoordinator {
     pub fn started(&self) -> bool {
         self.done
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
             .is_some()
     }
 
     pub fn run(&self, trigger: &str, fast: bool) -> impl Future<Output = ()> + Send + 'static {
         let mut rx = {
-            let mut guard = self.done.lock().unwrap_or_else(|e| e.into_inner());
+            let mut guard = self
+                .done
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
             match guard.as_ref() {
                 Some(rx) => rx.clone(),
                 None => {
@@ -138,13 +141,13 @@ impl Core {
         let restore = std::sync::Arc::clone(&self.restore);
         let reason = trigger.to_owned();
         let restored = match tokio::task::spawn_blocking(move || restore(&reason)).await {
-            Ok(Ok(r)) => r,
-            Ok(Err(e)) => {
-                self.log(&format!("tools restore threw {e}"));
+            Ok(Ok(flag)) => flag,
+            Ok(Err(text)) => {
+                self.log(&format!("tools restore threw {text}"));
                 false
             }
-            Err(e) => {
-                self.log(&format!("tools restore threw {}", panic_text(&e)));
+            Err(error) => {
+                self.log(&format!("tools restore threw {}", panic_text(&error)));
                 false
             }
         };
@@ -156,7 +159,7 @@ impl Core {
         let provider = std::sync::Arc::clone(&self.steps);
         let steps = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || provider()))
         {
-            Ok(s) => s,
+            Ok(shutdown_steps) => shutdown_steps,
             Err(_) => {
                 self.log("shutdown steps unavailable: panicked");
                 return;
@@ -183,8 +186,11 @@ impl Core {
         let task = tokio::spawn(async move { run().await });
         match tokio::time::timeout(budget, task).await {
             Ok(Ok(Ok(()))) => {}
-            Ok(Ok(Err(e))) => self.log(&format!("shutdown step {name} failed: {e}")),
-            Ok(Err(e)) => self.log(&format!("shutdown step {name} failed: {}", panic_text(&e))),
+            Ok(Ok(Err(text))) => self.log(&format!("shutdown step {name} failed: {text}")),
+            Ok(Err(error)) => self.log(&format!(
+                "shutdown step {name} failed: {}",
+                panic_text(&error)
+            )),
             Err(_) => self.log(&format!(
                 "shutdown step {name} took longer than {} ms; moving on",
                 budget.as_millis()

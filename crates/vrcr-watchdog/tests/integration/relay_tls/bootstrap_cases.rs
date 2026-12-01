@@ -12,38 +12,38 @@ fn elevation_outcomes_fall_back_to_http_with_the_csharp_messages() {
             "HTTPS elevation child still running after 60s -- falling back to HTTP.",
         ),
     ] {
-        let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+        let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
         let host = FakeHost::new(behaviour, &dir);
         let clock = ManualClock::utc(NOW);
-        let (m, out) = manager(&host, &clock);
-        assert!(m.ensure_ready(51234).is_none());
+        let (relay_tls, out) = manager(&host, &clock);
+        assert!(relay_tls.ensure_ready(51234).is_none());
         assert!(out.logs().contains(needle), "{}", out.logs());
     }
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let host = FakeHost::new(Behaviour::ExitCode(1), &dir);
     let clock = ManualClock::utc(NOW);
-    let (m, out) = manager(&host, &clock);
-    assert!(m.ensure_ready(51234).is_none());
+    let (relay_tls, out) = manager(&host, &clock);
+    assert!(relay_tls.ensure_ready(51234).is_none());
     assert!(!out.logs().contains("falling back"), "{}", out.logs());
 }
 
 #[test]
 fn privileged_ports_never_prompt() {
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let host = FakeHost::new(Behaviour::RunChild, &dir);
     let clock = ManualClock::utc(NOW);
-    let (m, _) = manager(&host, &clock);
-    assert!(m.ensure_ready(443).is_none());
+    let (relay_tls, _) = manager(&host, &clock);
+    assert!(relay_tls.ensure_ready(443).is_none());
     assert_eq!(host.elevations(), <[std::string::String; 0]>::default());
 }
 
 #[test]
 fn bootstrap_child_refuses_bad_input_without_touching_the_store() {
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let host = FakeHost::new(Behaviour::RunChild, &dir);
     let good = hex::encode(
         tls::generate(now())
-            .unwrap_or_else(|e| panic!("{e}"))
+            .unwrap_or_else(|error| panic!("{error}"))
             .cert_der,
     );
     let ca = hex::encode(custom_cert(
@@ -80,7 +80,7 @@ fn bootstrap_child_refuses_bad_input_without_touching_the_store() {
 
 #[test]
 fn removal_check_only_asks_for_elevation_when_something_is_left() {
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let mut host = FakeHost::new(Behaviour::RunChild, &dir);
     let foreign = custom_cert(
         "Some Vendor Root",
@@ -89,34 +89,35 @@ fn removal_check_only_asks_for_elevation_when_something_is_left() {
         ExtendedKeyUsagePurpose::ServerAuth,
     );
     host.seed(MachineStore::Root, foreign);
-    fs::create_dir_all(&host.paths.state_dir).unwrap_or_else(|e| panic!("{e}"));
+    fs::create_dir_all(&host.paths.state_dir).unwrap_or_else(|error| panic!("{error}"));
     fs::write(host.paths.state_dir.join("relay_last_port.txt"), "51234")
-        .unwrap_or_else(|e| panic!("{e}"));
+        .unwrap_or_else(|error| panic!("{error}"));
     assert!(!tls::needs_removal(&host, &host.paths));
     assert_eq!(tls::run_check(&host, &host.paths), tls::CHECK_CLEAN);
 
     host.seed(
         MachineStore::My,
         tls::generate(now())
-            .unwrap_or_else(|e| panic!("{e}"))
+            .unwrap_or_else(|error| panic!("{error}"))
             .cert_der,
     );
     assert_eq!(tls::run_check(&host, &host.paths), tls::CHECK_NEEDS_REMOVAL);
     host.stores
         .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
         .clear();
     assert!(!tls::needs_removal(&host, &host.paths));
 
-    fs::create_dir_all(&host.paths.program_data_root).unwrap_or_else(|e| panic!("{e}"));
+    fs::create_dir_all(&host.paths.program_data_root).unwrap_or_else(|error| panic!("{error}"));
     fs::write(host.paths.program_data_root.join(LEGACY_PFX_FILE), "x")
-        .unwrap_or_else(|e| panic!("{e}"));
+        .unwrap_or_else(|error| panic!("{error}"));
     assert!(tls::needs_removal(&host, &host.paths));
     fs::remove_file(host.paths.program_data_root.join(LEGACY_PFX_FILE))
-        .unwrap_or_else(|e| panic!("{e}"));
-    fs::create_dir_all(&host.paths.legacy_program_data_root).unwrap_or_else(|e| panic!("{e}"));
+        .unwrap_or_else(|error| panic!("{error}"));
+    fs::create_dir_all(&host.paths.legacy_program_data_root)
+        .unwrap_or_else(|error| panic!("{error}"));
     assert!(tls::needs_removal(&host, &host.paths));
-    fs::remove_dir(&host.paths.legacy_program_data_root).unwrap_or_else(|e| panic!("{e}"));
+    fs::remove_dir(&host.paths.legacy_program_data_root).unwrap_or_else(|error| panic!("{error}"));
     assert!(!tls::needs_removal(&host, &host.paths));
 
     host.store_read_fails = true;

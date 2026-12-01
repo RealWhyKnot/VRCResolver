@@ -16,12 +16,12 @@ use vrcr_uninstaller::{
 };
 
 fn tmp() -> tempfile::TempDir {
-    tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"))
+    tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"))
 }
 
 fn images(map: &[(u32, Option<&str>)]) -> HashMap<u32, Option<PathBuf>> {
     map.iter()
-        .map(|(pid, p)| (*pid, p.map(PathBuf::from)))
+        .map(|(pid, part)| (*pid, part.map(PathBuf::from)))
         .collect()
 }
 
@@ -79,8 +79,8 @@ impl Fake {
         }
     }
 
-    fn event(&self, e: String) {
-        self.events.borrow_mut().push(e);
+    fn event(&self, text: String) {
+        self.events.borrow_mut().push(text);
     }
 
     fn out(&self) -> String {
@@ -182,7 +182,7 @@ impl Host for Fake {
         }
         fs::remove_file(path)
             .map(|()| true)
-            .map_err(|e| format!("remove fixture file: {e}"))
+            .map_err(|error| format!("remove fixture file: {error}"))
     }
 
     fn remove_empty_dir(&self, dir: &Path) -> bool {
@@ -215,9 +215,9 @@ struct Install {
 
 fn put(path: &Path, text: &str) {
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).unwrap_or_else(|e| panic!("{e}"));
+        fs::create_dir_all(parent).unwrap_or_else(|error| panic!("{error}"));
     }
-    fs::write(path, text).unwrap_or_else(|e| panic!("{e}"));
+    fs::write(path, text).unwrap_or_else(|error| panic!("{error}"));
 }
 
 fn install(with_watchdog: bool) -> Install {
@@ -261,9 +261,9 @@ fn self_delete_cmd(inst: &Install) -> String {
 
 fn entries(dir: &Path) -> Vec<String> {
     let mut names: Vec<String> = fs::read_dir(dir)
-        .unwrap_or_else(|e| panic!("{e}"))
+        .unwrap_or_else(|error| panic!("{error}"))
         .filter_map(Result::ok)
-        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
         .collect();
     names.sort();
     names

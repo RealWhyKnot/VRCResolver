@@ -10,7 +10,7 @@ fn thumbprint_is_uppercase_sha1() {
 
 #[test]
 fn disable_switch_accepts_one_or_true() {
-    for (v, expected) in [
+    for (value, expected) in [
         (Some("1"), true),
         (Some("true"), true),
         (Some("TRUE"), true),
@@ -19,6 +19,6 @@ fn disable_switch_accepts_one_or_true() {
         (Some(""), false),
         (None, false),
     ] {
-        assert_eq!(tls::disabled_value(v), expected, "{v:?}");
+        assert_eq!(tls::disabled_value(value), expected, "{value:?}");
     }
 }

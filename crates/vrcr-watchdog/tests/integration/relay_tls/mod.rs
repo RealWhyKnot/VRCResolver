@@ -44,10 +44,14 @@ fn capture_ux() -> (Ux, Capture) {
 }
 
 fn custom_cert(cn: &str, sans: &[&str], ca: bool, eku: ExtendedKeyUsagePurpose) -> Vec<u8> {
-    let key = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).unwrap_or_else(|e| panic!("{e}"));
-    let mut params =
-        CertificateParams::new(sans.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>())
-            .unwrap_or_else(|e| panic!("{e}"));
+    let key =
+        KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).unwrap_or_else(|error| panic!("{error}"));
+    let mut params = CertificateParams::new(
+        sans.iter()
+            .map(|text| (*text).to_owned())
+            .collect::<Vec<_>>(),
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
     let mut dn = DistinguishedName::new();
     dn.push(DnType::CommonName, cn);
     params.distinguished_name = dn;
@@ -61,7 +65,7 @@ fn custom_cert(cn: &str, sans: &[&str], ca: bool, eku: ExtendedKeyUsagePurpose) 
     params.not_after = rcgen::date_time_ymd(2030, 9, 1);
     params
         .self_signed(&key)
-        .unwrap_or_else(|e| panic!("{e}"))
+        .unwrap_or_else(|error| panic!("{error}"))
         .der()
         .to_vec()
 }
@@ -107,7 +111,7 @@ impl FakeHost {
     fn certs(&self, store: MachineStore) -> Vec<Vec<u8>> {
         self.stores
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
             .get(store.name())
             .cloned()
             .unwrap_or_default()
@@ -116,7 +120,7 @@ impl FakeHost {
     fn seed(&self, store: MachineStore, der: Vec<u8>) {
         self.stores
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
             .entry(store.name())
             .or_default()
             .push(der);
@@ -125,7 +129,7 @@ impl FakeHost {
     fn elevations(&self) -> Vec<String> {
         self.elevations
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone()
     }
 }
@@ -139,7 +143,7 @@ impl TlsHost for FakeHost {
     }
 
     fn store_add(&self, store: MachineStore, der: &[u8]) -> io::Result<()> {
-        if !self.certs(store).iter().any(|c| c == der) {
+        if !self.certs(store).iter().any(|bytes| bytes == der) {
             self.seed(store, der.to_vec());
         }
         Ok(())
@@ -150,10 +154,13 @@ impl TlsHost for FakeHost {
         store: MachineStore,
         remove: &dyn Fn(&[u8]) -> bool,
     ) -> io::Result<usize> {
-        let mut stores = self.stores.lock().unwrap_or_else(|e| e.into_inner());
+        let mut stores = self
+            .stores
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let list = stores.entry(store.name()).or_default();
         let before = list.len();
-        list.retain(|c| !remove(c));
+        list.retain(|bytes| !remove(bytes));
         let removed = before - list.len();
         drop(stores);
         Ok(removed)
@@ -161,20 +168,20 @@ impl TlsHost for FakeHost {
 
     fn protect(&self, data: &[u8]) -> io::Result<Vec<u8>> {
         let mut out = b"sealed:".to_vec();
-        out.extend(data.iter().map(|b| b ^ 0x5A));
+        out.extend(data.iter().map(|byte| byte ^ 0x5A));
         Ok(out)
     }
 
     fn unprotect(&self, data: &[u8]) -> io::Result<Vec<u8>> {
         data.strip_prefix(b"sealed:")
-            .map(|d| d.iter().map(|b| b ^ 0x5A).collect())
+            .map(|bytes| bytes.iter().map(|byte| byte ^ 0x5A).collect())
             .ok_or_else(|| io::Error::other("not sealed"))
     }
 
     fn elevate(&self, args: &str) -> Elevated {
         self.elevations
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
             .push(args.to_owned());
         match self.behaviour {
             Behaviour::RunChild => {
@@ -186,7 +193,7 @@ impl TlsHost for FakeHost {
             Behaviour::ExitOkWithoutTrust => Elevated::Exited(0),
             Behaviour::Declined => Elevated::Declined,
             Behaviour::TimedOut => Elevated::TimedOut,
-            Behaviour::ExitCode(c) => Elevated::Exited(c),
+            Behaviour::ExitCode(count) => Elevated::Exited(count),
         }
     }
 
@@ -196,7 +203,7 @@ impl TlsHost for FakeHost {
         }
         self.deleted_bindings
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
             .push(port);
         Ok(())
     }
@@ -214,23 +221,23 @@ async fn https_get(port: u16, sni: &str, root: &[u8], path: &str) -> String {
     let mut roots = rustls::RootCertStore::empty();
     roots
         .add(rustls::pki_types::CertificateDer::from(root.to_vec()))
-        .unwrap_or_else(|e| panic!("{e}"));
+        .unwrap_or_else(|error| panic!("{error}"));
     let config = rustls::ClientConfig::builder_with_provider(Arc::new(
         rustls::crypto::ring::default_provider(),
     ))
     .with_safe_default_protocol_versions()
-    .unwrap_or_else(|e| panic!("{e}"))
+    .unwrap_or_else(|error| panic!("{error}"))
     .with_root_certificates(roots)
     .with_no_client_auth();
     let connector = tokio_rustls::TlsConnector::from(Arc::new(config));
     let tcp = TcpStream::connect((Ipv4Addr::LOCALHOST, port))
         .await
-        .unwrap_or_else(|e| panic!("{e}"));
-    let name = ServerName::try_from(sni.to_owned()).unwrap_or_else(|e| panic!("{e}"));
+        .unwrap_or_else(|error| panic!("{error}"));
+    let name = ServerName::try_from(sni.to_owned()).unwrap_or_else(|error| panic!("{error}"));
     let mut tls = connector
         .connect(name, tcp)
         .await
-        .unwrap_or_else(|e| panic!("{sni}: {e}"));
+        .unwrap_or_else(|error| panic!("{sni}: {error}"));
     tls.write_all(
         format!(
             "GET {path} HTTP/1.1\r\nHost: localhost.youtube.com:{port}\r\nConnection: close\r\n\r\n"
@@ -238,7 +245,7 @@ async fn https_get(port: u16, sni: &str, root: &[u8], path: &str) -> String {
         .as_bytes(),
     )
     .await
-    .unwrap_or_else(|e| panic!("{e}"));
+    .unwrap_or_else(|error| panic!("{error}"));
     let mut out = Vec::new();
     let _ = tls.read_to_end(&mut out).await;
     String::from_utf8_lossy(&out).into_owned()

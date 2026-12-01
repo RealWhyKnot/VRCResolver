@@ -6,8 +6,8 @@ use vrcr_shared::console::Style;
 use super::*;
 
 fn console() -> (Ux, NamedTempFile) {
-    let output = NamedTempFile::new().unwrap_or_else(|e| panic!("{e}"));
-    let writer = output.reopen().unwrap_or_else(|e| panic!("{e}"));
+    let output = NamedTempFile::new().unwrap_or_else(|error| panic!("{error}"));
+    let writer = output.reopen().unwrap_or_else(|error| panic!("{error}"));
     let ux = Ux::new(Box::new(writer), Style::plain(), String::new);
     (ux, output)
 }

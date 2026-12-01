@@ -23,19 +23,19 @@ fn capture_ux() -> (Ux, Capture) {
 }
 
 fn args(list: &[&str]) -> Vec<String> {
-    list.iter().map(|s| (*s).to_owned()).collect()
+    list.iter().map(|text| (*text).to_owned()).collect()
 }
 
 #[test]
 fn build_info_defaults_match_the_csharp_build_constants() {
-    let b = BuildInfo::new("2026.10.14.0", None, Some("  "), None, "rustc 1.99.0");
-    assert_eq!(b.version, "2026.10.14.0");
-    assert_eq!(b.sha, "<unknown>");
-    assert_eq!(b.build_time, "<unknown>");
-    assert_eq!(b.channel, Channel::Dev);
-    assert!(b.dev);
-    assert_eq!(b.channel_label(), Some("dev"));
-    assert_eq!(b.runtime, "rustc 1.99.0");
+    let build_info = BuildInfo::new("2026.10.14.0", None, Some("  "), None, "rustc 1.99.0");
+    assert_eq!(build_info.version, "2026.10.14.0");
+    assert_eq!(build_info.sha, "<unknown>");
+    assert_eq!(build_info.build_time, "<unknown>");
+    assert_eq!(build_info.channel, Channel::Dev);
+    assert!(build_info.dev);
+    assert_eq!(build_info.channel_label(), Some("dev"));
+    assert_eq!(build_info.runtime, "rustc 1.99.0");
 
     let release = BuildInfo::new(
         "1.2.3.4",
@@ -58,9 +58,9 @@ fn nightly_and_unknown_channels_turn_debug_on() {
     assert!(nightly.dev);
     assert_eq!(nightly.channel_label(), Some("nightly"));
     for raw in [None, Some(""), Some("false"), Some("beta")] {
-        let b = BuildInfo::new("v", None, None, raw, "r");
-        assert_eq!(b.channel, Channel::Dev, "{raw:?}");
-        assert!(b.dev, "{raw:?}");
+        let build_info = BuildInfo::new("v", None, None, raw, "r");
+        assert_eq!(build_info.channel, Channel::Dev, "{raw:?}");
+        assert!(build_info.dev, "{raw:?}");
     }
     assert!(!BuildInfo::new("v", None, None, Some("RELEASE"), "r").dev);
 }
@@ -107,7 +107,7 @@ fn legacy_program_data_sits_beside_the_current_root() {
 
 #[test]
 fn shutdown_budgets_follow_the_csharp_order() {
-    let names: Vec<&str> = STEP_BUDGETS.iter().map(|(n, _)| *n).collect();
+    let names: Vec<&str> = STEP_BUDGETS.iter().map(|(name, _)| *name).collect();
     assert_eq!(
         names,
         vec![
@@ -176,7 +176,10 @@ impl World {
 
 fn held_names(instance: &Instance<FakeMutex>) -> Vec<String> {
     match instance {
-        Instance::Acquired(held) => held.iter().map(|m| m.name.clone()).collect(),
+        Instance::Acquired(held) => held
+            .iter()
+            .map(|fake_mutex| fake_mutex.name.clone())
+            .collect(),
         other => panic!("expected the lock, got {other:?}"),
     }
 }
@@ -184,7 +187,7 @@ fn held_names(instance: &Instance<FakeMutex>) -> Vec<String> {
 #[test]
 fn single_instance_takes_both_global_mutexes() {
     let world = World::new();
-    let (instance, local) = app::acquire_instance(|n| world.create(n));
+    let (instance, local) = app::acquire_instance(|name| world.create(name));
     assert!(!local);
     assert_eq!(
         held_names(&instance),
@@ -201,7 +204,7 @@ fn single_instance_takes_both_global_mutexes() {
 fn access_denied_on_global_falls_back_to_session_local_names() {
     let mut world = World::new();
     world.denied = vec![wire::WATCHDOG_MUTEX];
-    let (instance, local) = app::acquire_instance(|n| world.create(n));
+    let (instance, local) = app::acquire_instance(|name| world.create(name));
     assert!(local);
     assert_eq!(
         held_names(&instance),
@@ -213,7 +216,7 @@ fn access_denied_on_global_falls_back_to_session_local_names() {
 
     let mut world = World::new();
     world.denied = vec![legacy::WATCHDOG_MUTEX];
-    let (instance, local) = app::acquire_instance(|n| world.create(n));
+    let (instance, local) = app::acquire_instance(|name| world.create(name));
     assert!(local);
     assert_eq!(
         held_names(&instance),
@@ -229,7 +232,7 @@ fn a_running_watchdog_or_legacy_proxy_blocks_startup() {
     for busy in [wire::WATCHDOG_MUTEX, legacy::WATCHDOG_MUTEX] {
         let mut world = World::new();
         world.held = vec![busy];
-        let (instance, _) = app::acquire_instance(|n| world.create(n));
+        let (instance, _) = app::acquire_instance(|name| world.create(name));
         assert!(matches!(instance, Instance::AlreadyRunning), "{busy}");
         assert_eq!(world.created.borrow().len(), 2);
     }
@@ -239,10 +242,10 @@ fn a_running_watchdog_or_legacy_proxy_blocks_startup() {
 fn unexpected_mutex_errors_fail_without_retrying_local() {
     let mut world = World::new();
     world.broken = vec![wire::WATCHDOG_MUTEX];
-    let (instance, local) = app::acquire_instance(|n| world.create(n));
+    let (instance, local) = app::acquire_instance(|name| world.create(name));
     assert!(!local);
     match instance {
-        Instance::Failed(e) => assert!(e.contains("broken"), "{e}"),
+        Instance::Failed(text) => assert!(text.contains("broken"), "{text}"),
         other => panic!("{other:?}"),
     }
     assert_eq!(
@@ -258,8 +261,8 @@ fn ports(dir: &TempDir, ux: &Ux) -> RelayPortManager {
 }
 
 fn server_tls() -> ServerTls {
-    let material = tls::generate(SystemTime::now()).unwrap_or_else(|e| panic!("{e}"));
-    Some(tls::server_config(&material).unwrap_or_else(|e| panic!("{e}")))
+    let material = tls::generate(SystemTime::now()).unwrap_or_else(|error| panic!("{error}"));
+    Some(tls::server_config(&material).unwrap_or_else(|error| panic!("{error}")))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -274,7 +277,7 @@ fn scheme_file(dir: &TempDir) -> String {
 
 #[tokio::test]
 async fn relay_starts_https_when_the_cert_is_ready() {
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let (ux, out) = capture_ux();
     let ports = ports(&dir, &ux);
     let port = ports.current_port();
@@ -303,7 +306,7 @@ async fn relay_starts_https_when_the_cert_is_ready() {
 
 #[tokio::test]
 async fn https_disabled_never_asks_for_a_cert() {
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let (ux, _out) = capture_ux();
     let ports = ports(&dir, &ux);
     let asked = RefCell::new(0);
@@ -324,13 +327,13 @@ async fn https_disabled_never_asks_for_a_cert() {
     )
     .await;
     assert_eq!(*asked.borrow(), 0);
-    assert_eq!(started.map(|(_, s)| s), Some("http"));
+    assert_eq!(started.map(|(_, text)| text), Some("http"));
     assert_eq!(scheme_file(&dir), "http");
 }
 
 #[tokio::test]
 async fn failed_https_bind_retries_http_on_the_same_port() {
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let (ux, out) = capture_ux();
     let ports = ports(&dir, &ux);
     let port = ports.current_port();
@@ -386,7 +389,7 @@ async fn failed_https_bind_retries_http_on_the_same_port() {
 
 #[tokio::test]
 async fn busy_port_moves_to_a_fresh_one() {
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let (ux, out) = capture_ux();
     let ports = ports(&dir, &ux);
     let first = ports.current_port();
@@ -433,7 +436,7 @@ async fn busy_port_moves_to_a_fresh_one() {
 
 #[tokio::test]
 async fn relay_that_never_starts_unpublishes_the_port() {
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let (ux, _out) = capture_ux();
     let ports = ports(&dir, &ux);
     assert!(dir.path().join(PORT_FILE).exists());
@@ -483,19 +486,23 @@ fn crash_snapshot_matches_the_csharp_layout() {
 
 #[test]
 fn wrapper_hashes_are_staged_into_the_state_root() {
-    let install = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
-    let state = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let install = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
+    let state = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let root = state.path().join("vrcresolver");
-    assert!(!app::stage_wrapper_hashes(install.path(), &root).unwrap_or_else(|e| panic!("{e}")));
+    assert!(
+        !app::stage_wrapper_hashes(install.path(), &root).unwrap_or_else(|error| panic!("{error}"))
+    );
     assert!(!root.exists());
 
-    fs::create_dir_all(install.path().join("data")).unwrap_or_else(|e| panic!("{e}"));
+    fs::create_dir_all(install.path().join("data")).unwrap_or_else(|error| panic!("{error}"));
     fs::write(
         install.path().join("data").join(app::WRAPPER_HASHES),
         "abc\n",
     )
-    .unwrap_or_else(|e| panic!("{e}"));
-    assert!(app::stage_wrapper_hashes(install.path(), &root).unwrap_or_else(|e| panic!("{e}")));
+    .unwrap_or_else(|error| panic!("{error}"));
+    assert!(
+        app::stage_wrapper_hashes(install.path(), &root).unwrap_or_else(|error| panic!("{error}"))
+    );
     assert_eq!(
         fs::read_to_string(root.join(app::WRAPPER_HASHES)).unwrap_or_default(),
         "abc\n"

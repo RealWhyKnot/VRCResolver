@@ -133,10 +133,10 @@ fn winget_failures_classify_by_output_tokens() {
 fn required_list_pins_the_hevc_fallback_order_and_matches_the_wire_list() {
     let hevc = codec::REQUIRED
         .iter()
-        .find(|c| c.probe == "h265")
+        .find(|codec| codec.probe == "h265")
         .unwrap_or_else(|| panic!("no hevc"));
     assert_eq!(hevc.store_ids, ["9NMZLZ57R3T7", "9N4WGH0Z6VHQ"]);
-    let mut probes: Vec<&str> = codec::REQUIRED.iter().map(|c| c.probe).collect();
+    let mut probes: Vec<&str> = codec::REQUIRED.iter().map(|codec| codec.probe).collect();
     probes.sort_unstable();
     let mut wire_list = wire::EXTENSION_BACKED_VIDEO_CODECS.to_vec();
     wire_list.sort_unstable();
@@ -175,7 +175,7 @@ fn report_messages_say_when_the_retry_happens() {
 
 #[test]
 fn capabilities_refresh_logs_and_stores_the_probe() {
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let log_path = dir.path().join("w.log");
     let results = Arc::new(Mutex::new(VecDeque::from([
         None,

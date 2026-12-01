@@ -10,12 +10,12 @@ use windows_sys::Win32::System::Threading::{
 
 use super::{MemoryStatus, ProcessUsage};
 
-fn ticks(t: &FILETIME) -> u64 {
-    (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime)
+fn ticks(filetime: &FILETIME) -> u64 {
+    (u64::from(filetime.dwHighDateTime) << 32) | u64::from(filetime.dwLowDateTime)
 }
 
-fn wide(s: &str) -> Vec<u16> {
-    s.encode_utf16().chain(std::iter::once(0)).collect()
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
 pub fn process_usage() -> Option<ProcessUsage> {
@@ -39,7 +39,7 @@ pub fn process_usage() -> Option<ProcessUsage> {
     let mut handles = 0u32;
     // SAFETY: process is the current-process handle and handles is a live writable u32.
     let handles_ok = unsafe { GetProcessHandleCount(process, &mut handles) } != 0;
-    let bytes = |v: usize| u64::try_from(v).unwrap_or(u64::MAX);
+    let bytes = |number: usize| u64::try_from(number).unwrap_or(u64::MAX);
     Some(ProcessUsage {
         cpu_100ns: ticks(&kernel).saturating_add(ticks(&user)),
         working_set: if mem_ok { bytes(mem.WorkingSetSize) } else { 0 },

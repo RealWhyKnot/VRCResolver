@@ -42,7 +42,10 @@ pub trait Mesh: Send + Sync + 'static {
 
 pub fn caller_opted_into_v2(req: &ResolveRequest) -> bool {
     req.protocol_version.is_some()
-        || req.correlation_id.as_deref().is_some_and(|c| !c.is_empty())
+        || req
+            .correlation_id
+            .as_deref()
+            .is_some_and(|text| !text.is_empty())
         || req.accept_protocols.is_some()
         || req.accept_codecs.is_some()
         || req.max_audio_channels.is_some()
@@ -50,5 +53,5 @@ pub fn caller_opted_into_v2(req: &ResolveRequest) -> bool {
         || req
             .vrchat_format_arg
             .as_deref()
-            .is_some_and(|f| !f.is_empty())
+            .is_some_and(|field| !field.is_empty())
 }

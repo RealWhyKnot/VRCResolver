@@ -130,13 +130,16 @@ impl RelayServer {
             _ => None,
         };
         let listener = match TcpListener::bind((Ipv4Addr::LOCALHOST, cfg.port)).await {
-            Ok(l) => l,
-            Err(e) => {
+            Ok(listener) => listener,
+            Err(error) => {
                 deps.ux.log_error(
                     Component::Relay,
-                    &format!("listener failed on port {} scheme={scheme}: {e}", cfg.port),
+                    &format!(
+                        "listener failed on port {} scheme={scheme}: {error}",
+                        cfg.port
+                    ),
                 );
-                return Err(e);
+                return Err(error);
             }
         };
         let local_addr = listener.local_addr()?;
@@ -207,7 +210,7 @@ async fn accept_loop(inner: Arc<Inner>, listener: TcpListener) {
     loop {
         let accepted = tokio::select! {
             () = inner.shutdown.cancelled() => return,
-            a = listener.accept() => a,
+            result = listener.accept() => result,
         };
         match accepted {
             Ok((stream, _)) => {
@@ -217,11 +220,11 @@ async fn accept_loop(inner: Arc<Inner>, listener: TcpListener) {
                     serve_connection(conn, stream).await;
                 });
             }
-            Err(e) => {
+            Err(error) => {
                 inner.connection_failure(
                     &inner.next_id("accept"),
                     Instant::now(),
-                    &format!("accept_{:?}", e.kind()),
+                    &format!("accept_{:?}", error.kind()),
                 );
                 tokio::select! {
                     () = inner.shutdown.cancelled() => return,
@@ -240,7 +243,7 @@ async fn serve_connection(inner: Arc<Inner>, stream: TcpStream) {
         Some(acceptor) => {
             let handshake = tokio::select! {
                 () = abort.cancelled() => return,
-                r = tokio::time::timeout(inner.header_deadline, acceptor.accept(stream)) => r,
+                result = tokio::time::timeout(inner.header_deadline, acceptor.accept(stream)) => result,
             };
             match handshake {
                 Ok(Ok(tls)) => drive(inner, TokioIo::new(tls), abort).await,
@@ -274,8 +277,8 @@ where
         .serve_connection(io, service);
     tokio::select! {
         () = abort.cancelled() => {}
-        r = conn => {
-            if let Err(error) = r && error.is_parse() { inner.connection_failure(&connection_id, started, "http_parse_failed"); }
+        result = conn => {
+            if let Err(error) = result && error.is_parse() { inner.connection_failure(&connection_id, started, "http_parse_failed"); }
         }
     }
 }
@@ -404,18 +407,18 @@ fn status_only(status: StatusCode) -> Response<Body> {
     resp
 }
 
-fn never(n: Infallible) -> io::Error {
-    match n {}
+fn never(impossible: Infallible) -> io::Error {
+    match impossible {}
 }
 
-fn ms(d: Duration) -> i64 {
-    i64::try_from(d.as_millis()).unwrap_or(i64::MAX)
+fn ms(duration: Duration) -> i64 {
+    i64::try_from(duration.as_millis()).unwrap_or(i64::MAX)
 }
 
 pub fn query_value(raw_query: &str, key: &str) -> Option<String> {
     url::form_urlencoded::parse(raw_query.as_bytes())
-        .find(|(k, _)| k.eq_ignore_ascii_case(key))
-        .map(|(_, v)| v.into_owned())
+        .find(|(name, _)| name.eq_ignore_ascii_case(key))
+        .map(|(_, value)| value.into_owned())
 }
 
 impl Inner {
@@ -508,7 +511,7 @@ impl Inner {
                 || sample
                     .failure
                     .as_deref()
-                    .is_some_and(|f| !f.trim().is_empty());
+                    .is_some_and(|field| !field.trim().is_empty());
             perf.record_relay(
                 kind,
                 failed,

@@ -2,99 +2,108 @@ use super::*;
 
 #[test]
 fn resolution_is_stored_for_the_current_url_and_confirms() {
-    let r = Rig::new().with_gate();
-    let mut m = r.monitor();
-    r.feed(&mut m, &format!("[AVProVideo] Opening {PLAYBACK}\n"));
-    r.clock.advance(ms(1500));
-    r.feed(&mut m, "[Always] [Video Playback] Switched to 1920x1080\n");
-    assert_eq!(m.observed_delivered_height(PLAYBACK, r.now()), Some(1080));
+    let rig = Rig::new().with_gate();
+    let mut log_monitor = rig.monitor();
+    rig.feed(
+        &mut log_monitor,
+        &format!("[AVProVideo] Opening {PLAYBACK}\n"),
+    );
+    rig.clock.advance(ms(1500));
+    rig.feed(
+        &mut log_monitor,
+        "[Always] [Video Playback] Switched to 1920x1080\n",
+    );
     assert_eq!(
-        r.sink.all(),
+        log_monitor.observed_delivered_height(PLAYBACK, rig.now()),
+        Some(1080)
+    );
+    assert_eq!(
+        rig.sink.all(),
         vec![(PLAYBACK.to_owned(), feedback::PLAYING, 1500, Some(1080))]
     );
 }
 
 #[test]
 fn partial_lines_wait_for_the_rest() {
-    let r = Rig::new();
-    let mut m = r.monitor();
+    let rig = Rig::new();
+    let mut log_monitor = rig.monitor();
     let first = "https://us1.vrcresolver.com/api/proxy/manifest.m3u8?q=first";
     let second = "https://us1.vrcresolver.com/api/proxy/manifest.m3u8?q=second";
-    r.feed(
-        &mut m,
+    rig.feed(
+        &mut log_monitor,
         &format!(
             "{}\n2026.10.11 10:00:05 Debug      -  [AVProVideo] Opening https://us1.vrcresolver.com/api/proxy/mani",
             opening(first)
         ),
     );
-    assert_eq!(m.last_opened_url(), Some(first));
-    r.feed(
-        &mut m,
+    assert_eq!(log_monitor.last_opened_url(), Some(first));
+    rig.feed(
+        &mut log_monitor,
         "fest.m3u8?q=second (offset 0) with API MediaFoundation\r\n",
     );
-    assert_eq!(m.last_opened_url(), Some(second));
+    assert_eq!(log_monitor.last_opened_url(), Some(second));
 }
 
 #[test]
 fn a_multibyte_character_split_across_reads_survives() {
-    let r = Rig::new();
-    let mut m = r.monitor();
+    let rig = Rig::new();
+    let mut log_monitor = rig.monitor();
     let line = format!("[AVProVideo] Opening {PLAYBACK}&t=\u{00e9}\n");
     let bytes = line.as_bytes();
     let cut = bytes.len() - 2;
-    m.process_bytes(&bytes[..cut], r.now());
-    assert_eq!(m.last_opened_url(), None);
-    m.process_bytes(&bytes[cut..], r.now());
+    log_monitor.process_bytes(&bytes[..cut], rig.now());
+    assert_eq!(log_monitor.last_opened_url(), None);
+    log_monitor.process_bytes(&bytes[cut..], rig.now());
     assert_eq!(
-        m.last_opened_url(),
+        log_monitor.last_opened_url(),
         Some(format!("{PLAYBACK}&t=\u{00e9}").as_str())
     );
 }
 
 #[test]
 fn poll_waits_for_a_line_the_game_is_still_writing() {
-    let r = Rig::new();
-    let mut logs = LogDir::new(r.dir.path());
-    let mut m = r.monitor();
+    let rig = Rig::new();
+    let mut logs = LogDir::new(rig.dir.path());
+    let mut log_monitor = rig.monitor();
     let url = "https://us1.vrcresolver.com/api/proxy/manifest.m3u8?q=a";
     let log = logs.write(
         "output_log_a.txt",
         "2026.10.11 10:00:00 Debug      -  boot\n",
     );
-    r.clock.advance(secs(10));
-    m.poll_once(r.now());
+    rig.clock.advance(secs(10));
+    log_monitor.poll_once(rig.now());
     logs.append(
         &log,
         "2026.10.11 10:00:05 Debug      -  [AVProVideo] Opening https://us1.vrcresolver.com/api/proxy/mani",
     );
-    r.clock.advance(secs(10));
-    m.poll_once(r.now());
-    assert_eq!(m.last_opened_url(), None);
+    rig.clock.advance(secs(10));
+    log_monitor.poll_once(rig.now());
+    assert_eq!(log_monitor.last_opened_url(), None);
     logs.append(&log, "fest.m3u8?q=a (offset 0) with API MediaFoundation\n");
-    r.clock.advance(secs(10));
-    m.poll_once(r.now());
-    assert_eq!(m.last_opened_url(), Some(url));
+    rig.clock.advance(secs(10));
+    log_monitor.poll_once(rig.now());
+    assert_eq!(log_monitor.last_opened_url(), Some(url));
 }
 
 #[test]
 fn repeated_failures_on_our_urls_open_the_gate() {
-    let r = Rig::new().with_gate();
-    let m = r.monitor();
-    m.mark_playback_failure("https://us1.vrcresolver.com/api/proxy/manifest.m3u8?q=a");
-    m.mark_playback_failure("https://us1.vrcresolver.com/api/proxy/manifest.m3u8?q=b");
-    assert!(!r.gate_open());
-    m.mark_playback_failure("https://node1.whyknot.dev/api/proxy/manifest.m3u8?q=c");
-    assert!(r.gate_open());
-    assert!(r.out.logs().contains(
+    let rig = Rig::new().with_gate();
+    let log_monitor = rig.monitor();
+    log_monitor.mark_playback_failure("https://us1.vrcresolver.com/api/proxy/manifest.m3u8?q=a");
+    log_monitor.mark_playback_failure("https://us1.vrcresolver.com/api/proxy/manifest.m3u8?q=b");
+    assert!(!rig.gate_open());
+    log_monitor.mark_playback_failure("https://node1.whyknot.dev/api/proxy/manifest.m3u8?q=c");
+    assert!(rig.gate_open());
+    assert!(rig.out.logs().contains(
         "resolver paused -- 3 different videos failed to play; VRChat's own resolver takes over while things recover"
     ));
 
-    let r = Rig::new().with_gate();
-    let m = r.monitor();
-    for v in ["a", "b", "c"] {
-        m.mark_playback_failure(&format!("https://cdn.example.com/video-{v}.mp4"));
+    let rig = Rig::new().with_gate();
+    let log_monitor = rig.monitor();
+    for value in ["a", "b", "c"] {
+        log_monitor.mark_playback_failure(&format!("https://cdn.example.com/video-{value}.mp4"));
     }
-    assert!(!r.gate_open());
+    assert!(!rig.gate_open());
 }
 
 #[test]
@@ -107,84 +116,90 @@ fn observed_resolution_resets_the_streak_but_engine_selection_does_not() {
         ),
         ("[Always] [Video Playback] Switched to 1920x1080\n", false),
     ] {
-        let r = Rig::new().with_gate();
-        let mut m = r.monitor();
-        m.mark_playback_failure(&format!("{PLAYBACK}1"));
-        m.mark_playback_failure(&format!("{PLAYBACK}2"));
-        r.feed(&mut m, &format!("[AVProVideo] Opening {PLAYBACK}\n{line}"));
-        m.mark_playback_failure(&format!("{PLAYBACK}3"));
-        m.mark_playback_failure(&format!("{PLAYBACK}4"));
-        assert_eq!(r.gate_open(), opens_gate, "{line}");
+        let rig = Rig::new().with_gate();
+        let mut log_monitor = rig.monitor();
+        log_monitor.mark_playback_failure(&format!("{PLAYBACK}1"));
+        log_monitor.mark_playback_failure(&format!("{PLAYBACK}2"));
+        rig.feed(
+            &mut log_monitor,
+            &format!("[AVProVideo] Opening {PLAYBACK}\n{line}"),
+        );
+        log_monitor.mark_playback_failure(&format!("{PLAYBACK}3"));
+        log_monitor.mark_playback_failure(&format!("{PLAYBACK}4"));
+        assert_eq!(rig.gate_open(), opens_gate, "{line}");
     }
 }
 
 #[test]
 fn failure_feedback_carries_the_delivered_height() {
-    let r = Rig::new();
-    let mut m = r.monitor();
-    r.feed(
-        &mut m,
+    let rig = Rig::new();
+    let mut log_monitor = rig.monitor();
+    rig.feed(
+        &mut log_monitor,
         &format!("[AVProVideo] Opening {PLAYBACK}\nSwitched to 1920x1080\n"),
     );
-    r.feed(
-        &mut m,
+    rig.feed(
+        &mut log_monitor,
         &format!("[AVProVideo] Opening {PLAYBACK}\n[AVProVideo] Error: Loading failed\n"),
     );
-    let all = r.sink.all();
+    let all = rig.sink.all();
     assert_eq!(
-        all.last().map(|f| (f.1, f.3)),
+        all.last().map(|file| (file.1, file.3)),
         Some((feedback::LOAD_FAILURE, Some(1080)))
     );
 }
 
 #[test]
 fn trust_gateway_urls_are_reported_by_their_target() {
-    let r = Rig::new().with_gate();
-    let mut m = r.monitor();
+    let rig = Rig::new().with_gate();
+    let mut log_monitor = rig.monitor();
     let policy = FirstPartyPolicy::default();
     let local =
         trust_gateway::build(&policy, 51234, PLAYBACK, Some("s1"), "http").unwrap_or_default();
     assert!(local.starts_with("http://localhost.youtube.com:51234/play/s1/manifest"));
-    assert_eq!(m.canonical(&local), PLAYBACK);
+    assert_eq!(log_monitor.canonical(&local), PLAYBACK);
     assert_eq!(
-        m.canonical("https://cdn.example.com/a.mp4"),
+        log_monitor.canonical("https://cdn.example.com/a.mp4"),
         "https://cdn.example.com/a.mp4"
     );
-    r.feed(
-        &mut m,
+    rig.feed(
+        &mut log_monitor,
         &format!("[AVProVideo] Opening {local}\n[AVProVideo] Error: Loading failed\n"),
     );
-    assert_eq!(r.sink.all()[0].0, PLAYBACK);
+    assert_eq!(rig.sink.all()[0].0, PLAYBACK);
 }
 
 #[test]
 fn delivered_heights_are_capped() {
-    let r = Rig::new();
-    let mut m = r.monitor();
-    for i in 0..70 {
-        r.clock.advance(ms(10));
-        r.feed(
-            &mut m,
-            &format!("[AVProVideo] Opening https://us1.vrcresolver.com/api/proxy/v.m3u8?q={i}\nSwitched to 640x360\n"),
+    let rig = Rig::new();
+    let mut log_monitor = rig.monitor();
+    for index in 0..70 {
+        rig.clock.advance(ms(10));
+        rig.feed(
+            &mut log_monitor,
+            &format!("[AVProVideo] Opening https://us1.vrcresolver.com/api/proxy/v.m3u8?q={index}\nSwitched to 640x360\n"),
         );
     }
-    let now = r.now();
+    let now = rig.now();
     let kept = (0..70)
-        .filter(|i| {
-            m.observed_delivered_height(
-                &format!("https://us1.vrcresolver.com/api/proxy/v.m3u8?q={i}"),
-                now,
-            )
-            .is_some()
+        .filter(|index| {
+            log_monitor
+                .observed_delivered_height(
+                    &format!("https://us1.vrcresolver.com/api/proxy/v.m3u8?q={index}"),
+                    now,
+                )
+                .is_some()
         })
         .count();
     assert_eq!(kept, vrclog::MAX_DELIVERED_HEIGHT_ENTRIES);
     assert!(
-        m.observed_delivered_height("https://us1.vrcresolver.com/api/proxy/v.m3u8?q=0", now)
+        log_monitor
+            .observed_delivered_height("https://us1.vrcresolver.com/api/proxy/v.m3u8?q=0", now)
             .is_none()
     );
     assert!(
-        m.observed_delivered_height("https://us1.vrcresolver.com/api/proxy/v.m3u8?q=69", now)
+        log_monitor
+            .observed_delivered_height("https://us1.vrcresolver.com/api/proxy/v.m3u8?q=69", now)
             .is_some()
     );
 }
@@ -219,19 +234,19 @@ fn system_line_lists_hardware_and_settings() {
 
 #[test]
 fn startup_phases_name_each_step_and_the_total() {
-    let mut p = Phases::start();
-    p.mark("settings");
+    let mut phases = Phases::start();
+    phases.mark("settings");
     std::thread::sleep(Duration::from_millis(5));
-    p.mark("relay");
-    assert_eq!(p.names(), vec!["settings", "relay"]);
-    let line = p.line();
+    phases.mark("relay");
+    assert_eq!(phases.names(), vec!["settings", "relay"]);
+    let line = phases.line();
     assert!(line.starts_with("[startup] phases settings="), "{line}");
     assert!(line.contains("ms relay="), "{line}");
     let total: u128 = line
         .rsplit("total=")
         .next()
-        .and_then(|t| t.strip_suffix("ms"))
-        .and_then(|t| t.parse().ok())
+        .and_then(|text| text.strip_suffix("ms"))
+        .and_then(|text| text.parse().ok())
         .unwrap_or_else(|| panic!("{line}"));
     assert!(total >= 5, "{line}");
 }
@@ -239,10 +254,16 @@ fn startup_phases_name_each_step_and_the_total() {
 #[cfg(windows)]
 #[test]
 fn process_usage_reads_this_process() {
-    let u = vrcr_shared::win::process_usage().unwrap_or_else(|| panic!("no usage"));
-    assert!(u.working_set > 0 && u.peak_working_set >= u.working_set);
-    assert!(u.private_bytes > 0 && u.handles > 0);
-    let m = vrcr_shared::win::memory_status().unwrap_or_else(|| panic!("no memory status"));
-    assert!(m.total > 0 && m.available <= m.total);
-    assert!(vrcr_shared::win::cpu_name().is_some_and(|n| !n.is_empty() && !n.contains('\0')));
+    let process_usage = vrcr_shared::win::process_usage().unwrap_or_else(|| panic!("no usage"));
+    assert!(
+        process_usage.working_set > 0
+            && process_usage.peak_working_set >= process_usage.working_set
+    );
+    assert!(process_usage.private_bytes > 0 && process_usage.handles > 0);
+    let memory_status =
+        vrcr_shared::win::memory_status().unwrap_or_else(|| panic!("no memory status"));
+    assert!(memory_status.total > 0 && memory_status.available <= memory_status.total);
+    assert!(
+        vrcr_shared::win::cpu_name().is_some_and(|name| !name.is_empty() && !name.contains('\0'))
+    );
 }

@@ -29,12 +29,12 @@ pub fn stop(ops: &dyn ProcessOps, pid: u32) -> bool {
 pub fn pids_named(processes: &[ProcessInfo], stems: &[&str], own_pid: u32) -> Vec<u32> {
     processes
         .iter()
-        .filter(|p| p.pid != own_pid)
-        .filter(|p| {
-            let stem = win::process_stem(&p.exe);
-            stems.iter().any(|s| stem.eq_ignore_ascii_case(s))
+        .filter(|process_info| process_info.pid != own_pid)
+        .filter(|process_info| {
+            let stem = win::process_stem(&process_info.exe);
+            stems.iter().any(|text| stem.eq_ignore_ascii_case(text))
         })
-        .map(|p| p.pid)
+        .map(|process_info| process_info.pid)
         .collect()
 }
 
@@ -44,7 +44,7 @@ pub fn helper_main(args: &[String]) -> Option<i32> {
     }
     let sent = args
         .get(1)
-        .and_then(|p| p.parse::<u32>().ok())
+        .and_then(|part| part.parse::<u32>().ok())
         .is_some_and(win::send_console_ctrl_c);
     Some(if sent { 0 } else { 1 })
 }

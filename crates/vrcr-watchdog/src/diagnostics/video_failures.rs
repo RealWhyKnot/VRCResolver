@@ -60,7 +60,7 @@ impl PlaybackLog {
         let mut failures = self
             .video_failures
             .lock()
-            .unwrap_or_else(|e| e.into_inner());
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let key = key(url);
         for entry in &mut failures.entries {
             if entry.aliases.contains(&key) {
@@ -73,7 +73,7 @@ impl PlaybackLog {
         let mut failures = self
             .video_failures
             .lock()
-            .unwrap_or_else(|e| e.into_inner());
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let entry = failures.entry(source, now);
         entry.aliases = HashSet::from([key(source), key(resolved)]);
         drop(failures);
@@ -86,7 +86,7 @@ impl PlaybackLog {
         let mut failures = self
             .video_failures
             .lock()
-            .unwrap_or_else(|e| e.into_inner());
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let entry = failures.entry(url, now);
         let first = !std::mem::replace(&mut entry.reported, true);
         drop(failures);

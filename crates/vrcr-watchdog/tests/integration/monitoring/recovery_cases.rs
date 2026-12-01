@@ -43,7 +43,7 @@ fn load_failures(rig: &Rig) -> usize {
     rig.sink
         .all()
         .iter()
-        .filter(|f| f.1 == feedback::LOAD_FAILURE)
+        .filter(|file| file.1 == feedback::LOAD_FAILURE)
         .count()
 }
 
@@ -265,13 +265,13 @@ fn three_different_videos_failing_still_pause_the_resolver() {
     let rig = Rig::new().with_cache().with_gate();
     let emitted = emitted(&rig);
     let mut monitor = watching(&rig, &emitted);
-    for n in 1..=3 {
-        let playback = format!("{PLAYBACK}{n}");
+    for count in 1..=3 {
+        let playback = format!("{PLAYBACK}{count}");
         emitted.remember(
             &playback,
             &Origin {
-                source_url: format!("https://virtualfilm.institute/watch?v=clip{n}"),
-                correlation_id: Some(format!("req-{n}")),
+                source_url: format!("https://virtualfilm.institute/watch?v=clip{count}"),
+                correlation_id: Some(format!("req-{count}")),
             },
         );
         fail_at_open(&rig, &mut monitor, &playback);

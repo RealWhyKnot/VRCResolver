@@ -5,12 +5,14 @@ fn second_caller_shares_the_run_and_waits_for_the_restore() {
     let rig = ShutdownRig::new();
     let gate = Arc::new((Mutex::new(false), std::sync::Condvar::new()));
     let wait = std::sync::Arc::clone(&gate);
-    let c = rig.coordinator(
+    let shutdown_coordinator = rig.coordinator(
         move |_| {
-            let (m, cv) = &*wait;
-            let mut open = lock(m);
+            let (flag, cv) = &*wait;
+            let mut open = lock(flag);
             while !*open {
-                open = cv.wait(open).unwrap_or_else(|e| e.into_inner());
+                open = cv
+                    .wait(open)
+                    .unwrap_or_else(|poisoned| poisoned.into_inner());
             }
             drop(open);
             Ok(true)
@@ -18,27 +20,27 @@ fn second_caller_shares_the_run_and_waits_for_the_restore() {
         Vec::new,
     );
     rt().block_on(async {
-        let first = c.run("ctrl-c", false);
-        let second = c.run("quit", false);
+        let first = shutdown_coordinator.run("ctrl-c", false);
+        let second = shutdown_coordinator.run("quit", false);
         let second = tokio::spawn(second);
         tokio::time::sleep(Duration::from_millis(150)).await;
         assert!(!second.is_finished());
         {
-            let (m, cv) = &*gate;
-            *lock(m) = true;
+            let (flag, cv) = &*gate;
+            *lock(flag) = true;
             cv.notify_all();
         }
         tokio::time::timeout(GENEROUS, second)
             .await
-            .unwrap_or_else(|e| panic!("{e}"))
-            .unwrap_or_else(|e| panic!("{e}"));
+            .unwrap_or_else(|elapsed| panic!("{elapsed}"))
+            .unwrap_or_else(|error| panic!("{error}"));
         tokio::time::timeout(GENEROUS, first)
             .await
-            .unwrap_or_else(|e| panic!("{e}"));
+            .unwrap_or_else(|elapsed| panic!("{elapsed}"));
     });
     let lines = rig.lines();
     assert!(lines.contains(&"shutdown trigger=ctrl-c".to_owned()));
-    assert!(!lines.iter().any(|l| l.contains("quit")));
+    assert!(!lines.iter().any(|line| line.contains("quit")));
 }
 
 #[test]
@@ -88,31 +90,31 @@ fn fast_shutdown_restores_and_skips_steps() {
     let rig = ShutdownRig::new();
     let restored = Arc::new(AtomicBool::new(false));
     let ran = Arc::new(AtomicBool::new(false));
-    let (r, s) = (
+    let (restored_flag, ran_flag) = (
         std::sync::Arc::clone(&restored),
         std::sync::Arc::clone(&ran),
     );
-    let c = rig.coordinator(
+    let shutdown_coordinator = rig.coordinator(
         move |_| {
-            r.store(true, Ordering::SeqCst);
+            restored_flag.store(true, Ordering::SeqCst);
             Ok(true)
         },
         move || {
-            let s = std::sync::Arc::clone(&s);
+            let ran_flag = std::sync::Arc::clone(&ran_flag);
             vec![ShutdownStep::new(
                 "terminal",
                 Duration::from_secs(1),
                 move || async move {
-                    s.store(true, Ordering::SeqCst);
+                    ran_flag.store(true, Ordering::SeqCst);
                     Ok(())
                 },
             )]
         },
     );
     rt().block_on(async {
-        tokio::time::timeout(GENEROUS, c.run("console-close", true))
+        tokio::time::timeout(GENEROUS, shutdown_coordinator.run("console-close", true))
             .await
-            .unwrap_or_else(|e| panic!("{e}"));
+            .unwrap_or_else(|elapsed| panic!("{elapsed}"));
     });
     assert!(restored.load(Ordering::SeqCst));
     assert!(!ran.load(Ordering::SeqCst));
@@ -127,8 +129,8 @@ fn restore_failure_is_logged_and_steps_still_run() {
     for restore_errors in [false, true] {
         let rig = ShutdownRig::new();
         let ran = Arc::new(AtomicBool::new(false));
-        let s = std::sync::Arc::clone(&ran);
-        let c = rig.coordinator(
+        let shared_ran = std::sync::Arc::clone(&ran);
+        let shutdown_coordinator = rig.coordinator(
             move |_| {
                 if restore_errors {
                     Err("PermissionDenied: tools locked".to_owned())
@@ -137,21 +139,21 @@ fn restore_failure_is_logged_and_steps_still_run() {
                 }
             },
             move || {
-                let s = std::sync::Arc::clone(&s);
+                let shared_ran = std::sync::Arc::clone(&shared_ran);
                 vec![ShutdownStep::new(
                     "ipc",
                     Duration::from_secs(1),
                     move || async move {
-                        s.store(true, Ordering::SeqCst);
+                        shared_ran.store(true, Ordering::SeqCst);
                         Ok(())
                     },
                 )]
             },
         );
         rt().block_on(async {
-            tokio::time::timeout(GENEROUS, c.run("quit", false))
+            tokio::time::timeout(GENEROUS, shutdown_coordinator.run("quit", false))
                 .await
-                .unwrap_or_else(|e| panic!("{e}"));
+                .unwrap_or_else(|elapsed| panic!("{elapsed}"));
         });
         assert!(ran.load(Ordering::SeqCst));
         let lines = rig.lines();
@@ -159,7 +161,7 @@ fn restore_failure_is_logged_and_steps_still_run() {
         assert_eq!(
             lines
                 .iter()
-                .any(|l| l.contains("tools restore threw") && l.contains("tools locked")),
+                .any(|line| line.contains("tools restore threw") && line.contains("tools locked")),
             restore_errors
         );
     }
@@ -169,25 +171,25 @@ fn restore_failure_is_logged_and_steps_still_run() {
 fn restore_panic_is_logged_and_steps_still_run() {
     let rig = ShutdownRig::new();
     let ran = Arc::new(AtomicBool::new(false));
-    let s = std::sync::Arc::clone(&ran);
-    let c = rig.coordinator(
+    let shared_ran = std::sync::Arc::clone(&ran);
+    let shutdown_coordinator = rig.coordinator(
         |_| panic!("boom"),
         move || {
-            let s = std::sync::Arc::clone(&s);
+            let shared_ran = std::sync::Arc::clone(&shared_ran);
             vec![ShutdownStep::new(
                 "ipc",
                 Duration::from_secs(1),
                 move || async move {
-                    s.store(true, Ordering::SeqCst);
+                    shared_ran.store(true, Ordering::SeqCst);
                     Ok(())
                 },
             )]
         },
     );
     rt().block_on(async {
-        tokio::time::timeout(GENEROUS, c.run("quit", false))
+        tokio::time::timeout(GENEROUS, shutdown_coordinator.run("quit", false))
             .await
-            .unwrap_or_else(|e| panic!("{e}"));
+            .unwrap_or_else(|elapsed| panic!("{elapsed}"));
     });
     assert!(ran.load(Ordering::SeqCst));
     assert!(
@@ -200,18 +202,18 @@ fn restore_panic_is_logged_and_steps_still_run() {
 fn step_over_budget_does_not_block_later_steps() {
     let rig = ShutdownRig::new();
     let later = Arc::new(AtomicBool::new(false));
-    let s = std::sync::Arc::clone(&later);
-    let c = rig.coordinator(
+    let shared_later = std::sync::Arc::clone(&later);
+    let shutdown_coordinator = rig.coordinator(
         |_| Ok(true),
         move || {
-            let s = std::sync::Arc::clone(&s);
+            let shared_later = std::sync::Arc::clone(&shared_later);
             vec![
                 ShutdownStep::new("mesh", Duration::from_millis(100), std::future::pending),
                 ShutdownStep::new(
                     "resolve-cache",
                     Duration::from_secs(1),
                     move || async move {
-                        s.store(true, Ordering::SeqCst);
+                        shared_later.store(true, Ordering::SeqCst);
                         Ok(())
                     },
                 ),
@@ -220,9 +222,9 @@ fn step_over_budget_does_not_block_later_steps() {
     );
     let clock = Instant::now();
     rt().block_on(async {
-        tokio::time::timeout(GENEROUS, c.run("quit", false))
+        tokio::time::timeout(GENEROUS, shutdown_coordinator.run("quit", false))
             .await
-            .unwrap_or_else(|e| panic!("{e}"));
+            .unwrap_or_else(|elapsed| panic!("{elapsed}"));
     });
     assert!(later.load(Ordering::SeqCst));
     assert!(clock.elapsed() < Duration::from_secs(2));
@@ -238,11 +240,11 @@ fn step_over_budget_does_not_block_later_steps() {
 fn failing_or_panicking_steps_do_not_block_later_steps() {
     let rig = ShutdownRig::new();
     let later = Arc::new(AtomicBool::new(false));
-    let s = std::sync::Arc::clone(&later);
-    let c = rig.coordinator(
+    let shared_later = std::sync::Arc::clone(&later);
+    let shutdown_coordinator = rig.coordinator(
         |_| Ok(true),
         move || {
-            let s = std::sync::Arc::clone(&s);
+            let shared_later = std::sync::Arc::clone(&shared_later);
             vec![
                 ShutdownStep::new("relay", Duration::from_secs(1), || async {
                     Err("listener gone".to_owned())
@@ -251,16 +253,16 @@ fn failing_or_panicking_steps_do_not_block_later_steps() {
                     panic!("bad")
                 }),
                 ShutdownStep::new("mesh", Duration::from_secs(1), move || async move {
-                    s.store(true, Ordering::SeqCst);
+                    shared_later.store(true, Ordering::SeqCst);
                     Ok(())
                 }),
             ]
         },
     );
     rt().block_on(async {
-        tokio::time::timeout(GENEROUS, c.run("quit", false))
+        tokio::time::timeout(GENEROUS, shutdown_coordinator.run("quit", false))
             .await
-            .unwrap_or_else(|e| panic!("{e}"));
+            .unwrap_or_else(|elapsed| panic!("{elapsed}"));
     });
     assert!(later.load(Ordering::SeqCst));
     let lines = rig.lines();
@@ -272,20 +274,20 @@ fn failing_or_panicking_steps_do_not_block_later_steps() {
 fn spent_budget_skips_the_remaining_steps() {
     let rig = ShutdownRig::new();
     let ran = Arc::new(AtomicBool::new(false));
-    let s = std::sync::Arc::clone(&ran);
-    let c = rig
+    let shared_ran = std::sync::Arc::clone(&ran);
+    let shutdown_coordinator = rig
         .coordinator(
             |_| {
                 std::thread::sleep(Duration::from_millis(80));
                 Ok(true)
             },
             move || {
-                let s = std::sync::Arc::clone(&s);
+                let shared_ran = std::sync::Arc::clone(&shared_ran);
                 vec![ShutdownStep::new(
                     "ipc",
                     Duration::from_secs(1),
                     move || async move {
-                        s.store(true, Ordering::SeqCst);
+                        shared_ran.store(true, Ordering::SeqCst);
                         Ok(())
                     },
                 )]
@@ -293,9 +295,9 @@ fn spent_budget_skips_the_remaining_steps() {
         )
         .with_total_budget(Duration::from_millis(50));
     rt().block_on(async {
-        tokio::time::timeout(GENEROUS, c.run("quit", false))
+        tokio::time::timeout(GENEROUS, shutdown_coordinator.run("quit", false))
             .await
-            .unwrap_or_else(|e| panic!("{e}"));
+            .unwrap_or_else(|elapsed| panic!("{elapsed}"));
     });
     assert!(!ran.load(Ordering::SeqCst));
     assert!(
@@ -308,18 +310,18 @@ fn spent_budget_skips_the_remaining_steps() {
 fn shutdown_before_steps_exist_still_restores_with_the_trigger() {
     let rig = ShutdownRig::new();
     let reason = Arc::new(Mutex::new(String::new()));
-    let r = std::sync::Arc::clone(&reason);
-    let c = rig.coordinator(
+    let shared_reason = std::sync::Arc::clone(&reason);
+    let shutdown_coordinator = rig.coordinator(
         move |why| {
-            *lock(&r) = why.to_owned();
+            *lock(&shared_reason) = why.to_owned();
             Ok(true)
         },
         Vec::new,
     );
     rt().block_on(async {
-        tokio::time::timeout(GENEROUS, c.run("ctrl-c", false))
+        tokio::time::timeout(GENEROUS, shutdown_coordinator.run("ctrl-c", false))
             .await
-            .unwrap_or_else(|e| panic!("{e}"));
+            .unwrap_or_else(|elapsed| panic!("{elapsed}"));
     });
     assert_eq!(*lock(&reason), "ctrl-c");
     assert_eq!(
@@ -333,35 +335,35 @@ fn steps_are_read_when_the_shutdown_starts() {
     let rig = ShutdownRig::new();
     let registered = Arc::new(AtomicBool::new(false));
     let ran = Arc::new(AtomicBool::new(false));
-    let (reg, s) = (
+    let (reg, shared_ran) = (
         std::sync::Arc::clone(&registered),
         std::sync::Arc::clone(&ran),
     );
-    let c = rig.coordinator(
+    let shutdown_coordinator = rig.coordinator(
         |_| Ok(true),
         move || {
             if !reg.load(Ordering::SeqCst) {
                 return Vec::new();
             }
-            let s = std::sync::Arc::clone(&s);
+            let shared_ran = std::sync::Arc::clone(&shared_ran);
             vec![ShutdownStep::new(
                 "heartbeat",
                 Duration::from_secs(1),
                 move || async move {
-                    s.store(true, Ordering::SeqCst);
+                    shared_ran.store(true, Ordering::SeqCst);
                     Ok(())
                 },
             )]
         },
     );
     registered.store(true, Ordering::SeqCst);
-    assert!(!c.started());
+    assert!(!shutdown_coordinator.started());
     rt().block_on(async {
-        tokio::time::timeout(GENEROUS, c.run("quit", false))
+        tokio::time::timeout(GENEROUS, shutdown_coordinator.run("quit", false))
             .await
-            .unwrap_or_else(|e| panic!("{e}"));
+            .unwrap_or_else(|elapsed| panic!("{elapsed}"));
     });
-    assert!(c.started());
+    assert!(shutdown_coordinator.started());
     assert!(ran.load(Ordering::SeqCst));
 }
 
@@ -371,14 +373,14 @@ fn cancel_all_stops_every_task_even_when_one_panicked() {
     let second = CancellationToken::new();
     let result = rt().block_on(async {
         let first = CancellationToken::new();
-        let a = first.clone();
+        let first_token = first.clone();
         let failing = tokio::spawn(async move {
-            a.cancelled().await;
+            first_token.cancelled().await;
             panic!("boom");
         });
-        let (b, seen) = (second.clone(), std::sync::Arc::clone(&stopped));
+        let (second_token, seen) = (second.clone(), std::sync::Arc::clone(&stopped));
         let quiet = tokio::spawn(async move {
-            b.cancelled().await;
+            second_token.cancelled().await;
             seen.store(true, Ordering::SeqCst);
         });
         tokio::time::timeout(
@@ -386,7 +388,7 @@ fn cancel_all_stops_every_task_even_when_one_panicked() {
             cancel_all(vec![(first, failing), (second.clone(), quiet)]),
         )
         .await
-        .unwrap_or_else(|e| panic!("{e}"))
+        .unwrap_or_else(|elapsed| panic!("{elapsed}"))
     });
     assert_eq!(result, Err("panicked".to_owned()));
     assert!(second.is_cancelled());

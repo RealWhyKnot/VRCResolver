@@ -6,7 +6,7 @@ impl<M: Mesh> Ipc<M> {
     pub(super) fn is_native_fallback_host(&self, url: &str) -> bool {
         self.native_fallback
             .read()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
             .matches_url(url)
     }
 

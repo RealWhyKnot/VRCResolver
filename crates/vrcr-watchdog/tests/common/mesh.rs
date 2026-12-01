@@ -56,12 +56,12 @@ pub(crate) struct Conn {
 }
 
 impl Conn {
-    pub(crate) fn text(&self, s: impl Into<String>) {
-        let _ = self.tx.send(Cmd::Text(s.into()));
+    pub(crate) fn text(&self, into: impl Into<String>) {
+        let _ = self.tx.send(Cmd::Text(into.into()));
     }
 
-    pub(crate) fn binary(&self, b: Vec<u8>) {
-        let _ = self.tx.send(Cmd::Binary(b));
+    pub(crate) fn binary(&self, bytes: Vec<u8>) {
+        let _ = self.tx.send(Cmd::Binary(bytes));
     }
 
     pub(crate) fn close(&self) {
@@ -84,16 +84,16 @@ pub(crate) type Handler = Arc<dyn Fn(Conn, String) -> BoxFut + Send + Sync>;
 pub(crate) type Policy = Arc<dyn Fn(u32) -> Mode + Send + Sync>;
 pub(crate) type Welcome = Arc<dyn Fn(u32, Option<&Value>) -> String + Send + Sync>;
 
-pub(crate) fn handler<F, Fut>(f: F) -> Handler
+pub(crate) fn handler<F, Fut>(file: F) -> Handler
 where
     F: Fn(Conn, String) -> Fut + Send + Sync + 'static,
     Fut: Future<Output = ()> + Send + 'static,
 {
-    Arc::new(move |c, id| Box::pin(f(c, id)))
+    Arc::new(move |conn, id| Box::pin(file(conn, id)))
 }
 
-pub(crate) fn policy(f: impl Fn(u32) -> Mode + Send + Sync + 'static) -> Policy {
-    Arc::new(f)
+pub(crate) fn policy(callback: impl Fn(u32) -> Mode + Send + Sync + 'static) -> Policy {
+    Arc::new(callback)
 }
 
 pub(crate) struct Options {
@@ -112,7 +112,7 @@ impl Options {
     pub(crate) fn new(policy: Policy) -> Options {
         Options {
             policy,
-            on_resolve: handler(|c: Conn, id: String| async move { c.resolved(&id) }),
+            on_resolve: handler(|conn: Conn, id: String| async move { conn.resolved(&id) }),
             on_connect: None,
             welcome: Arc::new(|_, _| DEFAULT_WELCOME.to_owned()),
             v3: false,
@@ -123,8 +123,8 @@ impl Options {
         }
     }
 
-    pub(crate) fn on_resolve(mut self, h: Handler) -> Options {
-        self.on_resolve = h;
+    pub(crate) fn on_resolve(mut self, callback: Handler) -> Options {
+        self.on_resolve = callback;
         self
     }
 
@@ -160,18 +160,20 @@ struct Shared {
     gate: watch::Receiver<bool>,
 }
 
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
+pub(crate) fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 impl Server {
     pub(crate) async fn start(opts: Options) -> Server {
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
-            .unwrap_or_else(|e| panic!("{e}"));
+            .unwrap_or_else(|error| panic!("{error}"));
         let port = listener
             .local_addr()
-            .unwrap_or_else(|e| panic!("{e}"))
+            .unwrap_or_else(|error| panic!("{error}"))
             .port();
         let attempts = Arc::new(AtomicU32::new(0));
         let connections = Arc::new(AtomicU32::new(0));
@@ -187,8 +189,8 @@ impl Server {
         let accept_loop = tokio::spawn(async move {
             while let Ok((stream, _)) = listener.accept().await {
                 let attempt = shared.attempts.fetch_add(1, Ordering::SeqCst) + 1;
-                if let Some(f) = &shared.opts.on_attempt {
-                    f(attempt);
+                if let Some(callback) = &shared.opts.on_attempt {
+                    callback(attempt);
                 }
                 tokio::spawn(Arc::clone(&shared).handle(stream, attempt));
             }
@@ -215,12 +217,12 @@ impl Server {
         self.connections.load(Ordering::SeqCst)
     }
 
-    pub(crate) fn record<R>(&self, f: impl FnOnce(&Record) -> R) -> R {
-        f(&lock(&self.record))
+    pub(crate) fn record<R>(&self, callback: impl FnOnce(&Record) -> R) -> R {
+        callback(&lock(&self.record))
     }
 
     pub(crate) fn resolves(&self) -> Vec<(u32, String)> {
-        self.record(|r| r.resolves.clone())
+        self.record(|record| record.resolves.clone())
     }
 
     pub(crate) fn open_gate(&self) {
@@ -228,8 +230,8 @@ impl Server {
     }
 
     pub(crate) fn stop_accepting(&self) {
-        if let Some(h) = lock(&self.accept_loop).take() {
-            h.abort();
+        if let Some(handle) = lock(&self.accept_loop).take() {
+            handle.abort();
         }
     }
 }
@@ -243,10 +245,10 @@ impl Drop for Server {
 async fn read_head(stream: &mut TcpStream) -> String {
     let mut buf = Vec::new();
     let mut chunk = [0u8; 1024];
-    while !buf.windows(4).any(|w| w == b"\r\n\r\n") && buf.len() < 16 * 1024 {
+    while !buf.windows(4).any(|bytes| bytes == b"\r\n\r\n") && buf.len() < 16 * 1024 {
         match stream.read(&mut chunk).await {
             Ok(0) | Err(_) => break,
-            Ok(n) => buf.extend_from_slice(&chunk[..n]),
+            Ok(count) => buf.extend_from_slice(&chunk[..count]),
         }
     }
     String::from_utf8_lossy(&buf).into_owned()
@@ -254,16 +256,16 @@ async fn read_head(stream: &mut TcpStream) -> String {
 
 fn header<'a>(head: &'a str, name: &str) -> &'a str {
     head.lines()
-        .filter_map(|l| l.split_once(':'))
-        .find(|(n, _)| n.trim().eq_ignore_ascii_case(name))
-        .map_or("", |(_, v)| v.trim())
+        .filter_map(|line| line.split_once(':'))
+        .find(|(key, _)| key.trim().eq_ignore_ascii_case(name))
+        .map_or("", |(_, value)| value.trim())
 }
 
 impl Shared {
     fn note_request(&self, path: &str, ua: &str) {
-        let mut r = lock(&self.record);
-        r.paths.push(path.to_owned());
-        r.user_agents.push(ua.to_owned());
+        let mut guard = lock(&self.record);
+        guard.paths.push(path.to_owned());
+        guard.user_agents.push(ua.to_owned());
     }
 
     async fn handle(self: Arc<Self>, mut stream: TcpStream, attempt: u32) {
@@ -292,7 +294,7 @@ impl Shared {
         }
         if self.opts.gate_later_connections && self.connections.load(Ordering::SeqCst) >= 1 {
             let mut gate = self.gate.clone();
-            let _ = gate.wait_for(|g| *g).await;
+            let _ = gate.wait_for(|flag| *flag).await;
         }
         let callback = Upgrade(Arc::clone(&self));
         let Ok(ws) = tokio_tungstenite::accept_hdr_async(stream, callback).await else {
@@ -322,15 +324,16 @@ impl Shared {
         if self.opts.v3 {
             loop {
                 match stream.next().await {
-                    Some(Ok(Message::Text(t))) => {
-                        let v: Value = serde_json::from_str(t.as_str()).unwrap_or(Value::Null);
-                        lock(&self.record).texts.push((index, v.clone()));
-                        if v["action"] == action::CLIENT_HELLO {
-                            let welcome = (self.opts.welcome)(index, Some(&v));
+                    Some(Ok(Message::Text(utf8_bytes))) => {
+                        let value: Value =
+                            serde_json::from_str(utf8_bytes.as_str()).unwrap_or(Value::Null);
+                        lock(&self.record).texts.push((index, value.clone()));
+                        if value["action"] == action::CLIENT_HELLO {
+                            let welcome = (self.opts.welcome)(index, Some(&value));
                             conn.text(welcome);
                             break;
                         }
-                        queued.push_back(v);
+                        queued.push_back(value);
                     }
                     Some(Ok(_)) => {}
                     _ => return,
@@ -339,20 +342,20 @@ impl Shared {
         } else {
             conn.text((self.opts.welcome)(index, None));
         }
-        if let Some(h) = &self.opts.on_connect {
-            h(conn.clone(), String::new()).await;
+        if let Some(callback) = &self.opts.on_connect {
+            callback(conn.clone(), String::new()).await;
         }
         if let Some(delay) = close_after {
-            let c = conn.clone();
+            let conn = conn.clone();
             tokio::spawn(async move {
                 tokio::time::sleep(delay).await;
-                c.close();
+                conn.close();
             });
         }
-        for v in queued.drain(..) {
+        for value in queued.drain(..) {
             self.on_text(
                 &conn,
-                v,
+                value,
                 TextMode {
                     silent,
                     record_text: false,
@@ -365,8 +368,8 @@ impl Shared {
                 cmd = rx.recv() => {
                     let sent = match cmd {
                         None | Some(Cmd::Abort) => return,
-                        Some(Cmd::Text(t)) => sink.send(Message::text(t)).await,
-                        Some(Cmd::Binary(b)) => sink.send(Message::Binary(Bytes::from(b))).await,
+                        Some(Cmd::Text(text)) => sink.send(Message::text(text)).await,
+                        Some(Cmd::Binary(bytes)) => sink.send(Message::Binary(Bytes::from(bytes))).await,
                         Some(Cmd::Close) => sink.send(Message::Close(Some(CloseFrame {
                             code: CloseCode::Normal,
                             reason: "scripted close".into(),
@@ -378,22 +381,22 @@ impl Shared {
                 }
                 msg = stream.next() => {
                     let text = match msg {
-                        Some(Ok(Message::Text(t))) => t,
+                        Some(Ok(Message::Text(utf8_bytes))) => utf8_bytes,
                         Some(Ok(Message::Close(_))) | None | Some(Err(_)) => return,
                         Some(Ok(_)) => continue,
                     };
-                    let v: Value = serde_json::from_str(text.as_str()).unwrap_or(Value::Null);
-                    self.on_text(&conn, v, TextMode { silent, record_text: true }).await;
+                    let value: Value = serde_json::from_str(text.as_str()).unwrap_or(Value::Null);
+                    self.on_text(&conn, value, TextMode { silent, record_text: true }).await;
                 }
             }
         }
     }
 
-    async fn on_text(&self, conn: &Conn, v: Value, mode: TextMode) {
+    async fn on_text(&self, conn: &Conn, value: Value, mode: TextMode) {
         if mode.record_text {
-            lock(&self.record).texts.push((conn.index, v.clone()));
+            lock(&self.record).texts.push((conn.index, value.clone()));
         }
-        let name = v["action"].as_str().unwrap_or_default();
+        let name = value["action"].as_str().unwrap_or_default();
         if name == action::PING {
             lock(&self.record).pings.push(conn.index);
             if !mode.silent {
@@ -404,11 +407,11 @@ impl Shared {
         if name != action::RESOLVE {
             return;
         }
-        let id = v["id"].as_str().unwrap_or_default().to_owned();
+        let id = value["id"].as_str().unwrap_or_default().to_owned();
         {
-            let mut r = lock(&self.record);
-            r.resolves.push((conn.index, id.clone()));
-            r.request_json.push(v.to_string());
+            let mut guard = lock(&self.record);
+            guard.resolves.push((conn.index, id.clone()));
+            guard.request_json.push(value.to_string());
         }
         if !mode.silent {
             (self.opts.on_resolve)(conn.clone(), id).await;
@@ -478,7 +481,7 @@ impl TestClient {
 }
 
 pub(crate) fn client_for(server: &Server, tweak: impl FnOnce(&mut Config)) -> TestClient {
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     client_in(dir, server, tweak)
 }
 
@@ -534,14 +537,14 @@ impl Callback for Upgrade {
         let ua = req
             .headers()
             .get("user-agent")
-            .and_then(|v| v.to_str().ok())
+            .and_then(|header| header.to_str().ok())
             .unwrap_or_default();
         self.0.note_request(req.uri().path(), ua);
         let asked_v3 = req
             .headers()
             .get("sec-websocket-protocol")
-            .and_then(|v| v.to_str().ok())
-            .is_some_and(|p| p.split(',').any(|x| x.trim() == SUBPROTOCOL_V3));
+            .and_then(|header| header.to_str().ok())
+            .is_some_and(|part| part.split(',').any(|text| text.trim() == SUBPROTOCOL_V3));
         if self.0.opts.v3 && asked_v3 {
             resp.headers_mut().insert(
                 "sec-websocket-protocol",

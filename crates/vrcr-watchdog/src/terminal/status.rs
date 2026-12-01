@@ -63,20 +63,20 @@ pub fn format(
     line: &LineInput<'_>,
 ) -> Frame {
     let width = normalize_width(line.width);
-    let g = glyphs(line.unicode);
+    let glyphs = glyphs(line.unicode);
     let flags = Flags::of(activity, now);
     let status = status_runs(
         activity,
         bandwidth,
         line,
-        g,
+        glyphs,
         flags,
         StatusFields {
             totals: width >= 100,
             spark: width >= 116,
         },
     );
-    let status_len: usize = status.iter().map(|r| clen(&r.text)).sum();
+    let status_len: usize = status.iter().map(|run| clen(&run.text)).sum();
 
     let mut runs = status;
     runs.push(Run::new("  ", Color::DarkGray));
@@ -97,29 +97,29 @@ pub fn format(
         activity,
         bandwidth,
         line,
-        g,
+        glyphs,
         flags,
         StatusFields {
             totals: false,
             spark: false,
         },
     );
-    let status_text: String = narrow.iter().map(|r| r.text.as_str()).collect();
+    let status_text: String = narrow.iter().map(|run| run.text.as_str()).collect();
     let fitted = fit(&status_text, line.input, width);
     let cursor = clen(&fitted);
     Frame::plain(fitted, Color::DarkGray).with_cursor(Some(cursor))
 }
 
 fn caret_column(input_start: usize, input: &str, cursor: Option<usize>) -> Option<usize> {
-    cursor.map(|c| input_start + c.min(clen(input)))
+    cursor.map(|count| input_start + count.min(clen(input)))
 }
 
 fn status_runs(
     activity: &Activity,
     bandwidth: &Bandwidth,
     line: &LineInput<'_>,
-    g: &Glyphs,
-    f: Flags,
+    glyphs: &Glyphs,
+    flags: Flags,
     fields: StatusFields,
 ) -> Vec<Run> {
     let StatusFields { totals, spark } = fields;
@@ -130,9 +130,9 @@ fn status_runs(
 
     runs.push(Run::new("VRChat", Color::Gray));
     let relay_glyph = activity_glyph(
-        g,
+        glyphs,
         crate::terminal::text::AnimationState {
-            active: f.relay_animating,
+            active: flags.relay_animating,
             animated: anim,
         },
         spin,
@@ -142,10 +142,10 @@ fn status_runs(
         runs.push(Run::new(relay_glyph, pulse_color(spin, 0, anim)));
     }
     runs.push(gap());
-    if f.relay_recent {
+    if flags.relay_recent {
         runs.push(Run::new(
             "serving",
-            pulse_color(spin, 1, f.relay_animating && anim),
+            pulse_color(spin, 1, flags.relay_animating && anim),
         ));
         runs.push(gap());
         runs.push(Run::new(
@@ -159,7 +159,7 @@ fn status_runs(
         runs.push(Run::new(format_bytes(activity.relay_bytes), Color::Gray));
         runs.push(Run::new(" served", Color::DarkGray));
     }
-    if totals && f.relay_recent {
+    if totals && flags.relay_recent {
         runs.push(gap());
         runs.push(Run::new(
             format!("{} served", format_bytes(activity.relay_bytes)),
@@ -167,18 +167,18 @@ fn status_runs(
         ));
     }
     if spark && bandwidth.has_traffic() {
-        let s = sparkline(&bandwidth.history, 8, g);
-        if !s.is_empty() {
+        let text = sparkline(&bandwidth.history, 8, glyphs);
+        if !text.is_empty() {
             runs.push(gap());
-            runs.push(Run::new(s, Color::DarkCyan));
+            runs.push(Run::new(text, Color::DarkCyan));
         }
     }
 
     runs.push(Run::new("  resolver", Color::Gray));
     let upstream_glyph = activity_glyph(
-        g,
+        glyphs,
         crate::terminal::text::AnimationState {
-            active: f.upstream_animating,
+            active: flags.upstream_animating,
             animated: anim,
         },
         spin.wrapping_add(1),
@@ -188,10 +188,10 @@ fn status_runs(
         runs.push(Run::new(upstream_glyph, pulse_color(spin, 2, anim)));
     }
     runs.push(gap());
-    if f.upstream_recent {
+    if flags.upstream_recent {
         runs.push(Run::new(
             "pulling",
-            pulse_color(spin, 3, f.upstream_animating && anim),
+            pulse_color(spin, 3, flags.upstream_animating && anim),
         ));
         if totals && activity.upstream_relay_bytes > 0 {
             runs.push(gap());
@@ -265,7 +265,7 @@ struct GateKey {
 
 impl FrameGate {
     pub fn last_width(&self) -> Option<usize> {
-        self.key.as_ref().map(|k| k.width)
+        self.key.as_ref().map(|gate_key| gate_key.width)
     }
 
     pub fn frame(

@@ -70,10 +70,10 @@ impl FakeOrigin {
     async fn start(mode: Mode) -> FakeOrigin {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
             .await
-            .unwrap_or_else(|e| panic!("{e}"));
+            .unwrap_or_else(|error| panic!("{error}"));
         let port = listener
             .local_addr()
-            .unwrap_or_else(|e| panic!("{e}"))
+            .unwrap_or_else(|error| panic!("{error}"))
             .port();
         let hits = Arc::new(Mutex::new(Vec::new()));
         let heads = Arc::new(Mutex::new(Vec::new()));
@@ -100,13 +100,16 @@ impl FakeOrigin {
     }
 
     fn hits(&self) -> Vec<String> {
-        self.hits.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        self.hits
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
     }
 
     fn header(&self, path: &str, name: &str) -> Option<String> {
         self.heads
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
             .iter()
             .filter(|(seen, _)| seen == path)
             .flat_map(|(_, head)| head.lines().filter_map(|line| line.split_once(':')))
@@ -119,11 +122,11 @@ impl FakeOrigin {
     }
 
     fn local_behind(&self, manifests: &Arc<Manifests>, relay: Option<&'static str>) -> Local {
-        let tls = (*platform_tls().unwrap_or_else(|e| panic!("{e}"))).clone();
+        let tls = (*platform_tls().unwrap_or_else(|error| panic!("{error}"))).clone();
         let site = Url::parse(&format!("http://127.0.0.1:{}/", self.port))
-            .unwrap_or_else(|e| panic!("{e}"));
+            .unwrap_or_else(|error| panic!("{error}"));
         Local::new(
-            local::client(tls).unwrap_or_else(|e| panic!("{e}")),
+            local::client(tls).unwrap_or_else(|error| panic!("{error}")),
             Origin {
                 site,
                 media_hosts: vec!["127.0.0.1".to_owned()],
@@ -148,11 +151,11 @@ async fn serve(
     let line = head.lines().next().unwrap_or_default().to_owned();
     let path = line.split(' ').nth(1).unwrap_or_default().to_owned();
     hits.lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
         .push(path.clone());
     heads
         .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
         .push((path.clone(), head.clone()));
     let has_visitor = head.to_ascii_lowercase().contains(&format!(
         "x-goog-visitor-id: {}",
@@ -203,7 +206,7 @@ async fn read_request(stream: &mut TcpStream) -> Option<(String, String)> {
         }
         match stream.read(&mut chunk).await {
             Ok(0) | Err(_) => return None,
-            Ok(n) => bytes.extend_from_slice(&chunk[..n]),
+            Ok(count) => bytes.extend_from_slice(&chunk[..count]),
         }
     }
 }
@@ -245,7 +248,7 @@ fn ask() -> Ask<'static> {
 
 fn base() -> Url {
     Url::parse("https://manifest.googlevideo.com/api/manifest/hls_variant/x/master.m3u8")
-        .unwrap_or_else(|e| panic!("{e}"))
+        .unwrap_or_else(|error| panic!("{error}"))
 }
 
 mod audio_cases;

@@ -202,21 +202,21 @@ fn og_failed_detail_collapses_to_the_server_set() {
 
 #[test]
 fn player_labels_match_the_old_console() {
-    let mut r = ResolveRequest {
+    let mut resolve_request = ResolveRequest {
         player: Some(Player::Unity),
         max_height: Some(720),
         ..ResolveRequest::default()
     };
-    assert_eq!(framing::player_label(&r), "Unity 720p");
-    r.player = Some(Player::AvPro);
-    r.max_height = None;
-    r.vrchat_format_arg = Some("(mp4/best)[height<=?1080][height>=?64]".to_owned());
-    assert_eq!(framing::player_label(&r), "AVPro max");
-    r.vrchat_format_arg = Some("best[height<=1440]".to_owned());
-    assert_eq!(framing::player_label(&r), "AVPro 1440p");
-    r.vrchat_format_arg = None;
-    r.player = None;
-    assert_eq!(framing::player_label(&r), "AVPro max");
+    assert_eq!(framing::player_label(&resolve_request), "Unity 720p");
+    resolve_request.player = Some(Player::AvPro);
+    resolve_request.max_height = None;
+    resolve_request.vrchat_format_arg = Some("(mp4/best)[height<=?1080][height>=?64]".to_owned());
+    assert_eq!(framing::player_label(&resolve_request), "AVPro max");
+    resolve_request.vrchat_format_arg = Some("best[height<=1440]".to_owned());
+    assert_eq!(framing::player_label(&resolve_request), "AVPro 1440p");
+    resolve_request.vrchat_format_arg = None;
+    resolve_request.player = None;
+    assert_eq!(framing::player_label(&resolve_request), "AVPro max");
 }
 
 #[test]
@@ -325,7 +325,7 @@ async fn legacy_failure_previews_are_not_logged_and_feedback_is_preserved() {
 
 #[tokio::test]
 async fn og_failed_notify_evicts_the_cached_url() {
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let cache = seeded_cache(&dir);
     let ipc = Ipc::builder(FakeMesh::offline(), Ux::sink(), Log::disabled())
         .cache(std::sync::Arc::clone(&cache))

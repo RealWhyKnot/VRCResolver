@@ -63,13 +63,13 @@ pub fn manifest_url(player: &str, video_id: &str) -> Result<String, &'static str
     }
     let details = value.get("videoDetails");
     let answered_id = details
-        .and_then(|d| d.get("videoId"))
+        .and_then(|value| value.get("videoId"))
         .and_then(Value::as_str);
     if answered_id != Some(video_id) {
         return Err("wrong_video");
     }
     let is_live = details
-        .and_then(|d| d.get("isLive"))
+        .and_then(|value| value.get("isLive"))
         .and_then(Value::as_bool)
         .unwrap_or(false);
     if is_live {
@@ -86,12 +86,12 @@ pub fn manifest_url(player: &str, video_id: &str) -> Result<String, &'static str
 fn login_wall(value: &Value) -> &'static str {
     let status = value.get("playabilityStatus");
     let messages = status
-        .and_then(|s| s.get("messages"))
+        .and_then(|value| value.get("messages"))
         .and_then(Value::as_array)
         .into_iter()
         .flatten();
     let text = status
-        .and_then(|s| s.get("reason"))
+        .and_then(|value| value.get("reason"))
         .into_iter()
         .chain(messages)
         .filter_map(Value::as_str)

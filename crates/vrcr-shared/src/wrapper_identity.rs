@@ -95,7 +95,7 @@ pub fn classify(path: &Path, known_hashes: Option<&Path>) -> WrapperKind {
     {
         return WrapperKind::Ours;
     }
-    if let Some(list) = known_hashes.filter(|p| p.is_file())
+    if let Some(list) = known_hashes.filter(|path| path.is_file())
         && sha256_hex(path).is_some_and(|sha| known_hash_list_contains(list, &sha))
     {
         return WrapperKind::Ours;
@@ -125,11 +125,11 @@ pub fn sha256_hex(path: &Path) -> Option<String> {
     let mut hasher = Sha256::new();
     let mut buf = vec![0u8; 64 * 1024];
     loop {
-        let n = file.read(&mut buf).ok()?;
-        if n == 0 {
+        let count = file.read(&mut buf).ok()?;
+        if count == 0 {
             break;
         }
-        hasher.update(&buf[..n]);
+        hasher.update(&buf[..count]);
     }
     Some(hex::encode(hasher.finalize()))
 }
@@ -140,9 +140,9 @@ pub fn known_hash_list_contains(list: &Path, sha256: &str) -> bool {
     };
     text.lines()
         .map(str::trim)
-        .filter(|l| !l.is_empty() && !l.starts_with('#'))
-        .any(|l| {
-            l.split(' ')
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .any(|line| {
+            line.split(' ')
                 .next()
                 .is_some_and(|head| head.eq_ignore_ascii_case(sha256))
         })
@@ -171,8 +171,12 @@ pub mod version {
 
     use super::VersionInfo;
 
-    fn wide(s: impl AsRef<std::ffi::OsStr>) -> Vec<u16> {
-        s.as_ref().encode_wide().chain(std::iter::once(0)).collect()
+    fn wide(as_ref: impl AsRef<std::ffi::OsStr>) -> Vec<u16> {
+        as_ref
+            .as_ref()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect()
     }
 
     fn query_raw<'a>(block: &'a [u8], sub: &str) -> Option<&'a [u8]> {
@@ -202,11 +206,11 @@ pub mod version {
             .as_chunks::<2>()
             .0
             .iter()
-            .map(|c| u16::from_le_bytes(*c))
-            .take_while(|u| *u != 0)
+            .map(|bytes| u16::from_le_bytes(*bytes))
+            .take_while(|number| *number != 0)
             .collect();
-        let s = String::from_utf16_lossy(&units);
-        (!s.is_empty()).then_some(s)
+        let text = String::from_utf16_lossy(&units);
+        (!text.is_empty()).then_some(text)
     }
 
     fn languages(block: &[u8]) -> Vec<String> {
@@ -221,14 +225,14 @@ pub mod version {
             && let Ok(length) = usize::try_from(len)
             && let Some(raw) = returned_bytes(block, ptr.addr(), Some(length))
         {
-            for [a, b, c, d] in raw.as_chunks::<4>().0 {
-                let lang = u16::from_le_bytes([*a, *b]);
-                let cp = u16::from_le_bytes([*c, *d]);
+            for [lang_low, lang_high, page_low, page_high] in raw.as_chunks::<4>().0 {
+                let lang = u16::from_le_bytes([*lang_low, *lang_high]);
+                let cp = u16::from_le_bytes([*page_low, *page_high]);
                 out.push(format!("{lang:04X}{cp:04X}"));
             }
         }
         for fallback in ["040904B0", "040904E4", "04090000"] {
-            if !out.iter().any(|l| l == fallback) {
+            if !out.iter().any(|line| line == fallback) {
                 out.push(fallback.to_owned());
             }
         }
@@ -250,7 +254,11 @@ pub mod version {
             return None;
         }
         let langs = languages(&block);
-        let pick = |key: &str| langs.iter().find_map(|l| query_string(&block, l, key));
+        let pick = |key: &str| {
+            langs
+                .iter()
+                .find_map(|line| query_string(&block, line, key))
+        };
         Some(VersionInfo {
             company: pick("CompanyName"),
             product: pick("ProductName"),

@@ -11,12 +11,12 @@ impl VrcLogMonitor {
             self.stop_watching("world_change", now);
             return;
         }
-        if let Some(c) = AUDIO_DEVICE_COUNT.captures(line) {
-            self.on_audio_count(&c[1] == "0");
+        if let Some(captures) = AUDIO_DEVICE_COUNT.captures(line) {
+            self.on_audio_count(&captures[1] == "0");
             return;
         }
-        if let Some(c) = AVPRO_OPENING.captures(line) {
-            self.on_opening(c[1].to_owned(), now);
+        if let Some(captures) = AVPRO_OPENING.captures(line) {
+            self.on_opening(captures[1].to_owned(), now);
             return;
         }
         if let Some((_, resolved)) = line.split_once("[Video Playback] URL '")
@@ -233,9 +233,13 @@ impl VrcLogMonitor {
             .last_opening
             .take_if(|(_, at)| {
                 now.duration_since(*at)
-                    .map_or(true, |d| d <= AVPRO_OPEN_FAIL_WINDOW)
+                    .map_or(true, |duration| duration <= AVPRO_OPEN_FAIL_WINDOW)
             })
-            .or_else(|| self.stall.as_ref().map(|s| (s.url.clone(), s.at)))
+            .or_else(|| {
+                self.stall
+                    .as_ref()
+                    .map(|stall| (stall.url.clone(), stall.at))
+            })
             .or_else(|| self.active.clone().filter(|_| from_avpro));
         if let Some((observed, at)) = recent {
             self.report_load_failure(&observed, elapsed_ms(at, now), now);
@@ -366,10 +370,10 @@ impl VrcLogMonitor {
             .stall
             .as_ref()
             .map(|stall| self.startup_deadline(stall));
-        let playing = self.playing.as_ref().map(|p| p.next);
+        let playing = self.playing.as_ref().map(|playing| playing.next);
         match (stall, playing) {
-            (Some(a), Some(b)) => Some(a.min(b)),
-            (a, b) => a.or(b),
+            (Some(stall_at), Some(next_at)) => Some(stall_at.min(next_at)),
+            (stall_at, next_at) => stall_at.or(next_at),
         }
     }
 
@@ -385,20 +389,23 @@ impl VrcLogMonitor {
         {
             self.on_silent_stall(&stall.url, elapsed_ms(stall.at, now), now);
         }
-        if self.playing.as_ref().is_some_and(|p| now >= p.next)
-            && let Some(p) = self.playing.take()
-            && let Some(height) = self.delivered_height(&p.url, now)
+        if self
+            .playing
+            .as_ref()
+            .is_some_and(|playing| now >= playing.next)
+            && let Some(playing) = self.playing.take()
+            && let Some(height) = self.delivered_height(&playing.url, now)
             && let Some((opened, _)) = &self.active
         {
             self.send(
                 opened,
                 feedback::PLAYING,
-                elapsed_ms(p.opened_at, now),
+                elapsed_ms(playing.opened_at, now),
                 Some(height),
             );
             self.playing = Some(Playing {
                 next: now + PLAYING_FEEDBACK_INTERVAL,
-                ..p
+                ..playing
             });
         }
     }
@@ -477,13 +484,20 @@ impl VrcLogMonitor {
                 feedback::SILENT_STALL => Some("silent_stall".to_owned()),
                 _ => None,
             },
-            correlation_id: origin.as_ref().and_then(|o| o.correlation_id.clone()),
-            source_url: origin.map(|o| o.source_url),
+            correlation_id: origin
+                .as_ref()
+                .and_then(|origin| origin.correlation_id.clone()),
+            source_url: origin.map(|origin| origin.source_url),
         });
     }
 
     pub(super) fn start_playing(&mut self, url: &str, opened_at: SystemTime, now: SystemTime) {
-        if url.trim().is_empty() || self.playing.as_ref().is_some_and(|p| p.url == url) {
+        if url.trim().is_empty()
+            || self
+                .playing
+                .as_ref()
+                .is_some_and(|playing| playing.url == url)
+        {
             return;
         }
         self.playing = Some(Playing {
@@ -505,7 +519,7 @@ impl VrcLogMonitor {
                 .delivered
                 .iter()
                 .min_by_key(|(_, (_, at))| *at)
-                .map(|(k, _)| k.clone())
+                .map(|(key, _)| key.clone())
             else {
                 break;
             };
@@ -529,8 +543,8 @@ impl VrcLogMonitor {
         let watched = self
             .active
             .take()
-            .map(|(u, _)| u)
-            .or_else(|| self.last_opening.as_ref().map(|(u, _)| u.clone()));
+            .map(|(other_url, _)| other_url)
+            .or_else(|| self.last_opening.as_ref().map(|(url, _)| url.clone()));
         self.stall = None;
         self.playing = None;
         self.confirmed_play = None;

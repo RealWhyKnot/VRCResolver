@@ -40,7 +40,7 @@ impl Crash {
         let version = version.to_owned();
         let previous = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
-            let snap = snapshot.lock().ok().and_then(|g| g.clone());
+            let snap = snapshot.lock().ok().and_then(|guard| guard.clone());
             write(&dir, &component, &version, info, snap.as_ref());
             previous(info);
         }));
@@ -48,8 +48,8 @@ impl Crash {
     }
 
     pub fn set_snapshot(&self, snapshot: Option<Snapshot>) {
-        if let Ok(mut g) = self.snapshot.lock() {
-            *g = snapshot;
+        if let Ok(mut guard) = self.snapshot.lock() {
+            *guard = snapshot;
         }
     }
 }
@@ -69,12 +69,12 @@ fn write(
     let message = info
         .payload()
         .downcast_ref::<&str>()
-        .map(|s| (*s).to_owned())
+        .map(|text| (*text).to_owned())
         .or_else(|| info.payload().downcast_ref::<String>().cloned())
         .unwrap_or_else(|| "(non-string panic payload)".to_owned());
     let location = info
         .location()
-        .map(|l| format!("{}:{}", l.file(), l.line()))
+        .map(|location| format!("{}:{}", location.file(), location.line()))
         .unwrap_or_default();
     let thread = std::thread::current();
     let detail = format!(
@@ -84,7 +84,7 @@ fn write(
     );
     let basedir = std::env::current_exe()
         .ok()
-        .and_then(|p| p.parent().map(|d| d.display().to_string()))
+        .and_then(|path| path.parent().map(|path| path.display().to_string()))
         .unwrap_or_default();
     let report = Report {
         component,
@@ -94,50 +94,50 @@ fn write(
         version,
         basedir: &basedir,
         os: std::env::consts::OS,
-        snapshot: snap.map(|f| f()),
+        snapshot: snap.map(|callback| callback()),
         detail: &detail,
     };
     let profile = std::env::var("USERPROFILE").ok();
     let user = std::env::var("USERNAME").ok();
     let text = redact(&render(&report, now), profile.as_deref(), user.as_deref());
-    if let Ok(mut f) = fs::File::create(path) {
-        let _ = f.write_all(text.as_bytes());
+    if let Ok(mut file) = fs::File::create(path) {
+        let _ = file.write_all(text.as_bytes());
     }
 }
 
-pub fn render(r: &Report<'_>, at: SystemTime) -> String {
-    let mut s = String::new();
-    s.push_str("=== vrcresolver crash log ===\n");
-    let _ = writeln!(s, "timestamp:    {}", iso8601_utc(at));
-    let _ = writeln!(s, "component:    {}", r.component);
-    let _ = writeln!(s, "kind:         {}", r.kind);
+pub fn render(report: &Report<'_>, at: SystemTime) -> String {
+    let mut text = String::new();
+    text.push_str("=== vrcresolver crash log ===\n");
+    let _ = writeln!(text, "timestamp:    {}", iso8601_utc(at));
+    let _ = writeln!(text, "component:    {}", report.component);
+    let _ = writeln!(text, "kind:         {}", report.kind);
     let _ = writeln!(
-        s,
+        text,
         "terminating:  {}",
-        if r.terminating { "True" } else { "False" }
+        if report.terminating { "True" } else { "False" }
     );
-    let _ = writeln!(s, "pid:          {}", r.pid);
-    let _ = writeln!(s, "version:      {}", r.version);
-    let _ = writeln!(s, "basedir:      {}", r.basedir);
-    let _ = writeln!(s, "os:           {}", r.os);
-    if let Some(snap) = &r.snapshot {
-        s.push_str("\n--- state snapshot ---\n");
-        s.push_str(snap);
-        s.push('\n');
+    let _ = writeln!(text, "pid:          {}", report.pid);
+    let _ = writeln!(text, "version:      {}", report.version);
+    let _ = writeln!(text, "basedir:      {}", report.basedir);
+    let _ = writeln!(text, "os:           {}", report.os);
+    if let Some(snap) = &report.snapshot {
+        text.push_str("\n--- state snapshot ---\n");
+        text.push_str(snap);
+        text.push('\n');
     }
-    s.push('\n');
-    s.push_str(r.detail);
-    s.push('\n');
-    s
+    text.push('\n');
+    text.push_str(report.detail);
+    text.push('\n');
+    text
 }
 
 pub fn redact(text: &str, user_profile: Option<&str>, user_name: Option<&str>) -> String {
     let mut out = text.to_owned();
-    if let Some(p) = user_profile.filter(|p| !p.is_empty()) {
-        out = replace_ignore_case(&out, p, "%USERPROFILE%");
+    if let Some(part) = user_profile.filter(|part| !part.is_empty()) {
+        out = replace_ignore_case(&out, part, "%USERPROFILE%");
     }
-    if let Some(u) = user_name.filter(|u| u.chars().count() >= 3) {
-        out = replace_ignore_case(&out, u, "<user>");
+    if let Some(url) = user_name.filter(|url| url.chars().count() >= 3) {
+        out = replace_ignore_case(&out, url, "<user>");
     }
     out
 }
@@ -149,12 +149,12 @@ fn replace_ignore_case(haystack: &str, needle: &str, with: &str) -> String {
         return haystack.to_owned();
     }
     let mut out = String::with_capacity(haystack.len());
-    let mut i = 0;
-    while let Some(off) = lower_hay[i..].find(&lower_needle) {
-        out.push_str(&haystack[i..i + off]);
+    let mut index = 0;
+    while let Some(off) = lower_hay[index..].find(&lower_needle) {
+        out.push_str(&haystack[index..index + off]);
         out.push_str(with);
-        i += off + lower_needle.len();
+        index += off + lower_needle.len();
     }
-    out.push_str(&haystack[i..]);
+    out.push_str(&haystack[index..]);
     out
 }

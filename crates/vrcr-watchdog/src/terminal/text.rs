@@ -46,7 +46,7 @@ pub struct Frame {
 
 impl Frame {
     pub fn from_runs(runs: Vec<Run>) -> Frame {
-        let plain = runs.iter().map(|r| r.text.as_str()).collect();
+        let plain = runs.iter().map(|run| run.text.as_str()).collect();
         Frame {
             runs,
             plain,
@@ -68,35 +68,35 @@ impl Frame {
     }
 }
 
-pub fn clen(s: &str) -> usize {
-    s.chars().count()
+pub fn clen(text: &str) -> usize {
+    text.chars().count()
 }
 
-pub fn take_chars(s: &str, n: usize) -> &str {
-    match s.char_indices().nth(n) {
-        Some((i, _)) => &s[..i],
-        None => s,
+pub fn take_chars(text: &str, count: usize) -> &str {
+    match text.char_indices().nth(count) {
+        Some((index, _)) => &text[..index],
+        None => text,
     }
 }
 
-pub fn last_chars(s: &str, n: usize) -> &str {
-    let len = clen(s);
-    if n >= len {
-        return s;
+pub fn last_chars(text: &str, count: usize) -> &str {
+    let len = clen(text);
+    if count >= len {
+        return text;
     }
-    match s.char_indices().nth(len - n) {
-        Some((i, _)) => &s[i..],
+    match text.char_indices().nth(len - count) {
+        Some((index, _)) => &text[index..],
         None => "",
     }
 }
 
-pub fn pad_right(s: &str, width: usize) -> String {
-    let len = clen(s);
+pub fn pad_right(text: &str, width: usize) -> String {
+    let len = clen(text);
     if len >= width {
-        return s.to_owned();
+        return text.to_owned();
     }
-    let mut out = String::with_capacity(s.len() + width - len);
-    out.push_str(s);
+    let mut out = String::with_capacity(text.len() + width - len);
+    out.push_str(text);
     out.extend(std::iter::repeat_n(' ', width - len));
     out
 }
@@ -211,8 +211,8 @@ pub fn sparkline(samples: &[u64], width: usize, glyphs: &Glyphs) -> String {
     }
     let top = u128::try_from(glyphs.sparkline.len() - 1).expect("glyph count fits u128");
     tail.iter()
-        .map(|&v| {
-            let index = (u128::from(v) * top / u128::from(max)).min(top);
+        .map(|&number| {
+            let index = (u128::from(number) * top / u128::from(max)).min(top);
             glyphs.sparkline[usize::try_from(index).unwrap_or(0)]
         })
         .collect()
@@ -232,9 +232,9 @@ impl CommandLine {
                 verb: normalize_verb(text),
                 args: String::new(),
             },
-            Some(i) => CommandLine {
-                verb: normalize_verb(&text[..i]),
-                args: text[i + 1..].trim().to_owned(),
+            Some(index) => CommandLine {
+                verb: normalize_verb(&text[..index]),
+                args: text[index + 1..].trim().to_owned(),
             },
         }
     }

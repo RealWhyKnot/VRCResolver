@@ -24,7 +24,7 @@ impl Inner {
     }
 
     pub(super) async fn send_pong(&self, link: Option<&Arc<Link>>) {
-        if let Some(link) = link.filter(|l| l.is_open()) {
+        if let Some(link) = link.filter(|link| link.is_open()) {
             let _ = self.send_text(link, frames::PONG_FRAME.to_owned()).await;
         }
     }
@@ -49,7 +49,10 @@ impl Inner {
     ) {
         if has_feature(features, feature::WELCOME_HOSTS) {
             let policy = FirstPartyPolicy::with_server_provided(hosts, paths);
-            *self.first_party.write().unwrap_or_else(|e| e.into_inner()) = policy;
+            *self
+                .first_party
+                .write()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()) = policy;
         }
     }
 
@@ -58,7 +61,7 @@ impl Inner {
         *self
             .native_fallback
             .write()
-            .unwrap_or_else(|e| e.into_inner()) = list;
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = list;
     }
 
     pub(super) fn finish_resolve(
@@ -99,7 +102,7 @@ impl Inner {
         let sink = self
             .revoked
             .read()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone();
         self.log.line(&format!(
             "[mesh] unsolicited fallback_native id={}{} reason={}",
@@ -107,7 +110,7 @@ impl Inner {
             revocation
                 .correlation_id
                 .as_deref()
-                .map(|c| format!(" cid={}", sanitize_for_console(c, 32)))
+                .map(|text| format!(" cid={}", sanitize_for_console(text, 32)))
                 .unwrap_or_default(),
             sanitize_for_console(revocation.reason.as_deref().unwrap_or("?"), 32)
         ));
@@ -118,16 +121,16 @@ impl Inner {
 
     pub(super) async fn dispatch_text(self: &Arc<Self>, link: Option<&Arc<Link>>, payload: &[u8]) {
         let root: Value = match serde_json::from_slice(payload) {
-            Ok(v) => v,
-            Err(e) => {
+            Ok(value) => value,
+            Err(error) => {
                 if let Some(count) = self.parse_failure_count("json") {
                     self.ux.log_warn(
                         Component::Mesh,
                         &format!(
                             "frame parse failed (json x{count} in last min): {:?} line={} column={} bytes={}",
-                            e.classify(),
-                            e.line(),
-                            e.column(),
+                            error.classify(),
+                            error.line(),
+                            error.column(),
                             payload.len()
                         ),
                     );
@@ -156,11 +159,11 @@ impl Inner {
                 let revocation = (!resolved).then(|| Revocation {
                     request_id: id.to_owned(),
                     correlation_id: frames::str_field(&root, frames::CORRELATION_ID)
-                        .filter(|c| !c.is_empty())
+                        .filter(|text| !text.is_empty())
                         .map(str::to_owned),
                     url: frames::str_field(&root, "source_url")
                         .or_else(|| frames::str_field(&root, "url"))
-                        .filter(|u| !u.is_empty())
+                        .filter(|url| !url.is_empty())
                         .map(str::to_owned),
                     reason: reason.clone(),
                 });
@@ -178,7 +181,7 @@ impl Inner {
                     reason,
                     retry_after_ms,
                 };
-                if !self.finish_resolve(id, url.filter(|u| !u.is_empty()), resolved, result)
+                if !self.finish_resolve(id, url.filter(|url| !url.is_empty()), resolved, result)
                     && let Some(revocation) = revocation
                 {
                     self.notify_revocation(&revocation);
@@ -204,22 +207,22 @@ impl Inner {
 
     pub(super) fn on_welcome(&self, link: Option<&Arc<Link>>, payload: &[u8]) {
         let welcome: WelcomeFrame = match serde_json::from_slice(payload) {
-            Ok(w) => w,
-            Err(e) => {
+            Ok(welcome_frame) => welcome_frame,
+            Err(error) => {
                 self.ux.log_warn(
                     Component::Mesh,
                     &format!(
                         "welcome parse failed -- assuming v1 server: {:?} line={} column={} bytes={}",
-                        e.classify(),
-                        e.line(),
-                        e.column(),
+                        error.classify(),
+                        error.line(),
+                        error.column(),
                         payload.len()
                     ),
                 );
                 {
-                    let mut s = lock(&self.server);
-                    if s.protocol_version == 0 {
-                        s.protocol_version = 1;
+                    let mut guard = lock(&self.server);
+                    if guard.protocol_version == 0 {
+                        guard.protocol_version = 1;
                     }
                 }
                 self.apply_native_fallback(None);
@@ -236,16 +239,16 @@ impl Inner {
             .unwrap_or_else(|| format::JSON.to_owned());
         let is_msgpack = negotiated_format == format::MSGPACK;
         let (is_v3, host) = {
-            let mut s = lock(&self.server);
-            s.protocol_version = negotiated;
-            s.node = welcome.node.clone();
-            s.features = welcome.features.clone();
-            s.warp_active = welcome.warp_active;
-            s.server_version = welcome.server_version.clone();
-            s.yt_dlp_version = welcome.yt_dlp_version.clone();
-            s.negotiated_format = negotiated_format.clone();
-            s.is_msgpack = is_msgpack;
-            (s.is_v3, s.current_host.clone())
+            let mut guard = lock(&self.server);
+            guard.protocol_version = negotiated;
+            guard.node = welcome.node.clone();
+            guard.features = welcome.features.clone();
+            guard.warp_active = welcome.warp_active;
+            guard.server_version = welcome.server_version.clone();
+            guard.yt_dlp_version = welcome.yt_dlp_version.clone();
+            guard.negotiated_format = negotiated_format.clone();
+            guard.is_msgpack = is_msgpack;
+            (guard.is_v3, guard.current_host.clone())
         };
         self.log.line(&format!(
             "[mesh][v3.1] negotiated_format={negotiated_format} isMsgpack={is_msgpack}"
@@ -261,7 +264,7 @@ impl Inner {
         );
         self.apply_native_fallback(welcome.native_fallback_hosts.as_deref());
         let features = match welcome.features.as_deref() {
-            Some(f) if !f.is_empty() => format!("[{}]", f.join(",")),
+            Some(fields) if !fields.is_empty() => format!("[{}]", fields.join(",")),
             _ => "[]".to_owned(),
         };
         self.ux.log_write(
@@ -272,13 +275,16 @@ impl Inner {
                 welcome.protocol_version,
                 welcome.server_version.as_deref().unwrap_or("?"),
                 welcome.yt_dlp_version.as_deref().unwrap_or("?"),
-                welcome.warp_active.map_or_else(|| "?".to_owned(), |w| w.to_string()),
+                welcome.warp_active.map_or_else(|| "?".to_owned(), |flag| flag.to_string()),
                 sanitize_for_console(&features, 240)
             ),
         );
         if is_v3
             && !host.is_empty()
-            && let Some(hash) = welcome.welcome_hash.as_deref().filter(|h| !h.is_empty())
+            && let Some(hash) = welcome
+                .welcome_hash
+                .as_deref()
+                .filter(|host| !host.is_empty())
         {
             self.welcome_cache.store(&host, &welcome, hash);
         }
@@ -287,8 +293,8 @@ impl Inner {
 
     pub(super) fn on_welcome_cached(&self, link: Option<&Arc<Link>>, payload: &[u8]) {
         let (is_v3, host) = {
-            let s = lock(&self.server);
-            (s.is_v3, s.current_host.clone())
+            let guard = lock(&self.server);
+            (guard.is_v3, guard.current_host.clone())
         };
         if !is_v3 {
             self.ux.log_warn(
@@ -299,22 +305,22 @@ impl Inner {
             return;
         }
         let cached: WelcomeCachedFrame = match serde_json::from_slice(payload) {
-            Ok(c) => c,
-            Err(e) => {
+            Ok(cached_frame) => cached_frame,
+            Err(error) => {
                 self.ux.log_warn(
                     Component::Mesh,
                     &format!(
                         "welcome_cached parse failed: {:?} line={} column={} bytes={}",
-                        e.classify(),
-                        e.line(),
-                        e.column(),
+                        error.classify(),
+                        error.line(),
+                        error.column(),
                         payload.len()
                     ),
                 );
                 {
-                    let mut s = lock(&self.server);
-                    if s.protocol_version == 0 {
-                        s.protocol_version = 1;
+                    let mut guard = lock(&self.server);
+                    if guard.protocol_version == 0 {
+                        guard.protocol_version = 1;
                     }
                 }
                 Self::settle_welcome(link);
@@ -339,15 +345,15 @@ impl Inner {
             .unwrap_or_else(|| format::JSON.to_owned());
         let node = cached.node.clone().or_else(|| entry.node.clone());
         {
-            let mut s = lock(&self.server);
-            s.protocol_version = negotiated;
-            s.node = node.clone();
-            s.features = entry.features.clone();
-            s.warp_active = cached.warp_active.or(entry.warp_active);
-            s.server_version = entry.server_version.clone();
-            s.yt_dlp_version = entry.yt_dlp_version.clone();
-            s.is_msgpack = negotiated_format == format::MSGPACK;
-            s.negotiated_format = negotiated_format.clone();
+            let mut guard = lock(&self.server);
+            guard.protocol_version = negotiated;
+            guard.node = node.clone();
+            guard.features = entry.features.clone();
+            guard.warp_active = cached.warp_active.or(entry.warp_active);
+            guard.server_version = entry.server_version.clone();
+            guard.yt_dlp_version = entry.yt_dlp_version.clone();
+            guard.is_msgpack = negotiated_format == format::MSGPACK;
+            guard.negotiated_format = negotiated_format.clone();
         }
         self.apply_first_party(
             entry.features.as_deref(),
@@ -361,14 +367,14 @@ impl Inner {
             entry
                 .features
                 .as_deref()
-                .map_or_else(|| "<none>".to_owned(), |f| f.join(","))
+                .map_or_else(|| "<none>".to_owned(), |fields| fields.join(","))
         ));
         Self::settle_welcome(link);
     }
 
     pub(super) fn on_rate_limited(&self, root: &Value) {
         let mesh_action = frames::str_field(root, wire::field::MESH_ACTION).unwrap_or_default();
-        let limited_id = frames::str_field(root, "id").filter(|i| !i.is_empty());
+        let limited_id = frames::str_field(root, "id").filter(|text| !text.is_empty());
         let retry_after = frames::i32_field(root, wire::field::RETRY_AFTER_SECONDS).unwrap_or(0);
         let cooldown = retry_after.clamp(1, MAX_RATE_LIMIT_COOLDOWN_SECONDS);
         self.ux.log_warn(
@@ -412,7 +418,7 @@ impl Inner {
         }
         self.ux.log_warn(Component::Mesh, &line);
         self.ux.event(vrcr_shared::console::Notice::ProtocolError);
-        if let Some(id) = id.filter(|i| !i.is_empty()) {
+        if let Some(id) = id.filter(|text| !text.is_empty()) {
             lock(&self.inflight_cids).remove(id);
             self.complete(id, frames::fallback_result(id, fallback::PROTOCOL_ERROR));
         }
@@ -424,7 +430,7 @@ impl Inner {
         payload: &[u8],
     ) {
         let frame = match frames::decode_binary(payload) {
-            Ok(f) => f,
+            Ok(binary_frame) => binary_frame,
             Err(detail) => {
                 let key = format!("binary:{}", detail.split(':').next().unwrap_or_default());
                 if let Some(count) = self.parse_failure_count(&key) {
@@ -454,7 +460,7 @@ impl Inner {
                     reason: None,
                     retry_after_ms: None,
                 };
-                let url = resp.url.as_deref().filter(|u| !u.is_empty());
+                let url = resp.url.as_deref().filter(|url| !url.is_empty());
                 self.finish_resolve(&resp.id, url, true, result);
             }
             BinaryFrame::FallbackNative(resp) => {
@@ -478,9 +484,9 @@ impl Inner {
                             .extra
                             .get(frames::CORRELATION_ID)
                             .and_then(Value::as_str)
-                            .filter(|c| !c.is_empty())
+                            .filter(|text| !text.is_empty())
                             .map(str::to_owned),
-                        url: resp.url.filter(|u| !u.is_empty()),
+                        url: resp.url.filter(|url| !url.is_empty()),
                         reason: resp.reason,
                     });
                 }

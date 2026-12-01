@@ -23,20 +23,22 @@ pub(super) struct Stub {
 pub(super) async fn stub_origin() -> Stub {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
         .await
-        .unwrap_or_else(|e| panic!("{e}"));
-    let addr = listener.local_addr().unwrap_or_else(|e| panic!("{e}"));
+        .unwrap_or_else(|error| panic!("{error}"));
+    let addr = listener
+        .local_addr()
+        .unwrap_or_else(|error| panic!("{error}"));
     let heads = Arc::new(Mutex::new(Vec::new()));
     let log = std::sync::Arc::clone(&heads);
     tokio::spawn(async move {
-        while let Ok((mut s, _)) = listener.accept().await {
+        while let Ok((mut stream, _)) = listener.accept().await {
             let log = std::sync::Arc::clone(&log);
             tokio::spawn(async move {
                 let mut buf = Vec::new();
                 let mut chunk = [0u8; 4096];
-                while !buf.windows(4).any(|w| w == b"\r\n\r\n") {
-                    match s.read(&mut chunk).await {
+                while !buf.windows(4).any(|bytes| bytes == b"\r\n\r\n") {
+                    match stream.read(&mut chunk).await {
                         Ok(0) | Err(_) => return,
-                        Ok(n) => buf.extend_from_slice(&chunk[..n]),
+                        Ok(count) => buf.extend_from_slice(&chunk[..count]),
                     }
                 }
                 let head = String::from_utf8_lossy(&buf).into_owned();
@@ -45,7 +47,9 @@ pub(super) async fn stub_origin() -> Stub {
                 let has_range = request_headers.contains("\r\nrange: bytes=0-");
                 let revalidate = request_headers.contains("\r\nif-none-match: \"fixture\"\r\n");
                 let is_head = head.starts_with("HEAD ");
-                log.lock().unwrap_or_else(|e| e.into_inner()).push(head);
+                log.lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .push(head);
                 let port = addr.port();
                 let reply = match path.as_str() {
                     "/api/proxy/video.mp4?q=startup-fixture" if !is_head => b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec(),
@@ -99,9 +103,9 @@ pub(super) async fn stub_origin() -> Stub {
                     }
                     "/api/proxy/hls/seg.ts?q=fixture" => b"HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nContent-Length: 5\r\nConnection: close\r\n\r\nmedia".to_vec(),
                     "/api/proxy/full/video.mp4" => {
-                        let mut r = b"HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Length: 50000\r\nConnection: close\r\n\r\n".to_vec();
-                        r.extend(std::iter::repeat_n(b'o', 50000));
-                        r
+                        let mut bytes = b"HTTP/1.1 200 OK\r\nContent-Type: video/mp4\r\nContent-Length: 50000\r\nConnection: close\r\n\r\n".to_vec();
+                        bytes.extend(std::iter::repeat_n(b'o', 50000));
+                        bytes
                     }
                     "/api/proxy/redirect/x.ts" => format!(
                         "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:{port}/api/proxy/full/video.mp4\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
@@ -113,8 +117,8 @@ pub(super) async fn stub_origin() -> Stub {
                     .into_bytes(),
                     _ => b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec(),
                 };
-                let _ = s.write_all(&reply).await;
-                let _ = s.shutdown().await;
+                let _ = stream.write_all(&reply).await;
+                let _ = stream.shutdown().await;
             });
         }
     });

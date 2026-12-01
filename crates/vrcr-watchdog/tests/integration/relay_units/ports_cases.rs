@@ -2,14 +2,18 @@ use super::*;
 
 #[test]
 fn port_manager_replaces_busy_previous_port() {
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
-    let busy = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap_or_else(|e| panic!("{e}"));
-    let busy_port = busy.local_addr().unwrap_or_else(|e| panic!("{e}")).port();
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
+    let busy =
+        TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap_or_else(|error| panic!("{error}"));
+    let busy_port = busy
+        .local_addr()
+        .unwrap_or_else(|error| panic!("{error}"))
+        .port();
     fs::write(
         dir.path().join("relay_last_port.txt"),
         busy_port.to_string(),
     )
-    .unwrap_or_else(|e| panic!("{e}"));
+    .unwrap_or_else(|error| panic!("{error}"));
     let (ux, out) = capture_ux();
     let ports = RelayPortManager::new(dir.path(), ux);
     assert!(ports.initialize());
@@ -31,13 +35,17 @@ fn port_manager_replaces_busy_previous_port() {
 
 #[test]
 fn port_manager_reuses_a_free_previous_port() {
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let free = {
-        let l = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap_or_else(|e| panic!("{e}"));
-        l.local_addr().unwrap_or_else(|e| panic!("{e}")).port()
+        let listener =
+            TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap_or_else(|error| panic!("{error}"));
+        listener
+            .local_addr()
+            .unwrap_or_else(|error| panic!("{error}"))
+            .port()
     };
     fs::write(dir.path().join("relay_last_port.txt"), format!(" {free}\n"))
-        .unwrap_or_else(|e| panic!("{e}"));
+        .unwrap_or_else(|error| panic!("{error}"));
     let (ux, out) = capture_ux();
     let ports = RelayPortManager::new(dir.path(), ux);
     assert!(ports.initialize());
@@ -51,8 +59,9 @@ fn port_manager_reuses_a_free_previous_port() {
 #[test]
 fn port_manager_ignores_privileged_or_garbage_previous_ports() {
     for junk in ["80", "1024", "abc", "70000", ""] {
-        let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
-        fs::write(dir.path().join("relay_last_port.txt"), junk).unwrap_or_else(|e| panic!("{e}"));
+        let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
+        fs::write(dir.path().join("relay_last_port.txt"), junk)
+            .unwrap_or_else(|error| panic!("{error}"));
         let (ux, out) = capture_ux();
         let ports = RelayPortManager::new(dir.path(), ux);
         assert!(ports.initialize());
@@ -63,12 +72,13 @@ fn port_manager_ignores_privileged_or_garbage_previous_ports() {
 
 #[test]
 fn port_manager_fresh_port_rewrites_relay_files() {
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let (ux, out) = capture_ux();
     let ports = RelayPortManager::new(dir.path(), ux);
     assert!(ports.initialize());
     let first = ports.current_port();
-    let _busy = TcpListener::bind((Ipv4Addr::LOCALHOST, first)).unwrap_or_else(|e| panic!("{e}"));
+    let _busy =
+        TcpListener::bind((Ipv4Addr::LOCALHOST, first)).unwrap_or_else(|error| panic!("{error}"));
     assert!(ports.try_reserve_fresh_port("test bind failure"));
     assert_ne!(ports.current_port(), 0);
     assert_ne!(ports.current_port(), first);
@@ -88,7 +98,7 @@ fn port_manager_fresh_port_rewrites_relay_files() {
 
 #[test]
 fn port_manager_scheme_file_falls_back_to_http() {
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let (ux, _) = capture_ux();
     let ports = RelayPortManager::new(dir.path(), ux);
     ports.write_scheme_file("HTTPS");
@@ -101,7 +111,7 @@ fn port_manager_scheme_file_falls_back_to_http() {
 
 #[test]
 fn bypass_hides_port_file_while_wedged_and_restores_on_new_session() {
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let (ux, out) = capture_ux();
     let ports = Arc::new(RelayPortManager::new(dir.path(), ux.clone()));
     assert!(ports.initialize());

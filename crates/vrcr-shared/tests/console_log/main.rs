@@ -17,12 +17,12 @@ use vrcr_shared::wininet::{self, DwordStore};
 struct Buf(Arc<Mutex<Vec<u8>>>);
 
 impl Write for Buf {
-    fn write(&mut self, b: &[u8]) -> io::Result<usize> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         self.0
             .lock()
             .map_err(|error| io::Error::other(error.to_string()))?
-            .extend_from_slice(b);
-        Ok(b.len())
+            .extend_from_slice(bytes);
+        Ok(bytes.len())
     }
     fn flush(&mut self) -> io::Result<()> {
         Ok(())
@@ -33,7 +33,7 @@ impl Buf {
     fn text(&self) -> String {
         self.0
             .lock()
-            .map(|b| String::from_utf8_lossy(&b).into_owned())
+            .map(|guard| String::from_utf8_lossy(&guard).into_owned())
             .unwrap_or_default()
     }
 }
@@ -57,14 +57,14 @@ struct Counting(Arc<Mutex<Counts>>);
 
 impl Overlay for Counting {
     fn clear(&mut self, _: &mut dyn Write) -> io::Result<()> {
-        if let Ok(mut c) = self.0.lock() {
-            c.clear += 1;
+        if let Ok(mut guard) = self.0.lock() {
+            guard.clear += 1;
         }
         Ok(())
     }
     fn render(&mut self, out: &mut dyn Write) -> io::Result<()> {
-        if let Ok(mut c) = self.0.lock() {
-            c.render += 1;
+        if let Ok(mut guard) = self.0.lock() {
+            guard.render += 1;
         }
         write!(out, "> ")
     }
@@ -81,8 +81,8 @@ impl Overlay for Broken {
     }
 }
 
-fn sp(n: usize) -> String {
-    " ".repeat(n)
+fn sp(count: usize) -> String {
+    " ".repeat(count)
 }
 
 fn outcome(status: ResolveStatus) -> Outcome<'static> {
@@ -108,8 +108,8 @@ impl DwordStore for Fake {
     fn get(&self) -> Option<u32> {
         self.value
     }
-    fn set(&mut self, v: u32) -> io::Result<()> {
-        self.value = Some(v);
+    fn set(&mut self, number: u32) -> io::Result<()> {
+        self.value = Some(number);
         Ok(())
     }
     fn delete(&mut self) -> io::Result<()> {
@@ -122,16 +122,18 @@ fn marker(dir: &TempDir) -> std::path::PathBuf {
     dir.path().join("state").join(wininet::MARKER_FILE)
 }
 
-fn run_ensure(store: &mut Fake, m: &Path) -> Vec<String> {
+fn run_ensure(store: &mut Fake, path: &Path) -> Vec<String> {
     let mut lines = Vec::new();
-    wininet::ensure(store, m, &mut |l| lines.push(l)).unwrap_or_else(|e| panic!("{e}"));
+    wininet::ensure(store, path, &mut |line| lines.push(line))
+        .unwrap_or_else(|error| panic!("{error}"));
     lines
 }
 
-fn run_restore(store: Option<&mut Fake>, m: &Path) -> Vec<String> {
+fn run_restore(store: Option<&mut Fake>, path: &Path) -> Vec<String> {
     let mut lines = Vec::new();
-    let store = store.map(|s| -> &mut dyn DwordStore { s });
-    wininet::restore(store, m, &mut |l| lines.push(l)).unwrap_or_else(|e| panic!("{e}"));
+    let store = store.map(|fake| -> &mut dyn DwordStore { fake });
+    wininet::restore(store, path, &mut |line| lines.push(line))
+        .unwrap_or_else(|error| panic!("{error}"));
     lines
 }
 

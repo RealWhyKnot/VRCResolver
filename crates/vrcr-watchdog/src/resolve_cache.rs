@@ -46,8 +46,10 @@ fn one() -> i32 {
     1
 }
 
-fn null_map<'de, D: serde::Deserializer<'de>>(d: D) -> Result<BTreeMap<String, Entry>, D::Error> {
-    Ok(Option::deserialize(d)?.unwrap_or_default())
+fn null_map<'de, D: serde::Deserializer<'de>>(
+    delta: D,
+) -> Result<BTreeMap<String, Entry>, D::Error> {
+    Ok(Option::deserialize(delta)?.unwrap_or_default())
 }
 
 impl Default for CacheFile {
@@ -205,12 +207,12 @@ impl ResolveCache {
         }
         let hash = key.hash();
         let now = (self.shared.now)();
-        let mut g = self.shared.loaded();
-        let entry = g.file.entries.get(&hash)?;
+        let mut guard = self.shared.loaded();
+        let entry = guard.file.entries.get(&hash)?;
         if !is_live(entry.expires_at.as_deref(), now) {
-            g.file.entries.remove(&hash);
-            g.dirty = true;
-            self.schedule(&mut g);
+            guard.file.entries.remove(&hash);
+            guard.dirty = true;
+            self.schedule(&mut guard);
             return None;
         }
         let mut copy = entry.response.clone()?;
@@ -219,7 +221,7 @@ impl ResolveCache {
             key: hash,
             response_id: copy.id.clone(),
         };
-        drop(g);
+        drop(guard);
         copy.id = request_id.to_owned();
         let public_message = copy.public_message.take();
         let frame = serde_json::to_vec(&copy).ok()?;
@@ -256,7 +258,7 @@ impl ResolveCache {
         }
         let now = (self.shared.now)();
         let expires_at = match response.expires_at.as_deref() {
-            Some(e) if !e.is_empty() => e.to_owned(),
+            Some(text) if !text.is_empty() => text.to_owned(),
             _ => logutil::iso8601_utc(now + DEFAULT_EXPIRY_TTL),
         };
         let hash = key.hash();
@@ -273,12 +275,12 @@ impl ResolveCache {
             fetched_at: Some(logutil::iso8601_utc(now)),
             expires_at: Some(expires_at.clone()),
         };
-        let mut g = self.shared.loaded();
-        g.file.entries.insert(hash.clone(), entry);
-        evict_past_cap(&mut g.file.entries);
-        g.dirty = true;
-        self.schedule(&mut g);
-        drop(g);
+        let mut guard = self.shared.loaded();
+        guard.file.entries.insert(hash.clone(), entry);
+        evict_past_cap(&mut guard.file.entries);
+        guard.dirty = true;
+        self.schedule(&mut guard);
+        drop(guard);
         Some((
             expires_at,
             CacheCandidate {
@@ -304,7 +306,9 @@ impl ResolveCache {
         }
         let wanted = vrcr_shared::source_url::normalize(url);
         let matches = |candidate: Option<&str>| {
-            candidate.is_some_and(|c| c == url || vrcr_shared::source_url::normalize(c) == wanted)
+            candidate.is_some_and(|text| {
+                text == url || vrcr_shared::source_url::normalize(text) == wanted
+            })
         };
         self.evict_matching(|_, entry| {
             matches(entry.url.as_deref())
@@ -340,15 +344,15 @@ impl ResolveCache {
     }
 
     fn evict_matching(&self, matches: impl Fn(&String, &Entry) -> bool) -> usize {
-        let mut g = self.shared.loaded();
-        let before = g.file.entries.len();
-        g.file.entries.retain(|key, entry| !matches(key, entry));
-        let removed = before - g.file.entries.len();
+        let mut guard = self.shared.loaded();
+        let before = guard.file.entries.len();
+        guard.file.entries.retain(|key, entry| !matches(key, entry));
+        let removed = before - guard.file.entries.len();
         if removed > 0 {
-            g.dirty = true;
-            self.schedule(&mut g);
+            guard.dirty = true;
+            self.schedule(&mut guard);
         }
-        drop(g);
+        drop(guard);
         removed
     }
 
@@ -356,13 +360,20 @@ impl ResolveCache {
         if resolved_url.is_empty() {
             return None;
         }
-        let g = self.shared.loaded();
-        g.file
+        let guard = self.shared.loaded();
+        guard
+            .file
             .entries
             .values()
-            .find(|e| e.response.as_ref().and_then(|r| r.url.as_deref()) == Some(resolved_url))
-            .and_then(|e| e.url.clone())
-            .filter(|u| !u.is_empty())
+            .find(|entry| {
+                entry
+                    .response
+                    .as_ref()
+                    .and_then(|resolve_response| resolve_response.url.as_deref())
+                    == Some(resolved_url)
+            })
+            .and_then(|entry| entry.url.clone())
+            .filter(|url| !url.is_empty())
     }
 
     pub fn count(&self) -> usize {
@@ -373,14 +384,14 @@ impl ResolveCache {
         self.shared.flush_now();
     }
 
-    fn schedule(&self, g: &mut MutexGuard<'_, Inner>) {
-        g.due = Some(Instant::now() + self.shared.debounce);
-        if g.flusher {
+    fn schedule(&self, guard: &mut MutexGuard<'_, Inner>) {
+        guard.due = Some(Instant::now() + self.shared.debounce);
+        if guard.flusher {
             self.shared.wake.notify_all();
             return;
         }
         let shared = std::sync::Arc::clone(&self.shared);
-        g.flusher = std::thread::Builder::new()
+        guard.flusher = std::thread::Builder::new()
             .name("resolve-cache-flush".to_owned())
             .spawn(move || shared.flush_loop())
             .is_ok();
@@ -389,46 +400,48 @@ impl ResolveCache {
 
 impl Shared {
     fn lock(&self) -> MutexGuard<'_, Inner> {
-        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+        self.inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     fn loaded(&self) -> MutexGuard<'_, Inner> {
-        let mut g = self.lock();
-        if !g.loaded {
+        let mut guard = self.lock();
+        if !guard.loaded {
             let mut file = self.load_file().unwrap_or_default();
             let now = (self.now)();
             let before = file.entries.len();
             file.entries
-                .retain(|_, e| is_live(e.expires_at.as_deref(), now));
-            g.dirty |= file.entries.len() != before;
-            g.file = file;
-            g.loaded = true;
+                .retain(|_, entry| is_live(entry.expires_at.as_deref(), now));
+            guard.dirty |= file.entries.len() != before;
+            guard.file = file;
+            guard.loaded = true;
         }
-        g
+        guard
     }
 
     fn flush_loop(&self) {
-        let mut g = self.lock();
+        let mut guard = self.lock();
         loop {
-            match g.due {
+            match guard.due {
                 None => {
-                    g.flusher = false;
+                    guard.flusher = false;
                     return;
                 }
                 Some(due) => {
                     let now = Instant::now();
                     if now < due {
-                        g = self
+                        guard = self
                             .wake
-                            .wait_timeout(g, due - now)
-                            .map(|(g, _)| g)
-                            .unwrap_or_else(|e| e.into_inner().0);
+                            .wait_timeout(guard, due - now)
+                            .map(|(guard, _)| guard)
+                            .unwrap_or_else(|poisoned| poisoned.into_inner().0);
                         continue;
                     }
-                    g.due = None;
-                    drop(g);
+                    guard.due = None;
+                    drop(guard);
                     self.flush_now();
-                    g = self.lock();
+                    guard = self.lock();
                 }
             }
         }
@@ -436,12 +449,12 @@ impl Shared {
 
     fn flush_now(&self) {
         let snapshot = {
-            let mut g = self.lock();
-            if !g.dirty {
+            let mut guard = self.lock();
+            if !guard.dirty {
                 return;
             }
-            g.dirty = false;
-            g.file.clone()
+            guard.dirty = false;
+            guard.file.clone()
         };
         self.save_file(&snapshot);
     }
@@ -454,11 +467,16 @@ impl Shared {
                 self.path.display(),
                 meta.len()
             ));
-            let s = UtcStamp::at((self.now)());
+            let utc_stamp = UtcStamp::at((self.now)());
             let mut aside = self.path.as_os_str().to_owned();
             aside.push(format!(
                 ".oversized-{:04}{:02}{:02}{:02}{:02}{:02}",
-                s.year, s.month, s.day, s.hour, s.minute, s.second
+                utc_stamp.year,
+                utc_stamp.month,
+                utc_stamp.day,
+                utc_stamp.hour,
+                utc_stamp.minute,
+                utc_stamp.second
             ));
             let _ = fs::rename(&self.path, PathBuf::from(aside));
             return None;
@@ -475,7 +493,11 @@ impl Shared {
         tmp.push(".new");
         let tmp = PathBuf::from(tmp);
         let result = (|| -> std::io::Result<()> {
-            if let Some(dir) = self.path.parent().filter(|d| !d.as_os_str().is_empty()) {
+            if let Some(dir) = self
+                .path
+                .parent()
+                .filter(|path| !path.as_os_str().is_empty())
+            {
                 fs::create_dir_all(dir)?;
             }
             fs::write(
@@ -484,10 +506,10 @@ impl Shared {
             )?;
             fs::rename(&tmp, &self.path)
         })();
-        if let Err(e) = result {
+        if let Err(error) = result {
             let _ = fs::remove_file(&tmp);
             self.log
-                .line(&format!("[resolve-cache] flush failed: {:?}", e.kind()));
+                .line(&format!("[resolve-cache] flush failed: {:?}", error.kind()));
         }
     }
 }
@@ -495,7 +517,7 @@ impl Shared {
 fn is_live(expires_at: Option<&str>, now: SystemTime) -> bool {
     expires_at
         .and_then(logutil::parse_iso8601_utc)
-        .is_some_and(|t| t > now + EXPIRY_SAFETY_MARGIN)
+        .is_some_and(|time| time > now + EXPIRY_SAFETY_MARGIN)
 }
 
 fn evict_past_cap(entries: &mut BTreeMap<String, Entry>) {
@@ -504,11 +526,11 @@ fn evict_past_cap(entries: &mut BTreeMap<String, Entry>) {
     }
     let mut by_age: Vec<(String, String)> = entries
         .iter()
-        .map(|(k, e)| (e.fetched_at.clone().unwrap_or_default(), k.clone()))
+        .map(|(key, entry)| (entry.fetched_at.clone().unwrap_or_default(), key.clone()))
         .collect();
     by_age.sort();
     let excess = entries.len() - MAX_ENTRIES;
-    for (_, k) in by_age.into_iter().take(excess) {
-        entries.remove(&k);
+    for (_, key) in by_age.into_iter().take(excess) {
+        entries.remove(&key);
     }
 }

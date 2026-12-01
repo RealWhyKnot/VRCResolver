@@ -89,8 +89,8 @@ fn stamp_of(path: &Path) -> Option<Stamp> {
     })
 }
 
-fn kind_text(e: &io::Error) -> String {
-    format!("{:?}", e.kind())
+fn kind_text(error: &io::Error) -> String {
+    format!("{:?}", error.kind())
 }
 
 fn strip_prefix(message: &str) -> &str {
@@ -107,16 +107,16 @@ pub fn is_target_in_use(path: &Path) -> bool {
     }
     match opts.open(path) {
         Ok(_) => false,
-        Err(e)
+        Err(error)
             if matches!(
-                e.raw_os_error(),
+                error.raw_os_error(),
                 Some(ERROR_SHARING_VIOLATION | ERROR_LOCK_VIOLATION)
             ) =>
         {
             true
         }
-        Err(e) => !matches!(
-            e.kind(),
+        Err(error) => !matches!(
+            error.kind(),
             io::ErrorKind::NotFound
                 | io::ErrorKind::PermissionDenied
                 | io::ErrorKind::InvalidInput
@@ -162,13 +162,13 @@ pub fn vrc_process_state_line(running: &[(u32, Option<SystemTime>)]) -> String {
     };
     let primary = running
         .iter()
-        .filter_map(|&(pid, t)| t.map(|t| (pid, t)))
-        .min_by_key(|&(_, t)| t);
-    let (pid, started) = primary.map_or((first_pid, None), |(pid, t)| (pid, Some(t)));
+        .filter_map(|&(pid, time)| time.map(|time| (pid, time)))
+        .min_by_key(|&(_, time)| time);
+    let (pid, started) = primary.map_or((first_pid, None), |(pid, time)| (pid, Some(time)));
     let started = started.map_or_else(
         || "<unknown>".to_owned(),
-        |t| {
-            let full = iso8601_utc(t);
+        |time| {
+            let full = iso8601_utc(time);
             format!("{}Z", &full[..19])
         },
     );
@@ -180,8 +180,15 @@ pub fn vrc_process_state_line(running: &[(u32, Option<SystemTime>)]) -> String {
 pub fn log_vrc_process_state(ux: &Ux) {
     let running: Vec<(u32, Option<SystemTime>)> = vrcr_shared::win::list_processes()
         .into_iter()
-        .filter(|p| vrcr_shared::win::process_stem(&p.exe).eq_ignore_ascii_case("VRChat"))
-        .map(|p| (p.pid, vrcr_shared::win::process_start_time(p.pid)))
+        .filter(|process_info| {
+            vrcr_shared::win::process_stem(&process_info.exe).eq_ignore_ascii_case("VRChat")
+        })
+        .map(|process_info| {
+            (
+                process_info.pid,
+                vrcr_shared::win::process_start_time(process_info.pid),
+            )
+        })
         .collect();
     ux.log_write(Component::Patch, &vrc_process_state_line(&running));
     if !running.is_empty() {
@@ -223,16 +230,18 @@ impl PatchManager {
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, TickState> {
-        self.state.lock().unwrap_or_else(|e| e.into_inner())
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     fn classify(&self, st: &mut TickState, path: &Path) -> WrapperKind {
         let stamp = stamp_of(path);
-        if let (Some(stamp), Some(c)) = (stamp, st.classify.as_ref())
-            && c.path == path
-            && c.stamp == stamp
+        if let (Some(stamp), Some(classify_cache)) = (stamp, st.classify.as_ref())
+            && classify_cache.path == path
+            && classify_cache.stamp == stamp
         {
-            return c.kind;
+            return classify_cache.kind;
         }
         let kind = wrapper_identity::classify(path, Some(&self.known_hashes));
         if let Some(stamp) = stamp {
@@ -257,7 +266,7 @@ impl PatchManager {
             let _ = fs::remove_file(&self.clean_exit_flag);
             return;
         }
-        let Some(dir) = self.tools_dir.as_deref().filter(|d| d.is_dir()) else {
+        let Some(dir) = self.tools_dir.as_deref().filter(|path| path.is_dir()) else {
             return;
         };
         let target = dir.join(TARGET_NAME);
@@ -314,7 +323,10 @@ impl PatchManager {
             return true;
         }
         let (tx, rx) = mpsc::channel::<()>();
-        *self.stop.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);
+        *self
+            .stop
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(tx);
         let weak: Weak<Self> = Arc::downgrade(self);
         let delay = self.tick_delay;
         let handle = thread::Builder::new()
@@ -334,12 +346,20 @@ impl PatchManager {
                 }
             })
             .ok();
-        *self.worker.lock().unwrap_or_else(|e| e.into_inner()) = handle;
+        *self
+            .worker
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = handle;
         true
     }
 
     fn cancel(&self) {
-        drop(self.stop.lock().unwrap_or_else(|e| e.into_inner()).take());
+        drop(
+            self.stop
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .take(),
+        );
     }
 
     pub fn restore_now(&self, reason: &str) -> bool {
@@ -352,9 +372,9 @@ impl PatchManager {
                 "VRChat Tools folder not known".to_owned(),
             ),
             Some(dir) => {
-                let r = tools::restore(dir, None, &RealOps);
+                let result = tools::restore(dir, None, &RealOps);
                 tools::sweep(dir, &self.log, &self.alive);
-                r
+                result
             }
         };
         let line = format!("restore ({reason}): {outcome:?} {detail}");
@@ -371,7 +391,7 @@ impl PatchManager {
     fn write_clean_exit_flag(&self) -> String {
         match fs::write(&self.clean_exit_flag, iso8601_utc(SystemTime::now())) {
             Ok(()) => "written".to_owned(),
-            Err(e) => format!("failed ({})", kind_text(&e)),
+            Err(error) => format!("failed ({})", kind_text(&error)),
         }
     }
 
@@ -397,7 +417,7 @@ impl PatchManager {
                     meta.is_file()
                         && self.classify(&mut st, &target) == WrapperKind::VrcBundledYtDlp
                 }
-                Err(e) => e.kind() == io::ErrorKind::NotFound,
+                Err(error) => error.kind() == io::ErrorKind::NotFound,
             };
         drop(st);
         missing
@@ -422,11 +442,15 @@ impl PatchManager {
 impl Drop for PatchManager {
     fn drop(&mut self) {
         self.cancel();
-        let worker = self.worker.lock().unwrap_or_else(|e| e.into_inner()).take();
-        if let Some(t) = worker
-            && t.thread().id() != thread::current().id()
+        let worker = self
+            .worker
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take();
+        if let Some(handle) = worker
+            && handle.thread().id() != thread::current().id()
         {
-            let _ = t.join();
+            let _ = handle.join();
         }
     }
 }

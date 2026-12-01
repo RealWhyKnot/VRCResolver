@@ -9,8 +9,8 @@ use vrcr_watchdog::clock::Now;
 pub(crate) struct ManualClock(Arc<Mutex<SystemTime>>);
 
 impl ManualClock {
-    pub(crate) fn at(t: SystemTime) -> ManualClock {
-        ManualClock(Arc::new(Mutex::new(t)))
+    pub(crate) fn at(time: SystemTime) -> ManualClock {
+        ManualClock(Arc::new(Mutex::new(time)))
     }
 
     pub(crate) fn utc(secs_since_epoch: u64) -> ManualClock {
@@ -18,17 +18,27 @@ impl ManualClock {
     }
 
     pub(crate) fn now(&self) -> Now {
-        let c = std::sync::Arc::clone(&self.0);
-        Arc::new(move || *c.lock().unwrap_or_else(|e| e.into_inner()))
+        let clock = std::sync::Arc::clone(&self.0);
+        Arc::new(move || {
+            *clock
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+        })
     }
 
     pub(crate) fn get(&self) -> SystemTime {
-        *self.0.lock().unwrap_or_else(|e| e.into_inner())
+        *self
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    pub(crate) fn advance(&self, d: Duration) {
-        let mut g = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        *g += d;
+    pub(crate) fn advance(&self, duration: Duration) {
+        let mut guard = self
+            .0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *guard += duration;
     }
 }
 

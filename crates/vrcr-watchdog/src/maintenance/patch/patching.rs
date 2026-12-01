@@ -54,12 +54,12 @@ impl PatchManager {
         false
     }
 
-    pub(super) fn report_lock_failure(&self, st: &mut TickState, stage: &str, e: &io::Error) {
+    pub(super) fn report_lock_failure(&self, st: &mut TickState, stage: &str, error: &io::Error) {
         st.lock_failures += 1;
         let detail = format!(
             "{}: {}",
-            kind_text(e),
-            sanitize_for_console(&e.to_string(), 120)
+            kind_text(error),
+            sanitize_for_console(&error.to_string(), 120)
         );
         if st.lock_failures == 3 {
             self.ux.log_warn(
@@ -121,8 +121,8 @@ impl PatchManager {
                         );
                         return;
                     }
-                    if let Err(e) = tools::move_file(&target, &backup, false) {
-                        self.report_lock_failure(st, "backup", &e);
+                    if let Err(error) = tools::move_file(&target, &backup, false) {
+                        self.report_lock_failure(st, "backup", &error);
                         return;
                     }
                     self.emit(
@@ -147,7 +147,7 @@ impl PatchManager {
                             TickOutcome::BackupLost,
                             "[patch] tick: yt-dlp-og.exe is missing and target is our wrapper -- removed the wrapper so VRChat redownloads its yt-dlp",
                         ),
-                        Err(e) => self.report_lock_failure(st, "recovery-delete", &e),
+                        Err(error) => self.report_lock_failure(st, "recovery-delete", &error),
                     }
                     return;
                 }
@@ -195,7 +195,7 @@ impl PatchManager {
                         "[patch] tick: wrapper installed in VRChat's Tools folder",
                     );
                 }
-                Err(e) => self.report_lock_failure(st, "initial-stage", &e),
+                Err(error) => self.report_lock_failure(st, "initial-stage", &error),
             }
             return;
         }
@@ -211,7 +211,11 @@ impl PatchManager {
             return;
         }
 
-        if !repair_now && st.last_patch.is_some_and(|t| t.elapsed() < MIN_REAPPLY_GAP) {
+        if !repair_now
+            && st
+                .last_patch
+                .is_some_and(|instant| instant.elapsed() < MIN_REAPPLY_GAP)
+        {
             return;
         }
 
@@ -237,8 +241,8 @@ impl PatchManager {
                         "[patch] yt-dlp.exe was updated by VRChat -- refreshed yt-dlp-og.exe, wrapper re-applied.",
                     );
                 }
-                Err(e) => {
-                    self.report_lock_failure(st, "re-apply", &e);
+                Err(error) => {
+                    self.report_lock_failure(st, "re-apply", &error);
                     self.emit(
                         st,
                         TickOutcome::ReapplyFailed,

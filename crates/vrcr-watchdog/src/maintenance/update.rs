@@ -153,7 +153,7 @@ pub fn github_client(local: &str) -> Result<reqwest::Client, String> {
         .timeout(REQUEST_TIMEOUT)
         .user_agent(format!("VRCResolver-Watchdog/{local}"))
         .build()
-        .map_err(|e| format!("configure update check HTTP client: {e}"))
+        .map_err(|error| format!("configure update check HTTP client: {error}"))
 }
 
 async fn github_get(url: &'static str, local: String) -> Option<String> {
@@ -274,7 +274,7 @@ fn move_with_retry(src: &Path, dst: &Path) -> io::Result<()> {
     loop {
         match fs::rename(src, dst) {
             Ok(()) => return Ok(()),
-            Err(e) if attempt >= MOVE_RETRIES => return Err(e),
+            Err(error) if attempt >= MOVE_RETRIES => return Err(error),
             Err(_) => {
                 attempt += 1;
                 thread::sleep(MOVE_RETRY_DELAY);
@@ -316,13 +316,13 @@ fn apply_pair(
             ux.log_success(Component::Update, "updater refreshed for future updates.");
             true
         }
-        Err(e) => {
+        Err(error) => {
             if !target.exists() && backup.is_file() {
                 let _ = fs::rename(&backup, &target);
             }
             log.line(&format!(
-                "[update] staged updater repair failed: {:?}: {e}",
-                e.kind()
+                "[update] staged updater repair failed: {:?}: {error}",
+                error.kind()
             ));
             ux.log_warn(
                 Component::Update,

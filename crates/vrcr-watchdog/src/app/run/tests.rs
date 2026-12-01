@@ -23,14 +23,15 @@ fn window_close_restores_ytdlp_and_ends_a_waiting_permission_dialog() {
 }
 
 fn check_window_close(waiting_dialog: bool) {
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let state_dir = dir.path().join("state");
     let tools_dir = dir.path().join("Tools");
-    fs::create_dir(&tools_dir).unwrap_or_else(|e| panic!("{e}"));
+    fs::create_dir(&tools_dir).unwrap_or_else(|error| panic!("{error}"));
     let target = tools_dir.join(tools::TARGET_NAME);
     let original = tools_dir.join(tools::OG_NAME);
-    fs::write(&target, vrcr_shared::wrapper_identity::marker()).unwrap_or_else(|e| panic!("{e}"));
-    fs::write(&original, b"original video player").unwrap_or_else(|e| panic!("{e}"));
+    fs::write(&target, vrcr_shared::wrapper_identity::marker())
+        .unwrap_or_else(|error| panic!("{error}"));
+    fs::write(&original, b"original video player").unwrap_or_else(|error| panic!("{error}"));
     let patcher = PatchManager::new(
         PatchConfig {
             install_dir: dir.path().to_path_buf(),
@@ -41,7 +42,7 @@ fn check_window_close(waiting_dialog: bool) {
         Ux::sink(),
         Log::disabled(),
     );
-    let runtime = Runtime::new().unwrap_or_else(|e| panic!("{e}"));
+    let runtime = Runtime::new().unwrap_or_else(|error| panic!("{error}"));
     let mut life = Lifecycle::new(runtime.handle().clone());
     life.close_wait = TEST_WAIT;
     let life = Arc::new(life);
@@ -130,7 +131,7 @@ fn counting_coordinator(restores: &Arc<std::sync::atomic::AtomicUsize>) -> Shutd
 
 #[test]
 fn a_window_close_after_ctrl_c_waits_for_the_exit_without_touching_the_runtime() {
-    let runtime = Runtime::new().unwrap_or_else(|e| panic!("{e}"));
+    let runtime = Runtime::new().unwrap_or_else(|error| panic!("{error}"));
     let life = Arc::new(Lifecycle::new(runtime.handle().clone()));
     let restores = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     assert!(

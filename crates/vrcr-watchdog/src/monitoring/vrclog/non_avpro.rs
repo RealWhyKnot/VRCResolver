@@ -77,7 +77,7 @@ impl VrcLogMonitor {
             || source_url::same_source(line_url, &canonical)
             || self
                 .origin(opened)
-                .is_some_and(|o| source_url::same_source(line_url, &o.source_url))
+                .is_some_and(|origin| source_url::same_source(line_url, &origin.source_url))
             || self
                 .relay_source(opened)
                 .is_some_and(|source| source_url::same_source(line_url, &source))

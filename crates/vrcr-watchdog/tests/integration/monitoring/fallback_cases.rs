@@ -7,9 +7,9 @@ fn failures(rig: &Rig) -> Vec<Feedback> {
     rig.sink
         .0
         .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
         .iter()
-        .filter(|f| f.kind == feedback::LOAD_FAILURE)
+        .filter(|feedback| feedback.kind == feedback::LOAD_FAILURE)
         .cloned()
         .collect()
 }

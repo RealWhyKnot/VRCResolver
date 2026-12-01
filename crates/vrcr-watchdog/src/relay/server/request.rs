@@ -47,7 +47,10 @@ pub(super) async fn handle(
             started,
         );
     }
-    let host = req.headers().get(HOST).and_then(|h| h.to_str().ok());
+    let host = req
+        .headers()
+        .get(HOST)
+        .and_then(|header| header.to_str().ok());
     if !security::is_allowed_host_header(host, inner.port) {
         return inner.reject(
             &req,
@@ -140,7 +143,7 @@ pub(super) async fn handle(
         );
     };
     let target_url = match security::check_target_url(&policy, &target.url) {
-        Ok(u) => u,
+        Ok(url) => url,
         Err(reason) => {
             return inner.reject(&req, &req_id, StatusCode::FORBIDDEN, reason, started);
         }
@@ -148,7 +151,7 @@ pub(super) async fn handle(
 
     let upstream_class = target_url
         .host_str()
-        .is_some_and(|h| policy.is_first_party_host(h));
+        .is_some_and(|host| policy.is_first_party_host(host));
     inner.deps.stats.record_relay_request(upstream_class);
     if method == Method::GET {
         inner.deps.activity.record_get(&path, (inner.deps.now)());

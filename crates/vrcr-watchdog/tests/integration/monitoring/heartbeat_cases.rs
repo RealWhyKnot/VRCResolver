@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn uptime_and_bytes_formats() {
-    for (s, expected) in [
+    for (seconds, expected) in [
         (0, "0m"),
         (45, "0m"),
         (60, "1m"),
@@ -12,9 +12,13 @@ fn uptime_and_bytes_formats() {
         (24 * 3600, "1d0h"),
         (50 * 3600 + 30 * 60, "2d2h"),
     ] {
-        assert_eq!(heartbeat::format_uptime(secs(s)), expected, "{s}");
+        assert_eq!(
+            heartbeat::format_uptime(secs(seconds)),
+            expected,
+            "{seconds}"
+        );
     }
-    for (b, expected) in [
+    for (byte_count, expected) in [
         (0, "0 B"),
         (1023, "1023 B"),
         (1024, "1.0 KB"),
@@ -23,7 +27,7 @@ fn uptime_and_bytes_formats() {
         (1024_u64.pow(4), "1.00 TB"),
         (1_288_490_188, "1.20 GB"),
     ] {
-        assert_eq!(format_bytes(b), expected, "{b}");
+        assert_eq!(format_bytes(byte_count), expected, "{byte_count}");
     }
     assert_eq!(format_bytes_per_second(2048), "2.0 KB/s");
 }
@@ -59,7 +63,7 @@ fn heartbeat_line_lists_only_what_happened() {
 
 #[test]
 fn heartbeat_stays_quiet_while_the_log_is_busy() {
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let clock = ManualClock::at(SystemTime::now());
     let out = Capture::default();
     let log = Log::to_file(&dir.path().join("w.log"));

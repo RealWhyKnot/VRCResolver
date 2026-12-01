@@ -78,11 +78,11 @@ pub enum ConnectError {
 impl ConnectError {
     pub fn describe(&self) -> String {
         match self {
-            Self::Url(m) => format!("UrlError: {m}"),
-            Self::Dns(e) => format!("DnsError: {e}"),
-            Self::Tcp(e) => format!("TcpError: {e}"),
-            Self::Tls(e) => format!("TlsError: {e}"),
-            Self::Handshake(m) => format!("HandshakeError: {m}"),
+            Self::Url(message) => format!("UrlError: {message}"),
+            Self::Dns(error) => format!("DnsError: {error}"),
+            Self::Tcp(error) => format!("TcpError: {error}"),
+            Self::Tls(error) => format!("TlsError: {error}"),
+            Self::Handshake(message) => format!("HandshakeError: {message}"),
         }
     }
 }
@@ -97,9 +97,9 @@ pub fn platform_tls() -> Result<Arc<ClientConfig>, String> {
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let config = ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
-        .map_err(|e| format!("select TLS protocol versions: {e}"))?
+        .map_err(|error| format!("select TLS protocol versions: {error}"))?
         .with_platform_verifier()
-        .map_err(|e| format!("configure platform certificate verifier: {e}"))?
+        .map_err(|error| format!("configure platform certificate verifier: {error}"))?
         .with_no_client_auth();
     Ok(Arc::new(config))
 }
@@ -114,16 +114,16 @@ pub async fn open(
     tls: impl FnOnce() -> Result<Arc<ClientConfig>, String>,
     probe: &mut Probe,
 ) -> Result<Opened, ConnectError> {
-    let parsed = Url::parse(url).map_err(|e| ConnectError::Url(e.to_string()))?;
+    let parsed = Url::parse(url).map_err(|error| ConnectError::Url(error.to_string()))?;
     let secure = match parsed.scheme() {
         "wss" => true,
         "ws" => false,
         other => return Err(ConnectError::Url(format!("unsupported scheme {other}"))),
     };
     let host = match parsed.host() {
-        Some(Host::Domain(d)) => d.to_owned(),
-        Some(Host::Ipv4(a)) => a.to_string(),
-        Some(Host::Ipv6(a)) => a.to_string(),
+        Some(Host::Domain(detail)) => detail.to_owned(),
+        Some(Host::Ipv4(ipv4_addr)) => ipv4_addr.to_string(),
+        Some(Host::Ipv6(ipv6_addr)) => ipv6_addr.to_string(),
         None => return Err(ConnectError::Url("missing host".to_owned())),
     };
     let port = parsed
@@ -152,9 +152,10 @@ pub async fn open(
 
     probe.phase = Phase::Upgrade;
     let stream: Box<dyn Io> = if secure {
-        let config = tls().map_err(|e| ConnectError::Tls(io::Error::other(e)))?;
-        let name = ServerName::try_from(host.clone())
-            .map_err(|e| ConnectError::Tls(io::Error::new(io::ErrorKind::InvalidInput, e)))?;
+        let config = tls().map_err(|text| ConnectError::Tls(io::Error::other(text)))?;
+        let name = ServerName::try_from(host.clone()).map_err(|error| {
+            ConnectError::Tls(io::Error::new(io::ErrorKind::InvalidInput, error))
+        })?;
         let tls_stream = TlsConnector::from(config)
             .connect(name, tcp)
             .await
@@ -165,12 +166,12 @@ pub async fn open(
     };
 
     let mut target = parsed.path().to_owned();
-    if let Some(q) = parsed.query() {
+    if let Some(query) = parsed.query() {
         target.push('?');
-        target.push_str(q);
+        target.push_str(query);
     }
     let host_header = match parsed.port() {
-        Some(p) => format!("{}:{p}", parsed.host_str().unwrap_or_default()),
+        Some(position) => format!("{}:{position}", parsed.host_str().unwrap_or_default()),
         None => parsed.host_str().unwrap_or_default().to_owned(),
     };
     let (stream, leftover, subprotocol) =
@@ -190,8 +191,8 @@ async fn connect_any(addrs: &[SocketAddr]) -> io::Result<TcpStream> {
     let mut last = None;
     for addr in addrs {
         match TcpStream::connect(addr).await {
-            Ok(s) => return Ok(s),
-            Err(e) => last = Some(e),
+            Ok(stream) => return Ok(stream),
+            Err(error) => last = Some(error),
         }
     }
     Err(last.unwrap_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no addresses for host")))
@@ -211,7 +212,7 @@ async fn handshake(
 ) -> Result<(Box<dyn Io>, Vec<u8>, Option<String>), ConnectError> {
     let key = generate_key();
     let request = upgrade_request(target, host, user_agent, &key);
-    let io_err = |e: io::Error| ConnectError::Handshake(e.to_string());
+    let io_err = |error: io::Error| ConnectError::Handshake(error.to_string());
     stream.write_all(request.as_bytes()).await.map_err(io_err)?;
     stream.flush().await.map_err(io_err)?;
 
@@ -226,13 +227,13 @@ async fn handshake(
                 "upgrade response headers too large".to_owned(),
             ));
         }
-        let n = stream.read(&mut chunk).await.map_err(io_err)?;
-        if n == 0 {
+        let count = stream.read(&mut chunk).await.map_err(io_err)?;
+        if count == 0 {
             return Err(ConnectError::Handshake(
                 "connection closed during the upgrade".to_owned(),
             ));
         }
-        buf.extend_from_slice(&chunk[..n]);
+        buf.extend_from_slice(&chunk[..count]);
     };
     let leftover = buf.split_off(head_end);
     let head = String::from_utf8_lossy(&buf).into_owned();
@@ -241,7 +242,9 @@ async fn handshake(
 }
 
 fn find_head_end(buf: &[u8]) -> Option<usize> {
-    buf.windows(4).position(|w| w == b"\r\n\r\n").map(|p| p + 4)
+    buf.windows(4)
+        .position(|bytes| bytes == b"\r\n\r\n")
+        .map(|position| position + 4)
 }
 
 pub fn check_upgrade_response(head: &str, key: &str) -> Result<Option<String>, String> {
@@ -270,26 +273,26 @@ pub fn check_upgrade_response(head: &str, key: &str) -> Result<Option<String>, S
             _ => {}
         }
     }
-    if !upgrade.is_some_and(|u| u.eq_ignore_ascii_case("websocket")) {
+    if !upgrade.is_some_and(|url| url.eq_ignore_ascii_case("websocket")) {
         return Err("upgrade response is missing Upgrade: websocket".to_owned());
     }
-    if !connection.is_some_and(|c| {
-        c.split(',')
-            .any(|t| t.trim().eq_ignore_ascii_case("upgrade"))
+    if !connection.is_some_and(|text| {
+        text.split(',')
+            .any(|text| text.trim().eq_ignore_ascii_case("upgrade"))
     }) {
         return Err("upgrade response is missing Connection: Upgrade".to_owned());
     }
     if accept.as_deref() != Some(derive_accept_key(key.as_bytes()).as_str()) {
         return Err("upgrade response carries the wrong Sec-WebSocket-Accept".to_owned());
     }
-    if extensions.is_some_and(|e| !e.is_empty()) {
+    if extensions.is_some_and(|text| !text.is_empty()) {
         return Err("server enabled a websocket extension that was not offered".to_owned());
     }
-    match protocol.filter(|p| !p.is_empty()) {
+    match protocol.filter(|part| !part.is_empty()) {
         None => Ok(None),
-        Some(p) if p == SUBPROTOCOL_V3 => Ok(Some(p)),
-        Some(p) => Err(format!(
-            "server picked a subprotocol that was not offered: {p}"
+        Some(part) if part == SUBPROTOCOL_V3 => Ok(Some(part)),
+        Some(part) => Err(format!(
+            "server picked a subprotocol that was not offered: {part}"
         )),
     }
 }

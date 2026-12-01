@@ -72,7 +72,12 @@ pub fn is_og_block(reason: Option<&str>) -> bool {
 
 pub fn og_failed_detail_for(reason: Option<&str>) -> &'static str {
     reason
-        .and_then(|r| OG_FAILED_DETAILS.iter().find(|d| **d == r).copied())
+        .and_then(|text| {
+            OG_FAILED_DETAILS
+                .iter()
+                .find(|detail| **detail == text)
+                .copied()
+        })
         .unwrap_or(OG_FAILED_DETAIL_UNKNOWN)
 }
 
@@ -106,17 +111,17 @@ impl<M: Mesh> IpcBuilder<M> {
 
     pub fn verified_codecs(
         mut self,
-        f: impl Fn() -> Option<Vec<String>> + Send + Sync + 'static,
+        callback: impl Fn() -> Option<Vec<String>> + Send + Sync + 'static,
     ) -> Self {
-        self.ipc.verified_codecs = Arc::new(f);
+        self.ipc.verified_codecs = Arc::new(callback);
         self
     }
 
     pub fn report_fallback(
         mut self,
-        f: impl Fn(&ResolveRequest, &str) + Send + Sync + 'static,
+        callback: impl Fn(&ResolveRequest, &str) + Send + Sync + 'static,
     ) -> Self {
-        self.ipc.report_fallback = Arc::new(f);
+        self.ipc.report_fallback = Arc::new(callback);
         self
     }
 
@@ -205,12 +210,12 @@ impl<M: Mesh> Ipc<M> {
         let ingress_id = format!("ipc-{}", uuid::Uuid::new_v4().simple());
         let line = match tokio::time::timeout(PER_REQUEST_TIMEOUT, framing::read_line(pipe)).await {
             Ok(Ok(line)) => line,
-            Ok(Err(e)) => {
+            Ok(Err(error)) => {
                 self.ingress_failure(
                     &ingress_id,
                     started,
                     0,
-                    &format!("read_{:?}", e.kind()),
+                    &format!("read_{:?}", error.kind()),
                     "none",
                 );
                 return;
@@ -234,12 +239,12 @@ impl<M: Mesh> Ipc<M> {
         let text = line.text.unwrap_or_default();
         if !text.trim().is_empty() && framing::looks_like_wrapper_event(&text) {
             match serde_json::from_str::<WrapperEventNotify>(&text) {
-                Ok(n) => self.handle_wrapper_event(&n),
-                Err(e) => self.log.line(&format!(
+                Ok(event_notify) => self.handle_wrapper_event(&event_notify),
+                Err(error) => self.log.line(&format!(
                     "[wrapper][warn] wrapper event parse failed: {:?} line={} column={} bytes={}",
-                    e.classify(),
-                    e.line(),
-                    e.column(),
+                    error.classify(),
+                    error.line(),
+                    error.column(),
                     text.len()
                 )),
             }
@@ -270,47 +275,54 @@ impl<M: Mesh> Ipc<M> {
         self.ux.log_write(Component::Ipc, &format!("resolve failed req={id} kind=resolve host=unknown status=unknown elapsed_ms={} bytes=0 read_bytes={bytes} retry=false sent={sent} reason={reason}", started.elapsed().as_millis()));
     }
 
-    pub fn handle_wrapper_event(&self, n: &WrapperEventNotify) {
-        if n.action == action::WRAPPER_OG_FAILED {
-            self.og_failed(n);
+    pub fn handle_wrapper_event(&self, event_notify: &WrapperEventNotify) {
+        if event_notify.action == action::WRAPPER_OG_FAILED {
+            self.og_failed(event_notify);
         } else {
-            self.og_fallback(n);
+            self.og_fallback(event_notify);
         }
     }
 
-    fn og_fallback(&self, n: &WrapperEventNotify) {
-        let url = n.url.as_deref().unwrap_or_default();
+    fn og_fallback(&self, event_notify: &WrapperEventNotify) {
+        let url = event_notify.url.as_deref().unwrap_or_default();
         let host = if url.is_empty() {
             "<no-url>".to_owned()
         } else {
             bare_host(url)
         };
-        let reason = sanitize_for_console(n.reason.as_deref().unwrap_or("?"), 32);
-        if let Some(msg) = n.public_message.as_deref().filter(|m| !m.is_empty()) {
+        let reason = sanitize_for_console(event_notify.reason.as_deref().unwrap_or("?"), 32);
+        if let Some(msg) = event_notify
+            .public_message
+            .as_deref()
+            .filter(|message| !message.is_empty())
+        {
             self.ux.skipped(&host, &reason, Some(msg));
             self.ux
                 .log_warn(Component::Wrapper, &sanitize_for_console(msg, 160));
         }
-        self.ux
-            .wrapper_fallback(&host, &reason, u64::try_from(n.elapsed_ms).unwrap_or(0));
+        self.ux.wrapper_fallback(
+            &host,
+            &reason,
+            u64::try_from(event_notify.elapsed_ms).unwrap_or(0),
+        );
         self.log.line(&format!(
             "[wrapper] og_fallback_notify rid={} host={host} reason={reason} elapsed_ms={}",
-            sanitize_for_console(n.rid.as_deref().unwrap_or("?"), 16),
-            n.elapsed_ms
+            sanitize_for_console(event_notify.rid.as_deref().unwrap_or("?"), 16),
+            event_notify.elapsed_ms
         ));
         if !url.is_empty()
             && matches!(
-                n.reason.as_deref(),
+                event_notify.reason.as_deref(),
                 Some(og_reason::RESOLVED_URL_REJECTED | og_reason::AVPRO_INCOMPATIBLE)
             )
         {
-            let origin = n
+            let origin = event_notify
                 .request_id
                 .as_deref()
                 .and_then(|id| self.emitted.as_deref()?.origin_by_id(id))
                 .filter(|origin| origin.source_url == url);
             let correlation = origin.and_then(|origin| origin.correlation_id);
-            let rejected = n
+            let rejected = event_notify
                 .resolved_url
                 .as_deref()
                 .filter(|resolved| !resolved.is_empty());
@@ -324,23 +336,23 @@ impl<M: Mesh> Ipc<M> {
                 kind: feedback::RESOLVED_REJECTED,
                 ms_since_open: 0,
                 delivered_height: None,
-                detail: n.reason.clone(),
+                detail: event_notify.reason.clone(),
                 correlation_id: correlation
-                    .or_else(|| n.request_id.clone())
-                    .or_else(|| n.rid.clone()),
+                    .or_else(|| event_notify.request_id.clone())
+                    .or_else(|| event_notify.rid.clone()),
                 source_url: Some(url.to_owned()),
             });
         }
     }
 
-    fn og_failed(&self, n: &WrapperEventNotify) {
-        let url = n.url.as_deref().unwrap_or_default();
+    fn og_failed(&self, event_notify: &WrapperEventNotify) {
+        let url = event_notify.url.as_deref().unwrap_or_default();
         let host = if url.is_empty() {
             "<no-url>".to_owned()
         } else {
             bare_host(url)
         };
-        let reason = sanitize_for_console(n.reason.as_deref().unwrap_or("?"), 32);
+        let reason = sanitize_for_console(event_notify.reason.as_deref().unwrap_or("?"), 32);
         let mut evicted = 0;
         let mut newly_blocked = false;
         let mut hint_active = false;
@@ -348,13 +360,13 @@ impl<M: Mesh> Ipc<M> {
             evicted = self
                 .cache
                 .as_deref()
-                .map(|c| c.evict_by_url(url))
+                .map(|resolve_cache| resolve_cache.evict_by_url(url))
                 .unwrap_or(0);
-            if let Some(h) = self.hint.as_deref() {
-                if is_og_block(n.reason.as_deref()) {
-                    newly_blocked = h.record_og_blocked(url);
+            if let Some(fallback_hint) = self.hint.as_deref() {
+                if is_og_block(event_notify.reason.as_deref()) {
+                    newly_blocked = fallback_hint.record_og_blocked(url);
                 }
-                hint_active = h.should_prefer_og(url);
+                hint_active = fallback_hint.should_prefer_og(url);
             }
         }
         if self
@@ -381,7 +393,7 @@ impl<M: Mesh> Ipc<M> {
             Component::Wrapper,
             &format!(
                 "!! og also failed {host} reason={reason} exit={}{suffix}",
-                n.exit_code
+                event_notify.exit_code
             ),
         );
         if newly_blocked {
@@ -395,9 +407,9 @@ impl<M: Mesh> Ipc<M> {
         }
         self.log.line(&format!(
             "[wrapper] wrapper_og_failed rid={} host={host} reason={reason} exit={} elapsed_ms={} evicted={evicted} hint_active={}",
-            sanitize_for_console(n.rid.as_deref().unwrap_or("?"), 16),
-            n.exit_code,
-            n.elapsed_ms,
+            sanitize_for_console(event_notify.rid.as_deref().unwrap_or("?"), 16),
+            event_notify.exit_code,
+            event_notify.elapsed_ms,
             if hint_active { "True" } else { "False" }
         ));
         if !url.is_empty() {
@@ -406,8 +418,8 @@ impl<M: Mesh> Ipc<M> {
                 kind: feedback::OG_FAILED,
                 ms_since_open: 0,
                 delivered_height: None,
-                detail: Some(og_failed_detail_for(n.reason.as_deref()).to_owned()),
-                correlation_id: n.rid.clone(),
+                detail: Some(og_failed_detail_for(event_notify.reason.as_deref()).to_owned()),
+                correlation_id: event_notify.rid.clone(),
                 source_url: Some(url.to_owned()),
             });
         }
@@ -438,11 +450,11 @@ impl<M: Mesh> Ipc<M> {
         let mut connect_failures = startup::PipeFailures::default();
         loop {
             let mut server = match super::pipe::create(&path, &sddl) {
-                Ok(s) => s,
-                Err(e) => {
+                Ok(pipe_server) => pipe_server,
+                Err(error) => {
                     if let Some(count) = create_failures.failed(Instant::now()) {
                         self.ux
-                            .log_warn(Component::Ipc, &startup::create_failure_line(count, &e));
+                            .log_warn(Component::Ipc, &startup::create_failure_line(count, &error));
                     }
                     tokio::time::sleep(Duration::from_secs(1)).await;
                     continue;
@@ -454,10 +466,12 @@ impl<M: Mesh> Ipc<M> {
                     "[ipc] pipe instance created again after {failed} failed tries"
                 ));
             }
-            if let Err(e) = server.connect().await {
+            if let Err(error) = server.connect().await {
                 if let Some(count) = connect_failures.failed(Instant::now()) {
-                    self.ux
-                        .log_warn(Component::Ipc, &startup::connect_failure_line(count, &e));
+                    self.ux.log_warn(
+                        Component::Ipc,
+                        &startup::connect_failure_line(count, &error),
+                    );
                 }
                 tokio::time::sleep(startup::CONNECT_BACKOFF).await;
                 continue;

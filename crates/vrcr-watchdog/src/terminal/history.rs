@@ -36,7 +36,7 @@ impl HistoryStore {
         };
         last_non_blank(&text, MAX_HISTORY_COMMANDS)
             .into_iter()
-            .map(|s| s.trim().to_owned())
+            .map(|text| text.trim().to_owned())
             .collect()
     }
 
@@ -79,7 +79,10 @@ fn append(path: &Path, text: &str) -> std::io::Result<()> {
 }
 
 fn last_non_blank(text: &str, max: usize) -> Vec<&str> {
-    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    let lines: Vec<&str> = text
+        .lines()
+        .filter(|line| !line.trim().is_empty())
+        .collect();
     let start = lines.len().saturating_sub(max);
     lines[start..].to_vec()
 }

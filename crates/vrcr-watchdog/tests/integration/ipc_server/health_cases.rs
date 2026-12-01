@@ -124,8 +124,8 @@ async fn open_health_gate_holds_wrapper_re_asks() {
     let ipc = Ipc::builder(std::sync::Arc::clone(&mesh), Ux::sink(), Log::disabled())
         .health(open_gate(vrcr_watchdog::clock::system()))
         .build();
-    let v = ask(&ipc, &req("avpro", ",\"skip_native_hint\":true")).await;
-    assert_eq!(reason(&v), og_reason::RESOLVER_UNHEALTHY);
+    let value = ask(&ipc, &req("avpro", ",\"skip_native_hint\":true")).await;
+    assert_eq!(reason(&value), og_reason::RESOLVER_UNHEALTHY);
     assert_eq!(mesh.resolves().len(), 0);
 }
 
@@ -174,9 +174,9 @@ async fn half_open_after_failed_plays_lets_other_videos_through() {
     let probe = "{\"action\":\"resolve\",\"id\":\"p1\",\"url\":\"https://www.youtube.com/watch?v=aaaaaaaaaaa\",\"player\":\"avpro\"}";
     assert_eq!(ask(&ipc, probe).await["url"], MESH_MEDIA);
     assert!(gate.awaiting_probe_verdict("https://www.youtube.com/watch?v=aaaaaaaaaaa"));
-    let v = ask(&ipc, UNITY_720).await;
-    assert_eq!(v["action"], action::RESOLVED);
-    assert_eq!(v["url"], MESH_MEDIA);
+    let value = ask(&ipc, UNITY_720).await;
+    assert_eq!(value["action"], action::RESOLVED);
+    assert_eq!(value["url"], MESH_MEDIA);
     assert_eq!(mesh.resolves().len(), 2);
     assert!(!gate.awaiting_probe_verdict(URL));
     assert!(gate.awaiting_probe_verdict("https://www.youtube.com/watch?v=aaaaaaaaaaa"));
@@ -187,14 +187,14 @@ async fn probe_request_skips_the_cache() {
     let clock = ManualClock::at(SystemTime::now());
     let gate = open_gate(clock.now());
     clock.advance(health::DEFAULT_COOLDOWN + Duration::from_secs(1));
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let mesh = FakeMesh::connected(vec![fallback_step(fallback::ALL_CONFIGS_FAILED)]);
     let ipc = Ipc::builder(std::sync::Arc::clone(&mesh), Ux::sink(), Log::disabled())
         .cache(seeded_cache(&dir))
         .health(std::sync::Arc::clone(&gate))
         .build();
-    let v = ask(&ipc, UNITY_720).await;
-    assert_eq!(v["action"], action::FALLBACK_NATIVE);
+    let value = ask(&ipc, UNITY_720).await;
+    assert_eq!(value["action"], action::FALLBACK_NATIVE);
     assert_eq!(mesh.resolves().len(), 1);
     assert!(!gate.awaiting_probe_verdict(URL));
     assert!(!gate.should_short_circuit(true, URL).0);
@@ -205,14 +205,14 @@ async fn resolved_probe_comes_from_the_mesh_and_waits_for_playback() {
     let clock = ManualClock::at(SystemTime::now());
     let gate = open_gate(clock.now());
     clock.advance(health::DEFAULT_COOLDOWN + Duration::from_secs(1));
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let mesh = FakeMesh::connected(vec![resolved_step()]);
     let ipc = Ipc::builder(std::sync::Arc::clone(&mesh), Ux::sink(), Log::disabled())
         .cache(seeded_cache(&dir))
         .health(std::sync::Arc::clone(&gate))
         .build();
-    let v = ask(&ipc, UNITY_720).await;
-    assert_eq!(v["url"], MESH_MEDIA);
+    let value = ask(&ipc, UNITY_720).await;
+    assert_eq!(value["url"], MESH_MEDIA);
     assert_eq!(mesh.resolves().len(), 1);
     assert!(gate.awaiting_probe_verdict(URL));
     assert_eq!(gate.record_playback_confirmed(), Transition::Closed);
@@ -220,15 +220,15 @@ async fn resolved_probe_comes_from_the_mesh_and_waits_for_playback() {
 
 #[tokio::test]
 async fn closed_gate_serves_from_the_cache_and_reports_the_cache_play() {
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let mesh = FakeMesh::connected(vec![resolved_step()]);
     let ipc = Ipc::builder(std::sync::Arc::clone(&mesh), Ux::sink(), Log::disabled())
         .cache(seeded_cache(&dir))
         .health(Arc::new(HealthGate::default()))
         .build();
-    let v = ask(&ipc, UNITY_720).await;
-    assert_eq!(v["url"], CACHED_MEDIA);
-    assert_eq!(v["id"], "probe1");
+    let value = ask(&ipc, UNITY_720).await;
+    assert_eq!(value["url"], CACHED_MEDIA);
+    assert_eq!(value["id"], "probe1");
     assert_eq!(
         mesh.resolves(),
         <[vrcr_shared::wire::ResolveRequest; 0]>::default()
@@ -265,20 +265,20 @@ async fn deadline_outcomes_open_the_gate_only_for_a_full_window() {
         let ipc = Ipc::builder(mesh, ux, Log::disabled())
             .health(std::sync::Arc::clone(&gate))
             .build();
-        for i in 0..health::OPEN_THRESHOLD {
+        for index in 0..health::OPEN_THRESHOLD {
             let line = format!(
-                "{{\"action\":\"resolve\",\"id\":\"deadline{i}\",\"url\":\"{URL}\",\"player\":\"unity\",\"maxHeight\":720,\"wrapper_deadline_ms\":{wrapper_ms}}}"
+                "{{\"action\":\"resolve\",\"id\":\"deadline{index}\",\"url\":\"{URL}\",\"player\":\"unity\",\"maxHeight\":720,\"wrapper_deadline_ms\":{wrapper_ms}}}"
             );
-            let v = ask(&ipc, &line).await;
-            assert_eq!(reason(&v), fallback::CLIENT_DEADLINE_EXCEEDED);
-            assert!(v.get("public_message").is_none());
+            let value = ask(&ipc, &line).await;
+            assert_eq!(reason(&value), fallback::CLIENT_DEADLINE_EXCEEDED);
+            assert!(value.get("public_message").is_none());
             assert_eq!(
                 output
                     .text()
                     .matches("scripted VRChat will try it on its own.")
                     .count(),
                 if server_answers {
-                    usize::try_from(i + 1).expect("small resolve count")
+                    usize::try_from(index + 1).expect("small resolve count")
                 } else {
                     0
                 }
@@ -299,8 +299,8 @@ async fn hung_mesh_hits_the_default_window_without_opening_the_gate() {
         .health(std::sync::Arc::clone(&gate))
         .build();
     let started = Instant::now();
-    let v = ask(&ipc, UNITY_720).await;
-    assert_eq!(reason(&v), fallback::CLIENT_DEADLINE_EXCEEDED);
+    let value = ask(&ipc, UNITY_720).await;
+    assert_eq!(reason(&value), fallback::CLIENT_DEADLINE_EXCEEDED);
     assert_eq!(started.elapsed(), Duration::from_secs(15));
     for _ in 1..health::OPEN_THRESHOLD {
         ask(&ipc, UNITY_720).await;

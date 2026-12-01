@@ -37,7 +37,7 @@ pub struct Machine {
 
 impl Machine {
     pub fn from_env() -> Machine {
-        let var = |name: &str| std::env::var(name).ok().filter(|v| !v.is_empty());
+        let var = |name: &str| std::env::var(name).ok().filter(|value| !value.is_empty());
         Machine {
             user_name: var("USERNAME").or_else(|| var("USER")),
             user_profile: var("USERPROFILE"),
@@ -58,8 +58,9 @@ struct Patterns {
 
 impl Patterns {
     fn new() -> Patterns {
-        let compile =
-            |p: &str| Regex::new(p).unwrap_or_else(|e| panic!("bad built-in pattern {p}: {e}"));
+        let compile = |part: &str| {
+            Regex::new(part).unwrap_or_else(|error| panic!("bad built-in pattern {part}: {error}"))
+        };
         Patterns {
             ipv4: compile(r"\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b"),
             windows_path: compile(r#"[A-Za-z]:\\[^\s"]+"#),
@@ -115,7 +116,7 @@ pub fn path_and_query(url: &str) -> String {
         return String::new();
     };
     match parsed.query() {
-        Some(q) => format!("{}?{q}", parsed.path()),
+        Some(query) => format!("{}?{query}", parsed.path()),
         None => parsed.path().to_owned(),
     }
 }
@@ -153,8 +154,8 @@ pub fn http_post(app_version: &str) -> Post {
         agent
             .post(REPORT_URL)
             .send_json(payload)
-            .map(|r| r.status().as_u16())
-            .map_err(|e| format!("send playback report: {e}"))
+            .map(|response| response.status().as_u16())
+            .map_err(|error| format!("send playback report: {error}"))
     })
 }
 
@@ -223,17 +224,21 @@ impl Reporter {
     }
 
     pub fn take_slot(&self, now: Instant) -> bool {
-        let mut b = self.budget.lock().unwrap_or_else(|e| e.into_inner());
-        if b.sent >= MAX_PER_SESSION {
+        let mut guard = self
+            .budget
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if guard.sent >= MAX_PER_SESSION {
             return false;
         }
-        if b.last
+        if guard
+            .last
             .is_some_and(|last| now.duration_since(last) < MIN_INTERVAL)
         {
             return false;
         }
-        b.sent += 1;
-        b.last = Some(now);
+        guard.sent += 1;
+        guard.last = Some(now);
         true
     }
 
@@ -247,11 +252,11 @@ impl Reporter {
                     &format!("server rejected report: {code}"),
                 )
             }
-            Err(e) => {
+            Err(text) => {
                 self.ux
                     .event(vrcr_shared::console::Notice::ReportSendFailed);
                 self.ux
-                    .log_warn(Component::Report, &format!("post failed: {e}"))
+                    .log_warn(Component::Report, &format!("post failed: {text}"))
             }
         }
     }
@@ -262,7 +267,7 @@ impl Reporter {
         kind: &str,
         error_summary: Option<&str>,
     ) -> Option<ReportPayload> {
-        let domain = extract_domain(&req.url).filter(|d| !d.is_empty())?;
+        let domain = extract_domain(&req.url).filter(|detail| !detail.is_empty())?;
         let player = if req.player == Some(Player::Unity) {
             Player::Unity
         } else {
@@ -287,31 +292,39 @@ impl Reporter {
         self.patterns
             .youtube_id
             .captures(url)
-            .and_then(|c| c.get(1))
-            .map(|m| m.as_str().to_owned())
+            .and_then(|captures| captures.get(1))
+            .map(|match_value| match_value.as_str().to_owned())
     }
 
     pub fn sanitize(&self, text: &str, original_url: Option<&str>) -> String {
         if text.is_empty() {
             return String::new();
         }
-        let mut s = text.to_owned();
-        if let Some(user) = self.machine.user_name.as_deref().filter(|u| u.len() >= 3) {
-            s = replace_ignore_ascii_case(&s, user, "<user>");
+        let mut text = text.to_owned();
+        if let Some(user) = self
+            .machine
+            .user_name
+            .as_deref()
+            .filter(|other_url| other_url.len() >= 3)
+        {
+            text = replace_ignore_ascii_case(&text, user, "<user>");
         }
         if let Some(profile) = self.machine.user_profile.as_deref() {
-            s = replace_ignore_ascii_case(&s, profile, "%USERPROFILE%");
+            text = replace_ignore_ascii_case(&text, profile, "%USERPROFILE%");
         }
-        if let Some(url) = original_url.filter(|u| !u.is_empty()) {
-            s = replace_ignore_ascii_case(&s, url, "<url>");
+        if let Some(url) = original_url.filter(|url| !url.is_empty()) {
+            text = replace_ignore_ascii_case(&text, url, "<url>");
         }
         if let Some(machine) = self.machine.machine_name.as_deref() {
-            s = replace_ignore_ascii_case(&s, machine, "<machine>");
+            text = replace_ignore_ascii_case(&text, machine, "<machine>");
         }
-        let p = &self.patterns;
-        let s = p.windows_path.replace_all(&s, "<path>");
-        let s = p.unix_path.replace_all(&s, "<path>");
-        let s = p.ipv4.replace_all(&s, "<ip>");
-        p.long_token.replace_all(&s, "<token>").into_owned()
+        let patterns = &self.patterns;
+        let text = patterns.windows_path.replace_all(&text, "<path>");
+        let text = patterns.unix_path.replace_all(&text, "<path>");
+        let text = patterns.ipv4.replace_all(&text, "<ip>");
+        patterns
+            .long_token
+            .replace_all(&text, "<token>")
+            .into_owned()
     }
 }

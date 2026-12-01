@@ -26,8 +26,8 @@ pub fn format_uptime(up: Duration) -> String {
     }
 }
 
-pub fn line(up: Duration, mesh_connected: bool, a: &Activity, cache_size: usize) -> String {
-    let mut s = format!(
+pub fn line(up: Duration, mesh_connected: bool, activity: &Activity, cache_size: usize) -> String {
+    let mut text = format!(
         "up={} mesh={}",
         format_uptime(up),
         if mesh_connected {
@@ -36,22 +36,30 @@ pub fn line(up: Duration, mesh_connected: bool, a: &Activity, cache_size: usize)
             "disconnected"
         }
     );
-    if a.resolves_total > 0 {
-        let _ = write!(s, " resolves={}", a.resolves_total);
-        if a.resolves_via_lh_yt > 0 {
-            let _ = write!(s, " ({} local video)", a.resolves_via_lh_yt);
+    if activity.resolves_total > 0 {
+        let _ = write!(text, " resolves={}", activity.resolves_total);
+        if activity.resolves_via_lh_yt > 0 {
+            let _ = write!(text, " ({} local video)", activity.resolves_via_lh_yt);
         }
     }
-    if a.bytes_estimate_total > 0 {
-        let _ = write!(s, " video={}", format_bytes(a.bytes_estimate_total));
+    if activity.bytes_estimate_total > 0 {
+        let _ = write!(
+            text,
+            " video={}",
+            format_bytes(activity.bytes_estimate_total)
+        );
     }
-    if cache_size > 0 || a.resolves_cache_hits > 0 {
-        let _ = write!(s, " cache={cache_size}({}hits)", a.resolves_cache_hits);
+    if cache_size > 0 || activity.resolves_cache_hits > 0 {
+        let _ = write!(
+            text,
+            " cache={cache_size}({}hits)",
+            activity.resolves_cache_hits
+        );
     }
-    if a.reconnects > 0 {
-        let _ = write!(s, " reconnects={}", a.reconnects);
+    if activity.reconnects > 0 {
+        let _ = write!(text, " reconnects={}", activity.reconnects);
     }
-    s
+    text
 }
 
 pub struct Heartbeat {
@@ -66,10 +74,10 @@ pub struct Heartbeat {
 impl Heartbeat {
     pub fn tick(&self) -> Option<String> {
         let now = (self.now)();
-        let recent = self
-            .log
-            .last_write()
-            .is_some_and(|t| now.duration_since(t).map_or(true, |d| d < QUIET_WINDOW));
+        let recent = self.log.last_write().is_some_and(|time| {
+            now.duration_since(time)
+                .map_or(true, |duration| duration < QUIET_WINDOW)
+        });
         if recent {
             return None;
         }
