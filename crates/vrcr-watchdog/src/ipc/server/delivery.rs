@@ -54,22 +54,9 @@ impl<M: Mesh> Ipc<M> {
     fn remember_frame(
         &self,
         request: &ResolveRequest,
-        frame: &[u8],
+        parsed: ResolveResponse,
         correlation_id: Option<&str>,
     ) -> Option<(String, String)> {
-        let Ok(parsed) = serde_json::from_slice::<ResolveResponse>(frame) else {
-            return None;
-        };
-        if parsed.live.is_some() || parsed.delivery.is_some() || parsed.validated.is_some() {
-            self.log.line(&format!(
-                "[ipc] resolved delivery id={}{} live={} delivery={} validated={}",
-                request.id,
-                cid_suffix(correlation_id),
-                flag(parsed.live),
-                sanitize_for_console(parsed.delivery.as_deref().unwrap_or("-"), 32),
-                flag(parsed.validated)
-            ));
-        }
         let url = parsed
             .url
             .filter(|url| !url.is_empty())
@@ -89,11 +76,21 @@ impl<M: Mesh> Ipc<M> {
         delivery: Delivery<'_>,
     ) -> bool {
         let (cached, correlation_id) = (delivery.cached, delivery.correlation);
-        let recorded = self.record_before_reply(request, frame, trace, delivery);
+        let parsed = serde_json::from_slice::<ResolveResponse>(frame).ok();
+        let summary = parsed.as_ref().and_then(delivery_summary);
+        let recorded =
+            parsed.and_then(|parsed| self.record_before_reply(request, parsed, trace, delivery));
         if framing::write_frame(pipe, frame).await.is_err() {
             trace.reason = "wrapper_disconnected";
             trace.sent = "partial_or_none";
             return false;
+        }
+        if let Some(summary) = summary {
+            self.log.line(&format!(
+                "[ipc] resolved delivery id={}{} {summary}",
+                request.id,
+                cid_suffix(correlation_id),
+            ));
         }
         trace.reply(frame, cached);
         if let Some(recorded) = recorded {
@@ -108,11 +105,11 @@ impl<M: Mesh> Ipc<M> {
     fn record_before_reply(
         &self,
         request: &ResolveRequest,
-        frame: &[u8],
+        parsed: ResolveResponse,
         trace: &crate::diagnostics::resolve::ResolveTrace<'_>,
         delivery: Delivery<'_>,
     ) -> Option<Recorded> {
-        let (url, caller_id) = self.remember_frame(request, frame, delivery.correlation)?;
+        let (url, caller_id) = self.remember_frame(request, parsed, delivery.correlation)?;
         let usable = vrcr_shared::url_guard::is_safe_to_emit(Some(&url))
             && (trace.request.player != Some(Player::AvPro)
                 || vrcr_shared::url_guard::is_avpro_compatible_url(&url));
@@ -220,6 +217,17 @@ pub(super) fn caller_frame(
     (had_message || changed_id)
         .then(|| serde_json::to_vec(response).ok())
         .flatten()
+}
+
+fn delivery_summary(parsed: &ResolveResponse) -> Option<String> {
+    (parsed.live.is_some() || parsed.delivery.is_some() || parsed.validated.is_some()).then(|| {
+        format!(
+            "live={} delivery={} validated={}",
+            flag(parsed.live),
+            sanitize_for_console(parsed.delivery.as_deref().unwrap_or("-"), 32),
+            flag(parsed.validated)
+        )
+    })
 }
 
 fn flag(value: Option<bool>) -> &'static str {
