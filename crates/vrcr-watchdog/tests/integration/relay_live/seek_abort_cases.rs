@@ -101,7 +101,7 @@ fn next_value(seed: &mut u64, limit: u64) -> u64 {
     (*seed >> 32) % limit
 }
 
-async fn full_segment(connection: &mut Conn, path: &str, segment: u8) {
+async fn full_segment(connection: &mut Connection, path: &str, segment: u8) {
     tokio::time::timeout(WITHIN, async {
         connection.send("GET", path, &[("Range", "bytes=0-")]).await;
         let reply = connection.reply(false).await;
@@ -119,7 +119,7 @@ async fn full_segment(connection: &mut Conn, path: &str, segment: u8) {
 async fn seek_aborts_leave_followup_segments_prompt_and_complete() {
     let origin = Arc::new(SeekOrigin::default());
     let output = Capture::default();
-    let (dependencies, stats, _) = deps(Arc::<SeekOrigin>::clone(&origin), &output);
+    let (dependencies, stats, _) = dependencies(Arc::<SeekOrigin>::clone(&origin), &output);
     dependencies.log.set_dev_console(true);
     let server = RelayServer::start(RelayConfig::http(0), dependencies)
         .await
@@ -138,7 +138,7 @@ async fn seek_aborts_leave_followup_segments_prompt_and_complete() {
                 28_000 + usize::try_from(next_value(&mut seed, 8000)).expect("valid seek fixture")
             };
             origin.abort_bytes.store(abort_bytes, Ordering::SeqCst);
-            let mut connection = Conn::open(server.port()).await;
+            let mut connection = Connection::open(server.port()).await;
             let master = connection
                 .get(&play(
                     &play_id,
@@ -150,7 +150,7 @@ async fn seek_aborts_leave_followup_segments_prompt_and_complete() {
             assert!(master.complete);
             assert!(String::from_utf8_lossy(&master.body).contains("index.m3u8"));
             if !reuse {
-                connection = Conn::open(server.port()).await;
+                connection = Connection::open(server.port()).await;
             }
             let playlist = connection.get(&format!("{local_prefix}/index.m3u8")).await;
             assert_eq!(playlist.status, 200);
@@ -163,7 +163,7 @@ async fn seek_aborts_leave_followup_segments_prompt_and_complete() {
             );
             for segment in 0..14 {
                 if !reuse {
-                    connection = Conn::open(server.port()).await;
+                    connection = Connection::open(server.port()).await;
                 }
                 full_segment(
                     &mut connection,
@@ -173,7 +173,7 @@ async fn seek_aborts_leave_followup_segments_prompt_and_complete() {
                 .await;
             }
 
-            let mut before_headers = Conn::open(server.port()).await;
+            let mut before_headers = Connection::open(server.port()).await;
             before_headers
                 .send("GET", &segment_zero, &[("Range", "bytes=0-")])
                 .await;
@@ -199,7 +199,7 @@ async fn seek_aborts_leave_followup_segments_prompt_and_complete() {
             }))
             .await;
 
-            let mut after_headers = Conn::open(server.port()).await;
+            let mut after_headers = Connection::open(server.port()).await;
             after_headers
                 .send("GET", &segment_zero, &[("Range", "bytes=0-")])
                 .await;
@@ -211,7 +211,7 @@ async fn seek_aborts_leave_followup_segments_prompt_and_complete() {
                     .await
                     .expect("valid seek fixture")
             );
-            assert_eq!(after_headers.buf, vec![0; abort_bytes]);
+            assert_eq!(after_headers.buffer, vec![0; abort_bytes]);
             assert_eq!(origin.bodies.load(Ordering::SeqCst), 1);
             tokio::time::sleep(Duration::from_millis(if round == 0 {
                 2
@@ -229,7 +229,7 @@ async fn seek_aborts_leave_followup_segments_prompt_and_complete() {
 
             for segment in 0..2 {
                 if !reuse {
-                    connection = Conn::open(server.port()).await;
+                    connection = Connection::open(server.port()).await;
                 }
                 full_segment(
                     &mut connection,

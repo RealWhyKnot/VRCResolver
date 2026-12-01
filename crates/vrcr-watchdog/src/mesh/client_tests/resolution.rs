@@ -44,14 +44,14 @@ async fn resolve_short_circuits_during_the_cooldown_without_wire_traffic() {
     let harness = Harness::new();
     *super::super::lock(&harness.client.inner.rate_limited_until) =
         Some(Instant::now() + Duration::from_secs(30));
-    let req = ResolveRequest {
+    let request = ResolveRequest {
         url: "https://example.com/v".to_owned(),
         ..ResolveRequest::default()
     };
 
     let result = harness
         .client
-        .resolve(&req, Instant::now() + Duration::from_secs(5))
+        .resolve(&request, Instant::now() + Duration::from_secs(5))
         .await
         .unwrap_or_else(|error| panic!("{error}"));
 
@@ -67,8 +67,8 @@ async fn resolve_short_circuits_during_the_cooldown_without_wire_traffic() {
 #[tokio::test]
 async fn resolved_url_remembers_the_correlation_id_for_later_feedback() {
     let harness = Harness::new();
-    let _rx = harness.pending("r1");
-    super::super::lock(&harness.client.inner.inflight_cids)
+    let _receiver = harness.pending("r1");
+    super::super::lock(&harness.client.inner.inflight_correlation_ids)
         .insert("r1".to_owned(), "cid-1".to_owned());
 
     harness
@@ -79,43 +79,55 @@ async fn resolved_url_remembers_the_correlation_id_for_later_feedback() {
         harness
             .client
             .inner
-            .lookup_recent_cid("https://media.example/v.mp4")
+            .lookup_recent_correlation_id("https://media.example/v.mp4")
             .as_deref(),
         Some("cid-1")
     );
-    assert!(super::super::lock(&harness.client.inner.inflight_cids).is_empty());
+    assert!(super::super::lock(&harness.client.inner.inflight_correlation_ids).is_empty());
 }
 
 #[tokio::test]
 async fn recent_correlation_ids_are_capped_and_expire() {
     let harness = Harness::new();
     let inner = &harness.client.inner;
-    for index in 0..=super::super::MAX_RECENT_CIDS {
-        inner
-            .remember_resolved_url_cid(&format!("https://m.example/{index}"), &format!("c{index}"));
+    for index in 0..=super::super::MAX_RECENT_CORRELATION_IDS {
+        inner.remember_resolved_url_correlation_id(
+            &format!("https://m.example/{index}"),
+            &format!("c{index}"),
+        );
     }
 
     assert_eq!(
-        super::super::lock(&inner.recent_cids).len(),
-        super::super::MAX_RECENT_CIDS
+        super::super::lock(&inner.recent_correlation_ids).len(),
+        super::super::MAX_RECENT_CORRELATION_IDS
     );
-    assert!(inner.lookup_recent_cid("https://m.example/0").is_none());
+    assert!(
+        inner
+            .lookup_recent_correlation_id("https://m.example/0")
+            .is_none()
+    );
     assert_eq!(
         inner
-            .lookup_recent_cid(&format!(
+            .lookup_recent_correlation_id(&format!(
                 "https://m.example/{}",
-                super::super::MAX_RECENT_CIDS
+                super::super::MAX_RECENT_CORRELATION_IDS
             ))
             .as_deref(),
-        Some(format!("c{}", super::super::MAX_RECENT_CIDS).as_str())
+        Some(format!("c{}", super::super::MAX_RECENT_CORRELATION_IDS).as_str())
     );
 
-    if let Some(old) = Instant::now().checked_sub(RECENT_CIDS_TTL + Duration::from_secs(1)) {
-        super::super::lock(&inner.recent_cids).insert(
+    if let Some(old) =
+        Instant::now().checked_sub(RECENT_CORRELATION_IDS_TTL + Duration::from_secs(1))
+    {
+        super::super::lock(&inner.recent_correlation_ids).insert(
             "https://m.example/old".to_owned(),
             ("c-old".to_owned(), old),
         );
-        assert!(inner.lookup_recent_cid("https://m.example/old").is_none());
+        assert!(
+            inner
+                .lookup_recent_correlation_id("https://m.example/old")
+                .is_none()
+        );
     }
 }
 
@@ -132,7 +144,11 @@ async fn failing_many_pending_requests_lists_only_the_first_eight_ids() {
         .inner
         .fail_all_pending(fallback::SERVER_UNREACHABLE);
 
-    assert!(receivers.iter_mut().all(|rx| done(rx).is_some()));
+    assert!(
+        receivers
+            .iter_mut()
+            .all(|receiver| done(receiver).is_some())
+    );
     assert!(harness.log().contains(
         "failing 10 pending requests reason=server_unreachable ids=id00,id01,id02,id03,id04,id05,id06,id07,...(+2)"
     ));
@@ -161,7 +177,7 @@ async fn resolve_during_a_long_outage_fails_fast() {
         return;
     };
     *super::super::lock(&harness.client.inner.link_down_since) = long_ago;
-    let req = ResolveRequest {
+    let request = ResolveRequest {
         id: "r1".to_owned(),
         url: "https://www.youtube.com/watch?v=abc".to_owned(),
         ..ResolveRequest::default()
@@ -170,7 +186,7 @@ async fn resolve_during_a_long_outage_fails_fast() {
     let started = std::time::Instant::now();
     let result = harness
         .client
-        .resolve(&req, Instant::now() + Duration::from_secs(20))
+        .resolve(&request, Instant::now() + Duration::from_secs(20))
         .await
         .unwrap_or_else(|error| panic!("{error}"));
 
@@ -181,7 +197,7 @@ async fn resolve_during_a_long_outage_fails_fast() {
         started.elapsed()
     );
     assert!(super::super::lock(&harness.client.inner.pending).is_empty());
-    assert!(super::super::lock(&harness.client.inner.inflight_cids).is_empty());
+    assert!(super::super::lock(&harness.client.inner.inflight_correlation_ids).is_empty());
 }
 
 #[tokio::test]

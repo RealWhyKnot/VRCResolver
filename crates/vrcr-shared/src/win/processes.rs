@@ -18,8 +18,8 @@ pub fn list_processes() -> Vec<ProcessInfo> {
 
 pub fn snapshot_processes() -> Option<Vec<ProcessInfo>> {
     // SAFETY: The snapshot API takes only scalar arguments and returns an owned handle or failure.
-    let snap = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
-    if snap == INVALID_HANDLE_VALUE || snap.is_null() {
+    let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
+    if snapshot == INVALID_HANDLE_VALUE || snapshot.is_null() {
         return None;
     }
     let mut out = Vec::new();
@@ -27,7 +27,7 @@ pub fn snapshot_processes() -> Option<Vec<ProcessInfo>> {
     let mut entry = unsafe { std::mem::zeroed::<PROCESSENTRY32W>() };
     entry.dwSize = u32::try_from(size_of::<PROCESSENTRY32W>()).unwrap_or(0);
     // SAFETY: snap is a valid snapshot and entry is writable with dwSize initialized.
-    let mut ok = unsafe { Process32FirstW(snap, &mut entry) };
+    let mut ok = unsafe { Process32FirstW(snapshot, &mut entry) };
     while ok != 0 {
         let raw = entry.szExeFile;
         let len = raw
@@ -40,10 +40,10 @@ pub fn snapshot_processes() -> Option<Vec<ProcessInfo>> {
             exe: String::from_utf16_lossy(&raw[..len]),
         });
         // SAFETY: snap remains open and entry is the same initialized writable PROCESSENTRY32W.
-        ok = unsafe { Process32NextW(snap, &mut entry) };
+        ok = unsafe { Process32NextW(snapshot, &mut entry) };
     }
     // SAFETY: snap is the successfully opened snapshot handle and is closed exactly once.
-    unsafe { CloseHandle(snap) };
+    unsafe { CloseHandle(snapshot) };
     Some(out)
 }
 

@@ -4,7 +4,7 @@ use std::sync::Mutex;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use url::Url;
-use vrcr_shared::console::{Component, Ux};
+use vrcr_shared::console::{Component, Console};
 
 use super::activity::play_id;
 use super::hitch::{TimingSample, relay_kind};
@@ -102,7 +102,7 @@ pub struct SlowStreams {
 }
 
 impl SlowStreams {
-    pub fn observe(&self, sample: &TimingSample, ux: &Ux) -> bool {
+    pub fn observe(&self, sample: &TimingSample, console: &Console) -> bool {
         if sample.suppressed || !sample.method.eq_ignore_ascii_case("GET") {
             return false;
         }
@@ -123,7 +123,7 @@ impl SlowStreams {
                 "direct playback of live video {play} is slow too; going back through the server"
             ),
         };
-        ux.log_warn(Component::Relay, &message);
+        console.log_warn(Component::Relay, &message);
         matches!(switch, Switch::ToDirect)
     }
 
@@ -139,7 +139,7 @@ impl SlowStreams {
         origin_of(target)
     }
 
-    pub fn give_up(&self, play: &str, ux: &Ux) {
+    pub fn give_up(&self, play: &str, console: &Console) {
         let mut tracks = self
             .tracks
             .lock()
@@ -150,7 +150,7 @@ impl SlowStreams {
         track.direct = false;
         track.recent.clear();
         drop(tracks);
-        ux.log_warn(
+        console.log_warn(
             Component::Relay,
             &format!("direct playback failed for live video {play}; going back through the server"),
         );

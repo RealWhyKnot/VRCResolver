@@ -33,15 +33,15 @@ pub(super) async fn stub_origin() -> Stub {
         while let Ok((mut stream, _)) = listener.accept().await {
             let log = std::sync::Arc::clone(&log);
             tokio::spawn(async move {
-                let mut buf = Vec::new();
+                let mut buffer = Vec::new();
                 let mut chunk = [0u8; 4096];
-                while !buf.windows(4).any(|bytes| bytes == b"\r\n\r\n") {
+                while !buffer.windows(4).any(|bytes| bytes == b"\r\n\r\n") {
                     match stream.read(&mut chunk).await {
                         Ok(0) | Err(_) => return,
-                        Ok(count) => buf.extend_from_slice(&chunk[..count]),
+                        Ok(count) => buffer.extend_from_slice(&chunk[..count]),
                     }
                 }
-                let head = String::from_utf8_lossy(&buf).into_owned();
+                let head = String::from_utf8_lossy(&buffer).into_owned();
                 let path = head.split(' ').nth(1).unwrap_or_default().to_owned();
                 let request_headers = head.to_ascii_lowercase();
                 let has_range = request_headers.contains("\r\nrange: bytes=0-");

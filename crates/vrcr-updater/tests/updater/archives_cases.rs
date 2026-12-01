@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn zip_extraction_restores_the_tree() {
-    let dir = tmp();
+    let dir = temporary_directory();
     let zip = dir.path().join("r.zip");
     build_zip(
         &zip,
@@ -16,7 +16,7 @@ fn zip_extraction_restores_the_tree() {
 
 #[test]
 fn zip_extraction_never_writes_outside_the_target() {
-    let dir = tmp();
+    let dir = temporary_directory();
     let zip = dir.path().join("evil.zip");
     build_zip(&zip, &[("../escaped.txt", "x"), ("ok.txt", "y")]);
     let out = dir.path().join("out");
@@ -32,7 +32,7 @@ fn zip_extraction_never_writes_outside_the_target() {
 
 #[test]
 fn unreadable_zip_is_an_error() {
-    let dir = tmp();
+    let dir = temporary_directory();
     let zip = dir.path().join("bad.zip");
     write(&zip, "not a zip");
     let err = extract_zip(&zip, &dir.path().join("out"))
@@ -56,7 +56,7 @@ fn free_space_needs_one_and_a_half_times_the_download() {
 
 #[test]
 fn temp_sweep_removes_only_stale_updater_artifacts() {
-    let dir = tmp();
+    let dir = temporary_directory();
     for detail in [
         "vrcresolver-extract-abc",
         "WKVRCProxy-extract-1",

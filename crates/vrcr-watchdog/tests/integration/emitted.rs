@@ -1,23 +1,23 @@
 use std::time::Duration;
 
 use crate::common::{ManualClock, T_2026_09_29};
-use vrcr_shared::b64;
+use vrcr_shared::base64_url;
 use vrcr_watchdog::emitted::{ENTRY_TTL, EmittedUrls, MAX_ENTRIES, MAX_IDS, Origin};
 
 const SOURCE: &str = "https://www.youtube.com/watch?v=abcdefghijk";
 const PROXY: &str = "https://us1.vrcresolver.com/api/proxy/manifest.m3u8?q=abc";
 
-fn origin(source: &str, cid: Option<&str>) -> Origin {
+fn origin(source: &str, correlation_id: Option<&str>) -> Origin {
     Origin {
         source_url: source.to_owned(),
-        correlation_id: cid.map(str::to_owned),
+        correlation_id: correlation_id.map(str::to_owned),
     }
 }
 
 fn gateway(target: &str) -> String {
     format!(
         "https://localhost.youtube.com:65396/play/abc/manifest.m3u8?target={}",
-        b64::encode(target)
+        base64_url::encode(target)
     )
 }
 

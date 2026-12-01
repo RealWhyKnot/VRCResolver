@@ -20,7 +20,7 @@ use vrcr_shared::first_party::FirstPartyPolicy;
 use vrcr_shared::log::Log;
 use vrcr_watchdog::clock;
 use vrcr_watchdog::mesh::connect::platform_tls;
-use vrcr_watchdog::relay::server::RelayDeps;
+use vrcr_watchdog::relay::server::RelayDependencies;
 use vrcr_watchdog::relay::targets::encode_target_param;
 use vrcr_watchdog::relay::upstream::{ReqwestUpstream, Sending};
 use vrcr_watchdog::relay::{
@@ -148,29 +148,29 @@ fn filled(len: usize, byte: u8) -> Vec<io::Result<Bytes>> {
 }
 
 impl Upstream for Script {
-    fn send(&self, req: UpstreamRequest) -> Sending<'_> {
+    fn send(&self, request: UpstreamRequest) -> Sending<'_> {
         lock(&self.seen).push(Seen {
-            method: req.method.clone(),
-            url: req.url.to_string(),
-            headers: req.headers.clone(),
+            method: request.method.clone(),
+            url: request.url.to_string(),
+            headers: request.headers.clone(),
         });
-        Box::pin(async move { self.script(&req).await })
+        Box::pin(async move { self.script(&request).await })
     }
 }
 
 impl Script {
-    async fn script(&self, req: &UpstreamRequest) -> Result<UpstreamResponse, UpstreamError> {
+    async fn script(&self, request: &UpstreamRequest) -> Result<UpstreamResponse, UpstreamError> {
         let open = &self.open;
-        let mut parts = req.url.path().split('/').skip(3);
+        let mut parts = request.url.path().split('/').skip(3);
         let mode = parts.next().unwrap_or_default().to_owned();
-        let file = req
+        let file = request
             .url
             .path()
             .rsplit('/')
             .next()
             .unwrap_or_default()
             .to_owned();
-        let range = req.headers.get("range").is_some();
+        let range = request.headers.get("range").is_some();
         let ts = || ("content-type", "video/mp2t".to_owned());
         let upstream_response = match mode.as_str() {
             message if message.starts_with("full-") => {
@@ -236,7 +236,7 @@ impl Script {
                 Tail::Pending,
             ),
             "stall-headers" => std::future::pending().await,
-            "startup-rejected" if req.method == Method::HEAD => respond(
+            "startup-rejected" if request.method == Method::HEAD => respond(
                 open,
                 200,
                 &[("content-length", "5000".to_owned()), ts()],
@@ -332,10 +332,13 @@ struct Harness {
     activity: Arc<RelayActivity>,
 }
 
-fn deps(upstream: Arc<dyn Upstream>, out: &Capture) -> (RelayDeps, Arc<Stats>, Arc<RelayActivity>) {
+fn dependencies(
+    upstream: Arc<dyn Upstream>,
+    out: &Capture,
+) -> (RelayDependencies, Arc<Stats>, Arc<RelayActivity>) {
     let stats = Arc::new(Stats::new(SystemTime::now()));
     let activity = Arc::new(RelayActivity::new());
-    let deps = RelayDeps {
+    let dependencies = RelayDependencies {
         recovery: Default::default(),
         upstream,
         policy: Arc::new(RwLock::new(FirstPartyPolicy::default())),
@@ -344,19 +347,19 @@ fn deps(upstream: Arc<dyn Upstream>, out: &Capture) -> (RelayDeps, Arc<Stats>, A
         stats: std::sync::Arc::clone(&stats),
         manifests: Arc::default(),
         now: clock::system(),
-        ux: out.ux(),
+        console: out.console(),
         log: Log::disabled(),
     };
-    (deps, stats, activity)
+    (dependencies, stats, activity)
 }
 
 async fn harness(timeout: Option<Duration>) -> Harness {
     let script = Arc::new(Script::default());
     let out = Capture::default();
-    let (deps, stats, activity) = deps(Arc::<Script>::clone(&script), &out);
-    let mut cfg = RelayConfig::http(0);
-    cfg.timeout = timeout;
-    let server = RelayServer::start(cfg, deps)
+    let (dependencies, stats, activity) = dependencies(Arc::<Script>::clone(&script), &out);
+    let mut config = RelayConfig::http(0);
+    config.timeout = timeout;
+    let server = RelayServer::start(config, dependencies)
         .await
         .unwrap_or_else(|error| panic!("{error}"));
     Harness {
@@ -398,20 +401,20 @@ impl Reply {
     }
 }
 
-struct Conn {
+struct Connection {
     stream: TcpStream,
-    buf: Vec<u8>,
+    buffer: Vec<u8>,
     port: u16,
 }
 
-impl Conn {
-    async fn open(port: u16) -> Conn {
+impl Connection {
+    async fn open(port: u16) -> Connection {
         let stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port))
             .await
             .unwrap_or_else(|error| panic!("{error}"));
-        Conn {
+        Connection {
             stream,
-            buf: Vec::new(),
+            buffer: Vec::new(),
             port,
         }
     }
@@ -445,14 +448,14 @@ impl Conn {
         match self.stream.read(&mut chunk).await {
             Ok(0) | Err(_) => false,
             Ok(count) => {
-                self.buf.extend_from_slice(&chunk[..count]);
+                self.buffer.extend_from_slice(&chunk[..count]);
                 true
             }
         }
     }
 
     async fn need(&mut self, count: usize) -> bool {
-        while self.buf.len() < count {
+        while self.buffer.len() < count {
             if !self.fill().await {
                 return false;
             }
@@ -462,9 +465,9 @@ impl Conn {
 
     async fn line(&mut self) -> Option<String> {
         loop {
-            if let Some(index) = self.buf.windows(2).position(|bytes| bytes == b"\r\n") {
-                let line = String::from_utf8_lossy(&self.buf[..index]).into_owned();
-                self.buf.drain(..index + 2);
+            if let Some(index) = self.buffer.windows(2).position(|bytes| bytes == b"\r\n") {
+                let line = String::from_utf8_lossy(&self.buffer[..index]).into_owned();
+                self.buffer.drain(..index + 2);
                 return Some(line);
             }
             if !self.fill().await {
@@ -532,12 +535,12 @@ impl Conn {
                     return reply;
                 }
                 if !self.need(size + 2).await {
-                    let count = self.buf.len().min(size);
-                    reply.body.extend(self.buf.drain(..count));
+                    let count = self.buffer.len().min(size);
+                    reply.body.extend(self.buffer.drain(..count));
                     return reply;
                 }
-                reply.body.extend(self.buf.drain(..size));
-                self.buf.drain(..2);
+                reply.body.extend(self.buffer.drain(..size));
+                self.buffer.drain(..2);
             }
         }
         if let Some(len) = reply
@@ -545,13 +548,13 @@ impl Conn {
             .and_then(|line| line.parse::<usize>().ok())
         {
             let ok = self.need(len).await;
-            let count = self.buf.len().min(len);
-            reply.body.extend(self.buf.drain(..count));
+            let count = self.buffer.len().min(len);
+            reply.body.extend(self.buffer.drain(..count));
             reply.complete = ok;
             return reply;
         }
         while self.fill().await {}
-        reply.body = std::mem::take(&mut self.buf);
+        reply.body = std::mem::take(&mut self.buffer);
         reply.complete = true;
         reply
     }

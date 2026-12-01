@@ -5,17 +5,17 @@ use vrcr_shared::console::Style;
 
 use super::*;
 
-fn console() -> (Ux, NamedTempFile) {
+fn console() -> (Console, NamedTempFile) {
     let output = NamedTempFile::new().unwrap_or_else(|error| panic!("{error}"));
     let writer = output.reopen().unwrap_or_else(|error| panic!("{error}"));
-    let ux = Ux::new(Box::new(writer), Style::plain(), String::new);
-    (ux, output)
+    let console = Console::new(Box::new(writer), Style::plain(), String::new);
+    (console, output)
 }
 
 #[test]
 fn repair_reports_when_every_step_is_ready() {
-    let (ux, output) = console();
-    report(&ux, Ok(false), Ok(false), Some(false), false);
+    let (console, output) = console();
+    report(&console, Ok(false), Ok(false), Some(false), false);
     assert_eq!(
         fs::read_to_string(output.path()).unwrap_or_default(),
         "  There's nothing to repair.\n"
@@ -24,8 +24,14 @@ fn repair_reports_when_every_step_is_ready() {
 
 #[test]
 fn repair_reports_a_failed_secure_setup() {
-    let (ux, output) = console();
-    report(&ux, Ok(false), Err(SetupError::Failed), Some(false), false);
+    let (console, output) = console();
+    report(
+        &console,
+        Ok(false),
+        Err(SetupError::Failed),
+        Some(false),
+        false,
+    );
     assert_eq!(
         fs::read_to_string(output.path()).unwrap_or_default(),
         "  Secure video setup didn't finish. Type repair to be asked again.\n"
@@ -34,9 +40,9 @@ fn repair_reports_a_failed_secure_setup() {
 
 #[test]
 fn repair_declines_point_to_the_next_command() {
-    let (ux, output) = console();
+    let (console, output) = console();
     report(
-        &ux,
+        &console,
         Err(SetupError::Declined),
         Err(SetupError::Declined),
         Some(false),
@@ -53,8 +59,8 @@ fn repair_declines_point_to_the_next_command() {
 
 #[test]
 fn repair_summarizes_success_and_tells_the_user_if_a_restart_is_needed() {
-    let (ux, output) = console();
-    report(&ux, Ok(true), Ok(true), Some(true), true);
+    let (console, output) = console();
+    report(&console, Ok(true), Ok(true), Some(true), true);
     assert_eq!(
         fs::read_to_string(output.path()).unwrap_or_default(),
         concat!(

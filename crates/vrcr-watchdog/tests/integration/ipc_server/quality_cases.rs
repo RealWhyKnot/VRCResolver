@@ -74,7 +74,7 @@ pub(super) fn earlier_play(
     followed: Followed,
 ) {
     let at = SystemTime::now() - ago;
-    let ux = Ux::sink();
+    let console = Console::sink();
     let request = ResolveRequest {
         id: play.to_owned(),
         url: url.to_owned(),
@@ -82,7 +82,7 @@ pub(super) fn earlier_play(
         ..ResolveRequest::default()
     };
     let playback = &ipc.stats().playback;
-    playback.resolving(&request, at, &ux);
+    playback.resolving(&request, at, &console);
     playback.resolved(
         &request,
         &ResolveResponse {
@@ -97,7 +97,7 @@ pub(super) fn earlier_play(
             bytes: 0,
         },
         at,
-        &ux,
+        &console,
     );
     let master = relay_sample(
         play,
@@ -105,7 +105,7 @@ pub(super) fn earlier_play(
         PLAYLIST,
         Some("kind=master variants=3 bytes_in=400 bytes_out=408"),
     );
-    playback.request(&master, "", at, &ux);
+    playback.request(&master, "", at, &console);
     let next = match followed {
         Followed::Nothing => return,
         Followed::MediaPlaylist => relay_sample(
@@ -121,7 +121,7 @@ pub(super) fn earlier_play(
             None,
         ),
     };
-    playback.request(&next, "", at + Duration::from_secs(1), &ux);
+    playback.request(&next, "", at + Duration::from_secs(1), &console);
 }
 
 fn avpro(height: i32) -> (Option<Player>, Option<i32>) {
@@ -134,7 +134,7 @@ async fn a_world_join_preload_then_sync_reload_keeps_the_requested_player_and_he
         for height in [480, 720, 1080] {
             let hint = Arc::new(OgFallbackHint::default());
             let mesh = FakeMesh::always(resolved_step());
-            let ipc = Ipc::builder(Arc::clone(&mesh), Ux::sink(), Log::disabled())
+            let ipc = Ipc::builder(Arc::clone(&mesh), Console::sink(), Log::disabled())
                 .og_hint(Arc::clone(&hint))
                 .build();
             ask(&ipc, &ask_line("preload", URL, "avpro", Some(height))).await;
@@ -166,7 +166,7 @@ async fn a_reload_keeps_avpro_whatever_the_earlier_play_fetched() {
         for ago in [6, 30, 120] {
             let hint = Arc::new(OgFallbackHint::default());
             let mesh = FakeMesh::always(resolved_step());
-            let ipc = Ipc::builder(Arc::clone(&mesh), Ux::sink(), Log::disabled())
+            let ipc = Ipc::builder(Arc::clone(&mesh), Console::sink(), Log::disabled())
                 .og_hint(Arc::clone(&hint))
                 .build();
             earlier_play(&ipc, "earlier", URL, Duration::from_secs(ago), followed);
@@ -182,7 +182,7 @@ async fn rapid_repeated_loads_keep_the_requested_player_and_height() {
     let hint = Arc::new(OgFallbackHint::default());
     let capture = crate::common::mesh::Capture::default();
     let mesh = FakeMesh::always(resolved_step());
-    let ipc = Ipc::builder(Arc::clone(&mesh), capture.ux(), Log::disabled())
+    let ipc = Ipc::builder(Arc::clone(&mesh), capture.console(), Log::disabled())
         .og_hint(Arc::clone(&hint))
         .build();
     for load in 0..10u64 {
@@ -208,7 +208,7 @@ async fn rapid_repeated_loads_keep_the_requested_player_and_height() {
 async fn the_same_link_from_several_world_players_keeps_each_players_request() {
     let hint = Arc::new(OgFallbackHint::default());
     let mesh = FakeMesh::always(resolved_step());
-    let ipc = Ipc::builder(Arc::clone(&mesh), Ux::sink(), Log::disabled())
+    let ipc = Ipc::builder(Arc::clone(&mesh), Console::sink(), Log::disabled())
         .og_hint(Arc::clone(&hint))
         .build();
     let players = [
@@ -244,7 +244,7 @@ async fn a_retry_after_a_transient_server_error_keeps_the_requested_player_and_h
         Step::Fail,
         resolved_step(),
     ]);
-    let ipc = Ipc::builder(Arc::clone(&mesh), Ux::sink(), Log::disabled())
+    let ipc = Ipc::builder(Arc::clone(&mesh), Console::sink(), Log::disabled())
         .og_hint(Arc::clone(&hint))
         .build();
     let mut line: Value = serde_json::from_str(&ask_line("first", URL, "avpro", Some(1080)))
@@ -292,7 +292,7 @@ async fn a_reload_after_the_watchdog_reconnects_keeps_the_requested_player_and_h
     ));
     let hint = Arc::new(OgFallbackHint::default());
     let mesh = FakeMesh::connected(vec![Step::Fail, Step::Fail, Step::Fail, resolved_step()]);
-    let ipc = Ipc::builder(Arc::clone(&mesh), Ux::sink(), Log::disabled())
+    let ipc = Ipc::builder(Arc::clone(&mesh), Console::sink(), Log::disabled())
         .og_hint(Arc::clone(&hint))
         .health(Arc::clone(&gate))
         .build();
@@ -322,7 +322,7 @@ async fn the_console_line_reports_the_height_that_was_served() {
     ));
     let capture = crate::common::mesh::Capture::default();
     let mesh = FakeMesh::connected(vec![served("low", 360), served("full", 1080)]);
-    let ipc = Ipc::builder(Arc::clone(&mesh), capture.ux(), Log::disabled())
+    let ipc = Ipc::builder(Arc::clone(&mesh), capture.console(), Log::disabled())
         .cache(cache)
         .build();
     ask(&ipc, &ask_line("fresh", URL, "avpro", Some(1080))).await;

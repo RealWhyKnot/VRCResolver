@@ -64,12 +64,12 @@ fn describe_connect_failure_strips_control_characters_from_the_cause() {
 
 #[test]
 fn backoff_draws_stay_inside_their_cap() {
-    assert_eq!(RECONNECT_CAPS_SEC, [1, 2, 4, 8, 16, 30]);
+    assert_eq!(RECONNECT_CAPS_SECONDS, [1, 2, 4, 8, 16, 30]);
     for attempt in 0..12u32 {
         let index = usize::try_from(attempt.saturating_sub(1))
             .unwrap_or(usize::MAX)
-            .min(RECONNECT_CAPS_SEC.len() - 1);
-        let cap = RECONNECT_CAPS_SEC[index] * 1000;
+            .min(RECONNECT_CAPS_SECONDS.len() - 1);
+        let cap = RECONNECT_CAPS_SECONDS[index] * 1000;
         let mut max = 0;
         for _ in 0..400 {
             let ms = draw_backoff_ms(attempt);

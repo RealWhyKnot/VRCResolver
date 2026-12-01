@@ -17,8 +17,8 @@ fn caps(format_arg: &str) -> impl Iterator<Item = Cap> + '_ {
     let bytes = format_arg.as_bytes();
     let mut from = 0;
     std::iter::from_fn(move || {
-        let idx = find_ignore_case(bytes, HEIGHT_CAP_NEEDLE, from)?;
-        let mut value_start = idx + HEIGHT_CAP_NEEDLE.len();
+        let index = find_ignore_case(bytes, HEIGHT_CAP_NEEDLE, from)?;
+        let mut value_start = index + HEIGHT_CAP_NEEDLE.len();
         if bytes.get(value_start) == Some(&b'?') {
             value_start += 1;
         }
@@ -30,7 +30,7 @@ fn caps(format_arg: &str) -> impl Iterator<Item = Cap> + '_ {
         from = if value_end > value_start {
             value_end
         } else {
-            idx + HEIGHT_CAP_NEEDLE.len()
+            index + HEIGHT_CAP_NEEDLE.len()
         };
         let value = format_arg[value_start..value_end].parse::<i32>().ok();
         Some(Cap {

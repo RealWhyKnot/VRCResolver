@@ -40,8 +40,8 @@ impl Crash {
         let version = version.to_owned();
         let previous = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
-            let snap = snapshot.lock().ok().and_then(|guard| guard.clone());
-            write(&dir, &component, &version, info, snap.as_ref());
+            let current = snapshot.lock().ok().and_then(|guard| guard.clone());
+            write(&dir, &component, &version, info, current.as_ref());
             previous(info);
         }));
         crash
@@ -59,7 +59,7 @@ fn write(
     component: &str,
     version: &str,
     info: &PanicHookInfo<'_>,
-    snap: Option<&Snapshot>,
+    snapshot: Option<&Snapshot>,
 ) {
     let now = SystemTime::now();
     let path = dir.join(format!(
@@ -94,7 +94,7 @@ fn write(
         version,
         basedir: &basedir,
         os: std::env::consts::OS,
-        snapshot: snap.map(|callback| callback()),
+        snapshot: snapshot.map(|callback| callback()),
         detail: &detail,
     };
     let profile = std::env::var("USERPROFILE").ok();
@@ -120,9 +120,9 @@ pub fn render(report: &Report<'_>, at: SystemTime) -> String {
     let _ = writeln!(text, "version:      {}", report.version);
     let _ = writeln!(text, "basedir:      {}", report.basedir);
     let _ = writeln!(text, "os:           {}", report.os);
-    if let Some(snap) = &report.snapshot {
+    if let Some(snapshot) = &report.snapshot {
         text.push_str("\n--- state snapshot ---\n");
-        text.push_str(snap);
+        text.push_str(snapshot);
         text.push('\n');
     }
     text.push('\n');

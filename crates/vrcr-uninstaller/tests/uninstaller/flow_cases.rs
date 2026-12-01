@@ -2,20 +2,20 @@ use super::*;
 
 #[test]
 fn clean_uninstall_runs_every_step_in_order() {
-    let inst = install(true);
+    let installation = install(true);
     let mut fake = Fake::new();
     fake.pids = vec![11];
-    fake.images = HashMap::from([(11, Some(inst.path.join("vrcresolver.exe")))]);
+    fake.images = HashMap::from([(11, Some(installation.path.join("vrcresolver.exe")))]);
     fake.hosts_entry = true;
     fake.existing = RefCell::new(roots()[..2].iter().cloned().collect());
 
     assert_eq!(
-        flow::run(&fake, &inst.exe, &roots()),
+        flow::run(&fake, &installation.exe, &roots()),
         EXIT_OK,
         "{}",
-        fake.errs()
+        fake.errors()
     );
-    let cmd = self_delete_cmd(&inst);
+    let command = self_delete_command(&installation);
     assert_eq!(
         fake.events(),
         vec![
@@ -29,7 +29,7 @@ fn clean_uninstall_runs_every_step_in_order() {
             "elevate vrcresolver.exe --local-relay-tls-remove 30".to_owned(),
             "wininet".to_owned(),
             "close-log".to_owned(),
-            cmd,
+            command,
         ]
     );
     let out = fake.out();
@@ -54,7 +54,7 @@ fn clean_uninstall_runs_every_step_in_order() {
     assert!(out.contains("[uninstall] remove-files removed=1"));
     assert!(out.starts_with(&format!(
         "[uninstall] start installDir={}",
-        inst.path.display()
+        installation.path.display()
     )));
     assert_eq!(
         fake.out.borrow().last().map(String::as_str),
@@ -64,10 +64,10 @@ fn clean_uninstall_runs_every_step_in_order() {
 
 #[test]
 fn nothing_to_elevate_means_no_uac_prompt() {
-    let inst = install(true);
+    let installation = install(true);
     let mut fake = Fake::new();
     fake.check = Some(relay_tls::CHECK_CLEAN);
-    assert_eq!(flow::run(&fake, &inst.exe, &roots()), EXIT_OK);
+    assert_eq!(flow::run(&fake, &installation.exe, &roots()), EXIT_OK);
     assert!(
         !fake.events().iter().any(|text| text.starts_with("elevate")),
         "{:?}",
@@ -82,10 +82,10 @@ fn nothing_to_elevate_means_no_uac_prompt() {
 
 #[test]
 fn a_failed_tls_check_still_elevates() {
-    let inst = install(true);
+    let installation = install(true);
     let mut fake = Fake::new();
     fake.check = None;
-    assert_eq!(flow::run(&fake, &inst.exe, &roots()), EXIT_OK);
+    assert_eq!(flow::run(&fake, &installation.exe, &roots()), EXIT_OK);
     assert!(
         fake.events()
             .contains(&"elevate vrcresolver.exe --local-relay-tls-remove 30".to_owned())
@@ -94,11 +94,11 @@ fn a_failed_tls_check_still_elevates() {
 
 #[test]
 fn declined_uac_is_not_an_error_but_a_failed_child_is() {
-    let inst = install(true);
+    let installation = install(true);
     let mut fake = Fake::new();
     fake.hosts_entry = true;
     fake.elevation = Elevated::Declined;
-    assert_eq!(flow::run(&fake, &inst.exe, &roots()), EXIT_OK);
+    assert_eq!(flow::run(&fake, &installation.exe, &roots()), EXIT_OK);
     let out = fake.out();
     assert!(out.contains(
         "UAC declined \u{2014} hosts entry left in place. Remove it manually if desired."
@@ -107,25 +107,25 @@ fn declined_uac_is_not_an_error_but_a_failed_child_is() {
         "UAC declined -- localhost.youtube.com HTTPS certificate/bindings may be left in place."
     ));
 
-    let inst = install(true);
+    let installation = install(true);
     let mut fake = Fake::new();
     fake.elevation = Elevated::TimedOut;
-    assert_eq!(flow::run(&fake, &inst.exe, &roots()), EXIT_OK);
+    assert_eq!(flow::run(&fake, &installation.exe, &roots()), EXIT_OK);
     assert!(
         fake.out()
             .contains("[uninstall] remove-relay-tls elevation child still running after 30s")
     );
 
-    let inst = install(true);
+    let installation = install(true);
     let mut fake = Fake::new();
     fake.hosts_entry = true;
     fake.elevation = Elevated::Exited(1);
-    assert_eq!(flow::run(&fake, &inst.exe, &roots()), EXIT_ERRORS);
+    assert_eq!(flow::run(&fake, &installation.exe, &roots()), EXIT_ERRORS);
     assert!(
-        fake.errs()
+        fake.errors()
             .contains("[uninstall] remove-hosts ERROR elevated remove-hosts exited with code 1")
     );
-    assert!(fake.errs().contains(
+    assert!(fake.errors().contains(
         "[uninstall] remove-relay-tls ERROR elevated remove-relay-tls exited with code 1"
     ));
     assert_eq!(
@@ -136,14 +136,14 @@ fn declined_uac_is_not_an_error_but_a_failed_child_is() {
 
 #[test]
 fn restore_outcomes_are_reported_like_the_csharp_uninstaller() {
-    let inst = install(false);
+    let installation = install(false);
     let mut fake = Fake::new();
     fake.restore = (RestoreOutcome::Failed, "access denied".to_owned());
-    assert_eq!(flow::run(&fake, &inst.exe, &roots()), EXIT_ERRORS);
-    assert!(fake.errs().contains(
+    assert_eq!(flow::run(&fake, &installation.exe, &roots()), EXIT_ERRORS);
+    assert!(fake.errors().contains(
         "[uninstall] WARNING: yt-dlp.exe was not restored (access denied) -- check Tools/yt-dlp.exe by hand"
     ));
-    assert!(fake.errs().contains(
+    assert!(fake.errors().contains(
         "[uninstall] restore-yt-dlp ERROR Tools/yt-dlp.exe could not be restored -- access denied"
     ));
     assert_eq!(
@@ -156,14 +156,14 @@ fn restore_outcomes_are_reported_like_the_csharp_uninstaller() {
 
     let mut fake = Fake::new();
     fake.restore = (RestoreOutcome::RemovedOrphanWrapper, String::new());
-    assert_eq!(flow::run(&fake, &inst.exe, &roots()), EXIT_OK);
+    assert_eq!(flow::run(&fake, &installation.exe, &roots()), EXIT_OK);
     assert!(fake.out().contains(
         "removed our Tools/yt-dlp.exe so VRChat redownloads its yt-dlp on next session."
     ));
 
     let mut fake = Fake::new();
     fake.tools = None;
-    assert_eq!(flow::run(&fake, &inst.exe, &roots()), EXIT_OK);
+    assert_eq!(flow::run(&fake, &installation.exe, &roots()), EXIT_OK);
     assert!(
         fake.out()
             .contains("[uninstall] restore-yt-dlp skipped: VRChat Tools dir not found")
@@ -173,18 +173,18 @@ fn restore_outcomes_are_reported_like_the_csharp_uninstaller() {
 
 #[test]
 fn wipe_and_wininet_failures_are_counted_but_do_not_stop_later_steps() {
-    let inst = install(false);
+    let installation = install(false);
     let mut fake = Fake::new();
     fake.wininet = Err("registry denied".to_owned());
     fake.locked = HashSet::from([PathBuf::from(r"C:\pd")]);
     fake.existing = RefCell::new(roots().into_iter().collect());
     fake.spawn_ok = false;
-    assert_eq!(flow::run(&fake, &inst.exe, &roots()), EXIT_ERRORS);
-    let errs = fake.errs();
-    assert!(errs.contains("[uninstall] restore-wininet-limit ERROR registry denied"));
-    assert!(errs.contains(r"[uninstall] could not wipe C:\pd: access denied"));
+    assert_eq!(flow::run(&fake, &installation.exe, &roots()), EXIT_ERRORS);
+    let errors = fake.errors();
+    assert!(errors.contains("[uninstall] restore-wininet-limit ERROR registry denied"));
+    assert!(errors.contains(r"[uninstall] could not wipe C:\pd: access denied"));
     assert!(
-        errs.contains("[uninstall] schedule-self-delete ERROR could not start cmd.exe: denied")
+        errors.contains("[uninstall] schedule-self-delete ERROR could not start cmd.exe: denied")
     );
     assert!(
         fake.out()

@@ -62,9 +62,9 @@ impl FirstPartyPolicy {
     }
 
     pub fn trust_gateway_extension(&self, url: &str) -> &'static str {
-        let ext = allowed_extension(url);
-        if !ext.is_empty() {
-            return ext;
+        let extension = allowed_extension(url);
+        if !extension.is_empty() {
+            return extension;
         }
         let Ok(parsed) = Url::parse(url) else {
             return "";
@@ -106,11 +106,11 @@ pub fn allowed_extension_from_path(path: &str) -> &'static str {
     else {
         return "";
     };
-    let ext = &path[dot + 1..];
+    let extension = &path[dot + 1..];
     ALLOWED_PATH_EXTENSIONS
         .iter()
         .copied()
-        .find(|text| text.eq_ignore_ascii_case(ext))
+        .find(|text| text.eq_ignore_ascii_case(extension))
         .unwrap_or("")
 }
 

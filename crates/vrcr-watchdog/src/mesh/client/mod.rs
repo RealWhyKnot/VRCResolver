@@ -15,7 +15,7 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 
-use vrcr_shared::console::{Component, Ux};
+use vrcr_shared::console::{Component, Console};
 use vrcr_shared::first_party::FirstPartyPolicy;
 use vrcr_shared::log::Log;
 use vrcr_shared::logutil::sanitize_for_console;
@@ -29,14 +29,14 @@ use super::connect::{self, Probe, Socket};
 use super::frames::{self, BinaryFrame};
 use super::identity;
 use super::welcome_cache::{self, WelcomeCache};
-use crate::ipc::framing::cid_suffix;
+use crate::ipc::framing::correlation_id_suffix;
 use crate::ipc::{Feedback, Mesh, MeshResult, caller_opted_into_v2};
 use crate::stats::Stats;
 
 pub const PROXY_HOST: &str = "vrcresolver.com";
-pub const RECONNECT_CAPS_SEC: [u64; 6] = [1, 2, 4, 8, 16, 30];
-const MAX_RECENT_CIDS: usize = 256;
-const RECENT_CIDS_TTL: Duration = Duration::from_secs(3600);
+pub const RECONNECT_CAPS_SECONDS: [u64; 6] = [1, 2, 4, 8, 16, 30];
+const MAX_RECENT_CORRELATION_IDS: usize = 256;
+const RECENT_CORRELATION_IDS_TTL: Duration = Duration::from_secs(3600);
 const MAX_RATE_LIMIT_COOLDOWN_SECONDS: i32 = 60;
 const MAX_IDS_IN_LINE: usize = 8;
 const PARSE_FAILURE_WINDOW: Duration = Duration::from_secs(60);
@@ -61,8 +61,8 @@ fn random_u64() -> u64 {
 pub fn draw_backoff_ms(attempt: u32) -> u64 {
     let index = usize::try_from(attempt.saturating_sub(1))
         .unwrap_or(usize::MAX)
-        .min(RECONNECT_CAPS_SEC.len() - 1);
-    let cap_ms = RECONNECT_CAPS_SEC[index] * 1000;
+        .min(RECONNECT_CAPS_SECONDS.len() - 1);
+    let cap_ms = RECONNECT_CAPS_SECONDS[index] * 1000;
     random_u64() % (cap_ms + 1)
 }
 
@@ -167,8 +167,8 @@ impl Link {
     }
 
     async fn wait_down(&self) {
-        let mut rx = self.down.subscribe();
-        let _ = rx.wait_for(|flag| *flag).await;
+        let mut receiver = self.down.subscribe();
+        let _ = receiver.wait_for(|flag| *flag).await;
     }
 }
 
@@ -213,8 +213,8 @@ pub struct Revocation {
 type RevocationSink = Arc<dyn Fn(&Revocation) + Send + Sync>;
 
 struct Inner {
-    cfg: Config,
-    ux: Ux,
+    config: Config,
+    console: Console,
     log: Log,
     stats: Arc<Stats>,
     client_id: String,
@@ -224,8 +224,8 @@ struct Inner {
     native_fallback: Arc<RwLock<NativeFallbackHosts>>,
     server: Mutex<Server>,
     pending: Mutex<HashMap<String, oneshot::Sender<MeshResult>>>,
-    inflight_cids: Mutex<HashMap<String, String>>,
-    recent_cids: Mutex<HashMap<String, (String, Instant)>>,
+    inflight_correlation_ids: Mutex<HashMap<String, String>>,
+    recent_correlation_ids: Mutex<HashMap<String, (String, Instant)>>,
     revoked: RwLock<Option<RevocationSink>>,
     parse_failures: Mutex<HashMap<String, (Instant, u32)>>,
     current: Mutex<Option<Arc<Link>>>,
@@ -254,14 +254,14 @@ pub struct MeshClient {
 }
 
 impl MeshClient {
-    pub fn new(cfg: Config, ux: Ux, log: Log, stats: Arc<Stats>) -> MeshClient {
-        let client_id = identity::load_or_create(&cfg.client_id_path);
-        let welcome_cache = WelcomeCache::new(cfg.welcome_cache_path.clone(), log.clone());
+    pub fn new(config: Config, console: Console, log: Log, stats: Arc<Stats>) -> MeshClient {
+        let client_id = identity::load_or_create(&config.client_id_path);
+        let welcome_cache = WelcomeCache::new(config.welcome_cache_path.clone(), log.clone());
         let now = Instant::now();
         MeshClient {
             inner: Arc::new(Inner {
-                cfg,
-                ux,
+                config,
+                console,
                 log,
                 stats,
                 client_id,
@@ -274,8 +274,8 @@ impl MeshClient {
                     ..Server::default()
                 }),
                 pending: Mutex::new(HashMap::new()),
-                inflight_cids: Mutex::new(HashMap::new()),
-                recent_cids: Mutex::new(HashMap::new()),
+                inflight_correlation_ids: Mutex::new(HashMap::new()),
+                recent_correlation_ids: Mutex::new(HashMap::new()),
                 revoked: RwLock::new(None),
                 parse_failures: Mutex::new(HashMap::new()),
                 current: Mutex::new(None),
@@ -401,20 +401,20 @@ impl Mesh for MeshClient {
 
     fn resolve(
         &self,
-        req: &ResolveRequest,
+        request: &ResolveRequest,
         deadline: Instant,
     ) -> impl std::future::Future<Output = Result<MeshResult, String>> + Send {
         let inner = Arc::clone(&self.inner);
-        let req = req.clone();
-        async move { Ok(inner.resolve(req, deadline).await) }
+        let request = request.clone();
+        async move { Ok(inner.resolve(request, deadline).await) }
     }
 
-    fn send_playback_feedback(&self, fb: Feedback) {
+    fn send_playback_feedback(&self, playback_feedback: Feedback) {
         let inner = &self.inner;
         let Some(link) = lock(&inner.current).clone().filter(|link| link.is_open()) else {
             return;
         };
-        if fb.url.is_empty() || fb.kind.is_empty() {
+        if playback_feedback.url.is_empty() || playback_feedback.kind.is_empty() {
             return;
         }
         let features = lock(&inner.server).features.clone();
@@ -424,35 +424,44 @@ impl Mesh for MeshClient {
         }
         let v2 = has_feature(features, feature::PLAYBACK_FEEDBACK_V2);
         let v2_kind = matches!(
-            fb.kind,
+            playback_feedback.kind,
             feedback::RESOLVED_REJECTED | feedback::OG_FAILED | feedback::CACHE_PLAY
         );
         if v2_kind && !v2 {
             return;
         }
-        let detail = if v2 { fb.detail.as_deref() } else { None };
-        let cid = fb
+        let detail = if v2 {
+            playback_feedback.detail.as_deref()
+        } else {
+            None
+        };
+        let correlation_id = playback_feedback
             .correlation_id
             .clone()
-            .or_else(|| inner.lookup_recent_cid(&fb.url));
-        let context =
-            matches!(fb.kind, feedback::LOAD_FAILURE | feedback::SILENT_STALL).then(|| {
-                inner.stats.playback.context(&fb.url).unwrap_or_else(|| {
-                    crate::diagnostics::FailureContext {
-                        source: "unknown".to_owned(),
-                        ..Default::default()
-                    }
+            .or_else(|| inner.lookup_recent_correlation_id(&playback_feedback.url));
+        let context = matches!(
+            playback_feedback.kind,
+            feedback::LOAD_FAILURE | feedback::SILENT_STALL
+        )
+        .then(|| {
+            inner
+                .stats
+                .playback
+                .context(&playback_feedback.url)
+                .unwrap_or_else(|| crate::diagnostics::FailureContext {
+                    source: "unknown".to_owned(),
+                    ..Default::default()
                 })
-            });
+        });
         let payload = frames::playback_feedback_payload(crate::mesh::frames::PlaybackFeedback {
-            url: &fb.url,
-            kind: fb.kind,
-            ms_since_open: fb.ms_since_open,
+            url: &playback_feedback.url,
+            kind: playback_feedback.kind,
+            ms_since_open: playback_feedback.ms_since_open,
             client_id: &inner.client_id,
-            correlation_id: cid.as_deref(),
-            source_url: fb.source_url.as_deref(),
+            correlation_id: correlation_id.as_deref(),
+            source_url: playback_feedback.source_url.as_deref(),
             timestamp: SystemTime::now(),
-            delivered_height: fb.delivered_height,
+            delivered_height: playback_feedback.delivered_height,
             detail,
             context: context.as_ref(),
         });
@@ -497,7 +506,7 @@ impl Inner {
 
     fn forget_pending(&self, id: &str) {
         lock(&self.pending).remove(id);
-        lock(&self.inflight_cids).remove(id);
+        lock(&self.inflight_correlation_ids).remove(id);
     }
 
     fn ready_link(&self) -> Option<Arc<Link>> {
@@ -505,8 +514,8 @@ impl Inner {
     }
 }
 
-fn json_frame(resp: &ResolveResponse) -> Vec<u8> {
-    serde_json::to_vec(resp).unwrap_or_default()
+fn json_frame(response: &ResolveResponse) -> Vec<u8> {
+    serde_json::to_vec(response).unwrap_or_default()
 }
 
 #[cfg(test)]

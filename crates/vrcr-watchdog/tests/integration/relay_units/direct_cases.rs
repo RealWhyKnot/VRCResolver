@@ -8,7 +8,7 @@ const ORIGIN: &str = "https://91334ab1a2f2.j.cloudfront.hls.ttvnw.net/v1/segment
 fn proxied(origin: &str) -> String {
     format!(
         "https://proxy.vrcresolver.com/api/proxy/seg.ts?url={}&pt=tok",
-        b64::encode(origin)
+        base64_url::encode(origin)
     )
 }
 
@@ -40,9 +40,9 @@ fn segment(play: &str, total: i64) -> TimingSample {
     )
 }
 
-fn watching(play: &str, ux: &Ux) -> SlowStreams {
+fn watching(play: &str, console: &Console) -> SlowStreams {
     let slow = SlowStreams::default();
-    slow.observe(&live_manifest(play, 2000, true), ux);
+    slow.observe(&live_manifest(play, 2000, true), console);
     slow
 }
 
@@ -76,14 +76,14 @@ fn origin_is_refused_for_anything_but_a_public_https_segment() {
 
 #[test]
 fn three_slow_segments_out_of_four_switch_the_video_to_direct() {
-    let (ux, out) = capture_ux();
-    let slow = watching("live1", &ux);
+    let (console, out) = capture_console();
+    let slow = watching("live1", &console);
     for total in [2600, 900, 2400] {
-        assert!(!slow.observe(&segment("live1", total), &ux));
+        assert!(!slow.observe(&segment("live1", total), &console));
         assert_eq!(slow.direct_origin("live1", &proxied(ORIGIN)), None);
     }
-    assert!(slow.observe(&segment("live1", 3100), &ux));
-    assert!(!slow.observe(&segment("live1", 3100), &ux));
+    assert!(slow.observe(&segment("live1", 3100), &console));
+    assert!(!slow.observe(&segment("live1", 3100), &console));
     assert_eq!(
         slow.direct_origin("live1", &proxied(ORIGIN))
             .map(String::from),
@@ -100,10 +100,10 @@ fn three_slow_segments_out_of_four_switch_the_video_to_direct() {
 
 #[test]
 fn segments_that_keep_up_never_switch() {
-    let (ux, out) = capture_ux();
-    let slow = watching("live1", &ux);
+    let (console, out) = capture_console();
+    let slow = watching("live1", &console);
     for total in [1900, 2600, 1200, 2100, 800, 2700, 1500, 1999] {
-        slow.observe(&segment("live1", total), &ux);
+        slow.observe(&segment("live1", total), &console);
     }
     assert_eq!(slow.direct_origin("live1", &proxied(ORIGIN)), None);
     assert!(!out.logs().contains("direct playback"));
@@ -111,32 +111,32 @@ fn segments_that_keep_up_never_switch() {
 
 #[test]
 fn failed_segments_count_as_slow_but_player_hangups_do_not() {
-    let (ux, _out) = capture_ux();
-    let slow = watching("live1", &ux);
+    let (console, _out) = capture_console();
+    let slow = watching("live1", &console);
     for _ in 0..4 {
         let mut gone = segment("live1", 9000);
         gone.failure = Some("client_disconnect".to_owned());
-        slow.observe(&gone, &ux);
+        slow.observe(&gone, &console);
     }
     assert_eq!(slow.direct_origin("live1", &proxied(ORIGIN)), None);
     let mut timed_out = segment("live1", 30_000);
     timed_out.failure = Some("upstream_timeout".to_owned());
-    slow.observe(&timed_out, &ux);
+    slow.observe(&timed_out, &console);
     let mut bad_gateway = segment("live1", 100);
     bad_gateway.status = 502;
-    slow.observe(&bad_gateway, &ux);
-    slow.observe(&segment("live1", 2500), &ux);
+    slow.observe(&bad_gateway, &console);
+    slow.observe(&segment("live1", 2500), &console);
     assert!(slow.direct_origin("live1", &proxied(ORIGIN)).is_some());
 }
 
 #[test]
 fn recorded_videos_and_unknown_videos_never_switch() {
-    let (ux, _out) = capture_ux();
+    let (console, _out) = capture_console();
     let slow = SlowStreams::default();
-    slow.observe(&live_manifest("vod1", 6000, false), &ux);
+    slow.observe(&live_manifest("vod1", 6000, false), &console);
     for _ in 0..6 {
-        slow.observe(&segment("vod1", 9000), &ux);
-        slow.observe(&segment("unseen", 9000), &ux);
+        slow.observe(&segment("vod1", 9000), &console);
+        slow.observe(&segment("unseen", 9000), &console);
     }
     assert_eq!(slow.direct_origin("vod1", &proxied(ORIGIN)), None);
     assert_eq!(slow.direct_origin("unseen", &proxied(ORIGIN)), None);
@@ -144,38 +144,38 @@ fn recorded_videos_and_unknown_videos_never_switch() {
 
 #[test]
 fn giving_up_on_direct_goes_back_through_the_server_until_it_is_slow_again() {
-    let (ux, out) = capture_ux();
-    let slow = watching("live1", &ux);
+    let (console, out) = capture_console();
+    let slow = watching("live1", &console);
     for _ in 0..3 {
-        slow.observe(&segment("live1", 4000), &ux);
+        slow.observe(&segment("live1", 4000), &console);
     }
     assert!(slow.direct_origin("live1", &proxied(ORIGIN)).is_some());
-    slow.give_up("live1", &ux);
-    slow.give_up("live1", &ux);
+    slow.give_up("live1", &console);
+    slow.give_up("live1", &console);
     assert_eq!(slow.direct_origin("live1", &proxied(ORIGIN)), None);
     assert_eq!(
         out.logs().matches("going back through the server").count(),
         1
     );
     for _ in 0..2 {
-        slow.observe(&segment("live1", 4000), &ux);
+        slow.observe(&segment("live1", 4000), &console);
     }
     assert_eq!(slow.direct_origin("live1", &proxied(ORIGIN)), None);
-    slow.observe(&segment("live1", 4000), &ux);
+    slow.observe(&segment("live1", 4000), &console);
     assert!(slow.direct_origin("live1", &proxied(ORIGIN)).is_some());
 }
 
 #[test]
 fn a_direct_video_that_is_slow_too_goes_back_through_the_server() {
-    let (ux, out) = capture_ux();
-    let slow = watching("live1", &ux);
+    let (console, out) = capture_console();
+    let slow = watching("live1", &console);
     for _ in 0..3 {
-        slow.observe(&segment("live1", 4000), &ux);
+        slow.observe(&segment("live1", 4000), &console);
     }
     assert!(slow.direct_origin("live1", &proxied(ORIGIN)).is_some());
     for total in [3000, 1000, 3500, 3200] {
         assert!(slow.direct_origin("live1", &proxied(ORIGIN)).is_some());
-        slow.observe(&segment("live1", total), &ux);
+        slow.observe(&segment("live1", total), &console);
     }
     assert_eq!(slow.direct_origin("live1", &proxied(ORIGIN)), None);
     assert_eq!(out.logs().matches("is slow too").count(), 1);

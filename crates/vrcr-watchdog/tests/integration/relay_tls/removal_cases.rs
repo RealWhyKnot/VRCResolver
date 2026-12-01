@@ -29,9 +29,9 @@ fn remove_child_clears_every_trace() {
     fs::create_dir_all(host.paths.legacy_program_data_root.join("sub"))
         .unwrap_or_else(|error| panic!("{error}"));
 
-    let (ux, out) = capture_ux();
+    let (console, out) = capture_console();
     assert_eq!(
-        tls::run_remove(&host, &host.paths, &ux),
+        tls::run_remove(&host, &host.paths, &console),
         0,
         "{}",
         out.logs()
@@ -58,8 +58,8 @@ fn remove_child_clears_every_trace() {
     fs::create_dir_all(&failing.paths.state_dir).unwrap_or_else(|error| panic!("{error}"));
     fs::write(failing.paths.state_dir.join("relay_port.txt"), "50006")
         .unwrap_or_else(|error| panic!("{error}"));
-    let (ux, out) = capture_ux();
-    assert_eq!(tls::run_remove(&failing, &failing.paths, &ux), 1);
+    let (console, out) = capture_console();
+    assert_eq!(tls::run_remove(&failing, &failing.paths, &console), 1);
     assert!(
         out.logs()
             .contains("HTTPS cleanup could not remove sslcert for port 50006: netsh failed")

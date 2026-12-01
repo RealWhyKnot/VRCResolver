@@ -23,7 +23,7 @@ unsafe extern "system" {
     ) -> HRESULT;
 }
 
-const MF_VERSION: u32 = 0x0002_0070;
+const MEDIA_FOUNDATION_VERSION: u32 = 0x0002_0070;
 const MFSTARTUP_LITE: u32 = 1;
 const MFT_ENUM_SYNC_ASYNC_HARDWARE: u32 = 0x1 | 0x2 | 0x4;
 const CATEGORY_VIDEO_DECODER: GUID = GUID::from_u128(0xd6c02d4b_6833_45b4_971a_05a4b04bab91);
@@ -36,7 +36,8 @@ pub struct MediaFoundation(());
 impl MediaFoundation {
     pub fn start() -> Option<MediaFoundation> {
         // SAFETY: The SDK version and startup flags are valid scalar constants.
-        (unsafe { MFStartup(MF_VERSION, MFSTARTUP_LITE) } >= 0).then_some(MediaFoundation(()))
+        (unsafe { MFStartup(MEDIA_FOUNDATION_VERSION, MFSTARTUP_LITE) } >= 0)
+            .then_some(MediaFoundation(()))
     }
 
     pub fn has_video_decoder(&self, fourcc: u32) -> Option<bool> {
@@ -52,7 +53,7 @@ impl MediaFoundation {
         let mut activates: *mut *mut c_void = std::ptr::null_mut();
         let mut count: u32 = 0;
         // SAFETY: input is a live descriptor and activates and count are distinct writable output pointers.
-        let hr = unsafe {
+        let hresult = unsafe {
             MFTEnumEx(
                 CATEGORY_VIDEO_DECODER,
                 MFT_ENUM_SYNC_ASYNC_HARDWARE,
@@ -62,7 +63,7 @@ impl MediaFoundation {
                 &mut count,
             )
         };
-        if hr < 0 {
+        if hresult < 0 {
             return None;
         }
         if !activates.is_null() {

@@ -118,7 +118,7 @@ pub trait Overlay: Send {
 pub type Clock = fn() -> String;
 
 pub fn local_clock() -> String {
-    let (height, minutes, seconds) = crate::win::local_hms();
+    let (height, minutes, seconds) = crate::win::local_hour_minute_second();
     format!("{height:02}:{minutes:02}:{seconds:02}")
 }
 
@@ -154,7 +154,7 @@ impl Style {
 }
 
 #[derive(Clone)]
-pub struct Ux {
+pub struct Console {
     inner: Arc<Mutex<State>>,
     style: Style,
     clock: Clock,
@@ -169,23 +169,23 @@ struct State {
 }
 
 pub struct OverlayGuard {
-    ux: Ux,
+    console: Console,
     id: u64,
 }
 
 impl Drop for OverlayGuard {
     fn drop(&mut self) {
-        let mut st = self.ux.state();
-        if st.overlay.as_ref().is_some_and(|(id, _)| *id == self.id) {
-            clear_overlay(&mut st);
-            st.overlay = None;
+        let mut state = self.console.state();
+        if state.overlay.as_ref().is_some_and(|(id, _)| *id == self.id) {
+            clear_overlay(&mut state);
+            state.overlay = None;
         }
     }
 }
 
-impl Ux {
-    pub fn new(out: Box<dyn Write + Send>, style: Style, clock: Clock) -> Ux {
-        Ux {
+impl Console {
+    pub fn new(out: Box<dyn Write + Send>, style: Style, clock: Clock) -> Console {
+        Console {
             inner: Arc::new(Mutex::new(State {
                 out,
                 overlay: None,
@@ -198,12 +198,12 @@ impl Ux {
         }
     }
 
-    pub fn stdout() -> Ux {
+    pub fn stdout() -> Console {
         use std::io::IsTerminal;
         let redirected = !io::stdout().is_terminal();
         let no_color = std::env::var("NO_COLOR").ok();
         let ascii = crate::legacy::env_with_fallback("ASCII_TERMINAL");
-        Ux::new(
+        Console::new(
             Box::new(io::stdout()),
             Style::detect(redirected, no_color.as_deref(), ascii.as_deref()),
             local_clock,
@@ -211,8 +211,8 @@ impl Ux {
         .with_width(crate::win::console_width)
     }
 
-    pub fn sink() -> Ux {
-        Ux::new(Box::new(io::sink()), Style::plain(), local_clock)
+    pub fn sink() -> Console {
+        Console::new(Box::new(io::sink()), Style::plain(), local_clock)
     }
 
     pub fn with_width(mut self, width: fn() -> Option<usize>) -> Self {
@@ -225,22 +225,22 @@ impl Ux {
     }
 
     pub fn use_overlay(&self, overlay: Box<dyn Overlay>) -> OverlayGuard {
-        let mut st = self.state();
-        clear_overlay(&mut st);
-        let id = st.next_id;
-        st.next_id += 1;
-        st.overlay = Some((id, overlay));
-        render_overlay(&mut st);
-        drop(st);
+        let mut state = self.state();
+        clear_overlay(&mut state);
+        let id = state.next_id;
+        state.next_id += 1;
+        state.overlay = Some((id, overlay));
+        render_overlay(&mut state);
+        drop(state);
         OverlayGuard {
-            ux: self.clone(),
+            console: self.clone(),
             id,
         }
     }
 
     pub fn with_lock<R>(&self, callback: impl FnOnce(&mut dyn Write) -> R) -> R {
-        let mut st = self.state();
-        callback(&mut *st.out)
+        let mut state = self.state();
+        callback(&mut *state.out)
     }
 
     pub fn tee_to(&self, log: crate::log::Log) {
@@ -248,18 +248,18 @@ impl Ux {
     }
 
     pub fn with_overlay_cleared<R>(&self, callback: impl FnOnce(&mut dyn Write) -> R) -> R {
-        let mut st = self.state();
-        clear_overlay(&mut st);
-        let result = callback(&mut *st.out);
-        let _ = st.out.flush();
-        render_overlay(&mut st);
-        drop(st);
+        let mut state = self.state();
+        clear_overlay(&mut state);
+        let result = callback(&mut *state.out);
+        let _ = state.out.flush();
+        render_overlay(&mut state);
+        drop(state);
         result
     }
 
     pub fn refresh_overlay(&self) {
-        let mut st = self.state();
-        render_overlay(&mut st);
+        let mut state = self.state();
+        render_overlay(&mut state);
     }
 
     pub fn resolve_outcome(&self, outcome: &Outcome<'_>) {
@@ -308,35 +308,35 @@ impl Ux {
     }
 
     pub fn banner(&self, banner: &Banner<'_>) {
-        let mut st = self.state();
+        let mut state = self.state();
         for (_, line) in banner_lines(banner) {
-            if let Some(log) = &st.tee {
+            if let Some(log) = &state.tee {
                 log.line(&line);
             }
         }
-        let tee = st.tee.take();
+        let tee = state.tee.take();
         raw(
-            &mut st,
+            &mut state,
             self.style,
             Color::White,
             &format!("VRCResolver {}", banner.version),
         );
         raw(
-            &mut st,
+            &mut state,
             self.style,
             Color::DarkGray,
             "Type help for commands.",
         );
         if banner.dev {
             raw(
-                &mut st,
+                &mut state,
                 self.style,
                 Color::DarkGray,
                 "Debug build: timings and relay detail go to the log.",
             );
         }
-        raw(&mut st, self.style, Color::Gray, "");
-        st.tee = tee;
+        raw(&mut state, self.style, Color::Gray, "");
+        state.tee = tee;
     }
 
     pub fn phase_divider(&self, label: &str) {
@@ -350,22 +350,22 @@ impl Ux {
     }
 }
 
-fn raw(st: &mut State, style: Style, color: Color, text: &str) {
-    if let Some(log) = &st.tee {
+fn raw(state: &mut State, style: Style, color: Color, text: &str) {
+    if let Some(log) = &state.tee {
         log.line(text);
     }
-    clear_overlay(st);
+    clear_overlay(state);
     let _ = if style.color {
-        writeln!(st.out, "{}{text}{RESET}", color.sgr())
+        writeln!(state.out, "{}{text}{RESET}", color.sgr())
     } else {
-        writeln!(st.out, "{text}")
+        writeln!(state.out, "{text}")
     };
-    let _ = st.out.flush();
-    render_overlay(st);
+    let _ = state.out.flush();
+    render_overlay(state);
 }
 
-fn clear_overlay(st: &mut State) {
-    let State { out, overlay, .. } = st;
+fn clear_overlay(state: &mut State) {
+    let State { out, overlay, .. } = state;
     if let Some((_, shown)) = overlay
         && shown.clear(&mut **out).is_err()
     {
@@ -373,8 +373,8 @@ fn clear_overlay(st: &mut State) {
     }
 }
 
-fn render_overlay(st: &mut State) {
-    let State { out, overlay, .. } = st;
+fn render_overlay(state: &mut State) {
+    let State { out, overlay, .. } = state;
     if let Some((_, shown)) = overlay
         && shown.render(&mut **out).is_err()
     {

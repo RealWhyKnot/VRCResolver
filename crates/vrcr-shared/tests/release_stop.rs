@@ -4,7 +4,7 @@ use std::time::Duration;
 use serde_json::json;
 use vrcr_shared::hosts::{MARKER_IP, contains_bypass_entry, line_is_bypass_entry};
 use vrcr_shared::release::{Version, is_prerelease, pick_highest_entry};
-use vrcr_shared::stop::{self, CTRL_C_ARG, GRACE, KILL_WAIT, ProcessOps};
+use vrcr_shared::stop::{self, CTRL_C_ARG, GRACE, KILL_WAIT, ProcessOperations};
 use vrcr_shared::trust_gateway::GATEWAY_HOST;
 use vrcr_shared::win::ProcessInfo;
 
@@ -84,14 +84,14 @@ fn bypass_entry_detection_is_token_precise() {
 }
 
 #[derive(Default)]
-struct FakeOps {
+struct FakeOperations {
     ctrl_c_ok: bool,
     exits_after_ctrl_c: bool,
     exits_after_kill: bool,
     calls: RefCell<Vec<String>>,
 }
 
-impl ProcessOps for FakeOps {
+impl ProcessOperations for FakeOperations {
     fn ctrl_c(&self, pid: u32) -> bool {
         self.calls.borrow_mut().push(format!("ctrl_c {pid}"));
         self.ctrl_c_ok
@@ -121,10 +121,10 @@ impl ProcessOps for FakeOps {
 
 #[test]
 fn stop_tries_ctrl_c_before_terminating() {
-    let graceful = FakeOps {
+    let graceful = FakeOperations {
         ctrl_c_ok: true,
         exits_after_ctrl_c: true,
-        ..FakeOps::default()
+        ..FakeOperations::default()
     };
     assert!(stop::stop(&graceful, 7));
     assert_eq!(
@@ -132,10 +132,10 @@ fn stop_tries_ctrl_c_before_terminating() {
         vec!["ctrl_c 7".to_owned(), format!("wait 7 {}", GRACE.as_secs())]
     );
 
-    let stuck = FakeOps {
+    let stuck = FakeOperations {
         ctrl_c_ok: true,
         exits_after_kill: true,
-        ..FakeOps::default()
+        ..FakeOperations::default()
     };
     assert!(stop::stop(&stuck, 8));
     assert_eq!(
@@ -148,7 +148,7 @@ fn stop_tries_ctrl_c_before_terminating() {
         ]
     );
 
-    let unreachable = FakeOps::default();
+    let unreachable = FakeOperations::default();
     assert!(!stop::stop(&unreachable, 9));
     assert_eq!(unreachable.calls.borrow()[1], "terminate 9");
 }

@@ -105,11 +105,15 @@ fn is_healthy_outcome_counts_server_and_internal_failures_as_unhealthy() {
 #[tokio::test]
 async fn open_health_gate_short_circuits_to_resolver_unhealthy() {
     let mesh = FakeMesh::connected(vec![resolved_step()]);
-    let ipc = Ipc::builder(std::sync::Arc::clone(&mesh), Ux::sink(), Log::disabled())
-        .health(open_gate(vrcr_watchdog::clock::system()))
-        .build();
+    let ipc = Ipc::builder(
+        std::sync::Arc::clone(&mesh),
+        Console::sink(),
+        Log::disabled(),
+    )
+    .health(open_gate(vrcr_watchdog::clock::system()))
+    .build();
     assert_eq!(
-        reason(&ask(&ipc, &req("avpro", "")).await),
+        reason(&ask(&ipc, &request("avpro", "")).await),
         og_reason::RESOLVER_UNHEALTHY
     );
     assert_eq!(
@@ -121,10 +125,14 @@ async fn open_health_gate_short_circuits_to_resolver_unhealthy() {
 #[tokio::test(start_paused = true)]
 async fn open_health_gate_holds_wrapper_re_asks() {
     let mesh = FakeMesh::offline();
-    let ipc = Ipc::builder(std::sync::Arc::clone(&mesh), Ux::sink(), Log::disabled())
-        .health(open_gate(vrcr_watchdog::clock::system()))
-        .build();
-    let value = ask(&ipc, &req("avpro", ",\"skip_native_hint\":true")).await;
+    let ipc = Ipc::builder(
+        std::sync::Arc::clone(&mesh),
+        Console::sink(),
+        Log::disabled(),
+    )
+    .health(open_gate(vrcr_watchdog::clock::system()))
+    .build();
+    let value = ask(&ipc, &request("avpro", ",\"skip_native_hint\":true")).await;
     assert_eq!(reason(&value), og_reason::RESOLVER_UNHEALTHY);
     assert_eq!(mesh.resolves().len(), 0);
 }
@@ -134,10 +142,14 @@ async fn open_health_gate_lets_only_the_og_blocked_url_through() {
     let hint = Arc::new(OgFallbackHint::default());
     hint.record_og_blocked("https://youtu.be/defghijklmn");
     let mesh = FakeMesh::connected(vec![resolved_step()]);
-    let ipc = Ipc::builder(std::sync::Arc::clone(&mesh), Ux::sink(), Log::disabled())
-        .og_hint(hint)
-        .health(open_gate(vrcr_watchdog::clock::system()))
-        .build();
+    let ipc = Ipc::builder(
+        std::sync::Arc::clone(&mesh),
+        Console::sink(),
+        Log::disabled(),
+    )
+    .og_hint(hint)
+    .health(open_gate(vrcr_watchdog::clock::system()))
+    .build();
     let line = "{\"action\":\"resolve\",\"id\":\"x1\",\"url\":\"https://www.youtube.com/watch?v=defghijklmn\",\"player\":\"avpro\"}";
     assert_eq!(ask(&ipc, line).await["url"], MESH_MEDIA);
     assert_eq!(mesh.resolves().len(), 1);
@@ -168,9 +180,13 @@ async fn half_open_after_failed_plays_lets_other_videos_through() {
     }
     clock.advance(health::DEFAULT_COOLDOWN + Duration::from_secs(1));
     let mesh = FakeMesh::connected(vec![resolved_step(), resolved_step()]);
-    let ipc = Ipc::builder(std::sync::Arc::clone(&mesh), Ux::sink(), Log::disabled())
-        .health(std::sync::Arc::clone(&gate))
-        .build();
+    let ipc = Ipc::builder(
+        std::sync::Arc::clone(&mesh),
+        Console::sink(),
+        Log::disabled(),
+    )
+    .health(std::sync::Arc::clone(&gate))
+    .build();
     let probe = "{\"action\":\"resolve\",\"id\":\"p1\",\"url\":\"https://www.youtube.com/watch?v=aaaaaaaaaaa\",\"player\":\"avpro\"}";
     assert_eq!(ask(&ipc, probe).await["url"], MESH_MEDIA);
     assert!(gate.awaiting_probe_verdict("https://www.youtube.com/watch?v=aaaaaaaaaaa"));
@@ -189,10 +205,14 @@ async fn probe_request_skips_the_cache() {
     clock.advance(health::DEFAULT_COOLDOWN + Duration::from_secs(1));
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let mesh = FakeMesh::connected(vec![fallback_step(fallback::ALL_CONFIGS_FAILED)]);
-    let ipc = Ipc::builder(std::sync::Arc::clone(&mesh), Ux::sink(), Log::disabled())
-        .cache(seeded_cache(&dir))
-        .health(std::sync::Arc::clone(&gate))
-        .build();
+    let ipc = Ipc::builder(
+        std::sync::Arc::clone(&mesh),
+        Console::sink(),
+        Log::disabled(),
+    )
+    .cache(seeded_cache(&dir))
+    .health(std::sync::Arc::clone(&gate))
+    .build();
     let value = ask(&ipc, UNITY_720).await;
     assert_eq!(value["action"], action::FALLBACK_NATIVE);
     assert_eq!(mesh.resolves().len(), 1);
@@ -207,10 +227,14 @@ async fn resolved_probe_comes_from_the_mesh_and_waits_for_playback() {
     clock.advance(health::DEFAULT_COOLDOWN + Duration::from_secs(1));
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let mesh = FakeMesh::connected(vec![resolved_step()]);
-    let ipc = Ipc::builder(std::sync::Arc::clone(&mesh), Ux::sink(), Log::disabled())
-        .cache(seeded_cache(&dir))
-        .health(std::sync::Arc::clone(&gate))
-        .build();
+    let ipc = Ipc::builder(
+        std::sync::Arc::clone(&mesh),
+        Console::sink(),
+        Log::disabled(),
+    )
+    .cache(seeded_cache(&dir))
+    .health(std::sync::Arc::clone(&gate))
+    .build();
     let value = ask(&ipc, UNITY_720).await;
     assert_eq!(value["url"], MESH_MEDIA);
     assert_eq!(mesh.resolves().len(), 1);
@@ -222,10 +246,14 @@ async fn resolved_probe_comes_from_the_mesh_and_waits_for_playback() {
 async fn closed_gate_serves_from_the_cache_and_reports_the_cache_play() {
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let mesh = FakeMesh::connected(vec![resolved_step()]);
-    let ipc = Ipc::builder(std::sync::Arc::clone(&mesh), Ux::sink(), Log::disabled())
-        .cache(seeded_cache(&dir))
-        .health(Arc::new(HealthGate::default()))
-        .build();
+    let ipc = Ipc::builder(
+        std::sync::Arc::clone(&mesh),
+        Console::sink(),
+        Log::disabled(),
+    )
+    .cache(seeded_cache(&dir))
+    .health(Arc::new(HealthGate::default()))
+    .build();
     let value = ask(&ipc, UNITY_720).await;
     assert_eq!(value["url"], CACHED_MEDIA);
     assert_eq!(value["id"], "probe1");
@@ -233,10 +261,13 @@ async fn closed_gate_serves_from_the_cache_and_reports_the_cache_play() {
         mesh.resolves(),
         <[vrcr_shared::wire::ResolveRequest; 0]>::default()
     );
-    let fb = mesh.feedback();
-    assert_eq!(fb.len(), 1);
-    assert_eq!(fb[0].kind, feedback::CACHE_PLAY);
-    assert_eq!(fb[0].correlation_id.as_deref(), Some("probe1"));
+    let playback_feedback = mesh.feedback();
+    assert_eq!(playback_feedback.len(), 1);
+    assert_eq!(playback_feedback[0].kind, feedback::CACHE_PLAY);
+    assert_eq!(
+        playback_feedback[0].correlation_id.as_deref(),
+        Some("probe1")
+    );
     assert_eq!(ipc.stats().activity().resolves_cache_hits, 1);
 }
 
@@ -261,8 +292,8 @@ async fn deadline_outcomes_open_the_gate_only_for_a_full_window() {
         };
         let mesh = FakeMesh::always(step);
         let output = crate::common::mesh::Capture::default();
-        let ux = output.ux();
-        let ipc = Ipc::builder(mesh, ux, Log::disabled())
+        let console = output.console();
+        let ipc = Ipc::builder(mesh, console, Log::disabled())
             .health(std::sync::Arc::clone(&gate))
             .build();
         for index in 0..health::OPEN_THRESHOLD {
@@ -295,9 +326,13 @@ async fn deadline_outcomes_open_the_gate_only_for_a_full_window() {
 #[tokio::test(start_paused = true)]
 async fn hung_mesh_hits_the_default_window_without_opening_the_gate() {
     let gate = Arc::new(HealthGate::default());
-    let ipc = Ipc::builder(FakeMesh::always(Step::Hang), Ux::sink(), Log::disabled())
-        .health(std::sync::Arc::clone(&gate))
-        .build();
+    let ipc = Ipc::builder(
+        FakeMesh::always(Step::Hang),
+        Console::sink(),
+        Log::disabled(),
+    )
+    .health(std::sync::Arc::clone(&gate))
+    .build();
     let started = Instant::now();
     let value = ask(&ipc, UNITY_720).await;
     assert_eq!(reason(&value), fallback::CLIENT_DEADLINE_EXCEEDED);

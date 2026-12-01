@@ -33,14 +33,14 @@ pub fn load_or_create_with(path: &Path, wait: &mut dyn FnMut(Duration)) -> Strin
         }
     }
     let fresh = fresh_id();
-    let tmp = sibling(path, ".new");
+    let temporary_directory = sibling(path, ".new");
     let written = path
         .parent()
         .map_or(Ok(()), fs::create_dir_all)
-        .and_then(|()| fs::write(&tmp, &fresh))
-        .and_then(|()| fs::rename(&tmp, path));
+        .and_then(|()| fs::write(&temporary_directory, &fresh))
+        .and_then(|()| fs::rename(&temporary_directory, path));
     if written.is_err() {
-        let _ = fs::remove_file(&tmp);
+        let _ = fs::remove_file(&temporary_directory);
     }
     fresh
 }

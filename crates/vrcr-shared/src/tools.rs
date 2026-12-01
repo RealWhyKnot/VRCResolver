@@ -28,14 +28,14 @@ pub enum RestoreOutcome {
     Failed,
 }
 
-pub trait RestoreOps {
+pub trait RestoreOperations {
     fn move_file(&self, from: &Path, to: &Path, overwrite: bool) -> io::Result<()>;
     fn hash(&self, path: &Path) -> Option<String>;
 }
 
-pub struct RealOps;
+pub struct RealOperations;
 
-impl RestoreOps for RealOps {
+impl RestoreOperations for RealOperations {
     fn move_file(&self, from: &Path, to: &Path, overwrite: bool) -> io::Result<()> {
         move_file(from, to, overwrite)
     }
@@ -55,7 +55,7 @@ pub fn move_file(from: &Path, to: &Path, overwrite: bool) -> io::Result<()> {
 pub fn restore(
     tools_dir: &Path,
     known_hashes: Option<&Path>,
-    ops: &dyn RestoreOps,
+    operations: &dyn RestoreOperations,
 ) -> (RestoreOutcome, String) {
     if tools_dir.as_os_str().is_empty() || !tools_dir.is_dir() {
         return (RestoreOutcome::Failed, "tools folder not found".to_owned());
@@ -93,7 +93,7 @@ pub fn restore(
     if target_exists
         && wrapper_identity::classify(&target, known_hashes) == WrapperKind::VrcBundledYtDlp
         && wrapper_identity::looks_complete(&target)
-        && known_to_differ(ops, &target, &og)
+        && known_to_differ(operations, &target, &og)
     {
         let detail = if discard(&og) {
             "yt-dlp.exe is a newer VRChat binary; dropped yt-dlp-og.exe"
@@ -104,7 +104,7 @@ pub fn restore(
     }
 
     if !target_exists {
-        return match ops.move_file(&og, &target, false) {
+        return match operations.move_file(&og, &target, false) {
             Ok(()) => (
                 RestoreOutcome::Restored,
                 "moved yt-dlp-og.exe into place".to_owned(),
@@ -116,7 +116,7 @@ pub fn restore(
         };
     }
 
-    if ops.move_file(&og, &target, true).is_ok() {
+    if operations.move_file(&og, &target, true).is_ok() {
         return (
             RestoreOutcome::Restored,
             "moved yt-dlp-og.exe over yt-dlp.exe".to_owned(),
@@ -141,7 +141,7 @@ pub fn restore(
         );
     }
 
-    match ops.move_file(&og, &target, false) {
+    match operations.move_file(&og, &target, false) {
         Ok(()) => (
             RestoreOutcome::Restored,
             format!(
@@ -172,11 +172,13 @@ fn discard(path: &Path) -> bool {
     fs::remove_file(path).is_ok() || move_file(path, &stale_path(path), false).is_ok()
 }
 
-fn known_to_differ(ops: &dyn RestoreOps, left: &Path, right: &Path) -> bool {
-    let Some(ha) = ops.hash(left) else {
+fn known_to_differ(operations: &dyn RestoreOperations, left: &Path, right: &Path) -> bool {
+    let Some(left_hash) = operations.hash(left) else {
         return false;
     };
-    ops.hash(right).is_some_and(|hb| hb != ha)
+    operations
+        .hash(right)
+        .is_some_and(|right_hash| right_hash != left_hash)
 }
 
 fn stale_path(path: &Path) -> PathBuf {

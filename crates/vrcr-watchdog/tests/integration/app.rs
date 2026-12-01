@@ -5,7 +5,7 @@ use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use tempfile::TempDir;
-use vrcr_shared::console::Ux;
+use vrcr_shared::console::Console;
 use vrcr_shared::{legacy, wire};
 use vrcr_watchdog::app::{
     self, BuildInfo, Channel, ChildMode, CreateError, Instance, InstanceMutex, MeshSnapshot,
@@ -17,9 +17,9 @@ use vrcr_watchdog::relay::tls;
 
 use crate::common::mesh::Capture;
 
-fn capture_ux() -> (Ux, Capture) {
+fn capture_console() -> (Console, Capture) {
     let out = Capture::default();
-    (out.ux(), out)
+    (out.console(), out)
 }
 
 fn args(list: &[&str]) -> Vec<String> {
@@ -254,8 +254,8 @@ fn unexpected_mutex_errors_fail_without_retrying_local() {
     );
 }
 
-fn ports(dir: &TempDir, ux: &Ux) -> RelayPortManager {
-    let ports = RelayPortManager::new(dir.path(), ux.clone());
+fn ports(dir: &TempDir, console: &Console) -> RelayPortManager {
+    let ports = RelayPortManager::new(dir.path(), console.clone());
     assert!(ports.initialize());
     ports
 }
@@ -278,8 +278,8 @@ fn scheme_file(dir: &TempDir) -> String {
 #[tokio::test]
 async fn relay_starts_https_when_the_cert_is_ready() {
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
-    let (ux, out) = capture_ux();
-    let ports = ports(&dir, &ux);
+    let (console, out) = capture_console();
+    let ports = ports(&dir, &console);
     let port = ports.current_port();
     let started = app::start_relay(
         &ports,
@@ -291,7 +291,7 @@ async fn relay_starts_https_when_the_cert_is_ready() {
                 secure: tls.is_some(),
             })
         },
-        &ux,
+        &console,
     )
     .await;
     assert_eq!(started, Some((Attempt { port, secure: true }, "https")));
@@ -307,8 +307,8 @@ async fn relay_starts_https_when_the_cert_is_ready() {
 #[tokio::test]
 async fn https_disabled_never_asks_for_a_cert() {
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
-    let (ux, _out) = capture_ux();
-    let ports = ports(&dir, &ux);
+    let (console, _out) = capture_console();
+    let ports = ports(&dir, &console);
     let asked = RefCell::new(0);
     let started = app::start_relay(
         &ports,
@@ -323,7 +323,7 @@ async fn https_disabled_never_asks_for_a_cert() {
                 secure: tls.is_some(),
             })
         },
-        &ux,
+        &console,
     )
     .await;
     assert_eq!(*asked.borrow(), 0);
@@ -334,8 +334,8 @@ async fn https_disabled_never_asks_for_a_cert() {
 #[tokio::test]
 async fn failed_https_bind_retries_http_on_the_same_port() {
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
-    let (ux, out) = capture_ux();
-    let ports = ports(&dir, &ux);
+    let (console, out) = capture_console();
+    let ports = ports(&dir, &console);
     let port = ports.current_port();
     let attempts = RefCell::new(Vec::new());
     let started = app::start_relay(
@@ -353,7 +353,7 @@ async fn failed_https_bind_retries_http_on_the_same_port() {
                 }
             }
         },
-        &ux,
+        &console,
     )
     .await;
     assert_eq!(
@@ -390,8 +390,8 @@ async fn failed_https_bind_retries_http_on_the_same_port() {
 #[tokio::test]
 async fn busy_port_moves_to_a_fresh_one() {
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
-    let (ux, out) = capture_ux();
-    let ports = ports(&dir, &ux);
+    let (console, out) = capture_console();
+    let ports = ports(&dir, &console);
     let first = ports.current_port();
     let _occupied = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, first))
         .expect("the test occupies the port that its fake listener rejects");
@@ -410,7 +410,7 @@ async fn busy_port_moves_to_a_fresh_one() {
                 }
             }
         },
-        &ux,
+        &console,
     )
     .await;
     let second = ports.current_port();
@@ -437,8 +437,8 @@ async fn busy_port_moves_to_a_fresh_one() {
 #[tokio::test]
 async fn relay_that_never_starts_unpublishes_the_port() {
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
-    let (ux, _out) = capture_ux();
-    let ports = ports(&dir, &ux);
+    let (console, _out) = capture_console();
+    let ports = ports(&dir, &console);
     assert!(dir.path().join(PORT_FILE).exists());
     let calls = RefCell::new(0);
     let started: Option<(u16, &str)> = app::start_relay(
@@ -449,7 +449,7 @@ async fn relay_that_never_starts_unpublishes_the_port() {
             *calls.borrow_mut() += 1;
             async { Err(io::Error::other("nope")) }
         },
-        &ux,
+        &console,
     )
     .await;
     assert!(started.is_none());

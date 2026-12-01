@@ -70,7 +70,7 @@ struct ReAsk<'a> {
 }
 
 pub struct Shim {
-    cfg: ShimConfig,
+    config: ShimConfig,
     policy: FirstPartyPolicy,
     log: ShimLog,
     clock: Instant,
@@ -97,42 +97,43 @@ fn re_ask_allowed(reason: &str) -> bool {
     )
 }
 
-fn select_og(cfg: &ShimConfig) -> Option<PathBuf> {
-    let known_hashes = cfg.state_root.join("wrapper_hashes.txt");
+fn select_og(config: &ShimConfig) -> Option<PathBuf> {
+    let known_hashes = config.state_root.join("wrapper_hashes.txt");
     fallback_binary::select(
-        &cfg.exe_dir,
-        cfg.vrc_tools_dir.as_deref(),
+        &config.exe_dir,
+        config.vrc_tools_dir.as_deref(),
         |path| path.is_file(),
         |path| wrapper_identity::classify(path, Some(&known_hashes)) == WrapperKind::Ours,
     )
 }
 
-pub fn exec_og_without_runtime(cfg: &ShimConfig, args: &[String]) -> i32 {
-    let Some(og_path) = select_og(cfg) else {
+pub fn exec_og_without_runtime(config: &ShimConfig, args: &[String]) -> i32 {
+    let Some(og_path) = select_og(config) else {
         return 1;
     };
     let working_dir = og_path
         .parent()
-        .map_or_else(|| cfg.exe_dir.clone(), PathBuf::from);
-    let mut cmd = std::process::Command::new(&og_path);
-    cmd.args(args)
+        .map_or_else(|| config.exe_dir.clone(), PathBuf::from);
+    let mut command = std::process::Command::new(&og_path);
+    command
+        .args(args)
         .current_dir(working_dir)
         .stdin(std::process::Stdio::null());
     #[cfg(windows)]
-    std::os::windows::process::CommandExt::creation_flags(&mut cmd, og::CREATE_NO_WINDOW);
-    cmd.status().ok().and_then(|exit| exit.code()).unwrap_or(1)
+    std::os::windows::process::CommandExt::creation_flags(&mut command, og::CREATE_NO_WINDOW);
+    command.status().map_or(1, |exit| exit.code().unwrap_or(1))
 }
 
 impl Shim {
     pub fn new(
-        cfg: ShimConfig,
+        config: ShimConfig,
         stdout: Box<dyn Write + Send>,
         stderr: Box<dyn Write + Send>,
     ) -> Self {
         let rid = profile::new_request_id()[..8].to_owned();
-        let log = ShimLog::new(cfg.log_path.clone(), rid);
+        let log = ShimLog::new(config.log_path.clone(), rid);
         Self {
-            cfg,
+            config,
             policy: FirstPartyPolicy::default(),
             log,
             clock: Instant::now(),
@@ -159,7 +160,7 @@ impl Shim {
         let player = profile::infer_player(format_arg.as_deref());
         let banner = log::start_banner(&log::StartInfo {
             pid: std::process::id(),
-            version: &self.cfg.version,
+            version: &self.config.version,
             args,
             url: &url,
             player: player.as_str(),
@@ -329,17 +330,17 @@ impl Shim {
     ) -> PipeOutcome {
         let started = Instant::now();
         let total_ms = ms(deadline.unwrap_or(budget::TOTAL));
-        let mut req = profile::wrapper_request(
+        let mut request = profile::wrapper_request(
             profile::new_request_id(),
             url,
             player,
             format_arg,
             skip_native_hint,
         );
-        self.last_request_id = Some(req.id.clone());
+        self.last_request_id = Some(request.id.clone());
         let mut retries = 0;
         let mut stream = loop {
-            match pipe::connect(&self.cfg.pipe_name, pipe::CONNECT_TIMEOUT).await {
+            match pipe::connect(&self.config.pipe_name, pipe::CONNECT_TIMEOUT).await {
                 Ok(pipe_client) => {
                     let elapsed = ms(started.elapsed());
                     if retries == 0 {
@@ -389,8 +390,8 @@ impl Shim {
         }
         let attempt = Duration::from_millis(u64::try_from(remaining).unwrap_or(0));
         let wrapper_deadline = (total_ms - ms(started.elapsed()) - 1000).max(0);
-        req.wrapper_deadline_ms = Some(i32::try_from(wrapper_deadline).unwrap_or(i32::MAX));
-        let exchange = self.exchange(&mut stream, &req, player, total_ms, started);
+        request.wrapper_deadline_ms = Some(i32::try_from(wrapper_deadline).unwrap_or(i32::MAX));
+        let exchange = self.exchange(&mut stream, &request, player, total_ms, started);
         let result = match tokio::time::timeout(attempt, exchange).await {
             Ok(outcome) => outcome,
             Err(_) => {
@@ -411,7 +412,7 @@ impl Shim {
             ));
             let frame = WrapperEventNotify {
                 resolved_url: Some(resolved.to_owned()),
-                request_id: Some(req.id),
+                request_id: Some(request.id),
                 ..self.fallback_notice(Some(url), reason, self.elapsed_ms(), None)
             };
             self.send_notify(&frame).await;
@@ -423,12 +424,12 @@ impl Shim {
     async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(
         &mut self,
         stream: &mut S,
-        req: &wire::ResolveRequest,
+        request: &wire::ResolveRequest,
         player: Player,
         total_ms: i64,
         started: Instant,
     ) -> PipeOutcome {
-        let payload = match wire::to_line(req) {
+        let payload = match wire::to_line(request) {
             Ok(bytes) => bytes,
             Err(error) => {
                 self.log(&format!("request serialize failed: {error}"));
@@ -442,10 +443,10 @@ impl Shim {
         }
         self.log(&format!(
             "request sent id={} bytes={} player={} wrapper_deadline_ms={} elapsed_ms={}",
-            id8(&req.id),
+            id8(&request.id),
             payload.len() - 1,
             player.as_str(),
-            req.wrapper_deadline_ms.unwrap_or(0),
+            request.wrapper_deadline_ms.unwrap_or(0),
             ms(send_started.elapsed())
         ));
         let request_sent = Instant::now();
@@ -469,21 +470,21 @@ impl Shim {
             line.len(),
             ms(read_started.elapsed())
         ));
-        let resp: ResolveResponse = match serde_json::from_str(&line) {
+        let response: ResolveResponse = match serde_json::from_str(&line) {
             Ok(resolve_response) => resolve_response,
             Err(error) => {
                 self.log(&format!("response parse failed: {error}"));
                 return PipeOutcome::failed(og_reason::PIPE_RESOLVE_FAILED);
             }
         };
-        let rid = if resp.id.is_empty() {
+        let rid = if response.id.is_empty() {
             "?"
         } else {
-            id8(&resp.id)
+            id8(&response.id)
         }
         .to_owned();
-        if resp.action == action::RESOLVED
-            && let Some(url) = resp.url.filter(|url| !url.is_empty())
+        if response.action == action::RESOLVED
+            && let Some(url) = response.url.filter(|url| !url.is_empty())
         {
             self.log(&format!(
                 "response action=resolved id={rid} url-host={}",
@@ -495,27 +496,27 @@ impl Shim {
                 public_message: None,
             };
         }
-        if resp.action == action::FALLBACK_NATIVE {
-            self.server_retry_at_ms = resp
+        if response.action == action::FALLBACK_NATIVE {
+            self.server_retry_at_ms = response
                 .retry_after_ms
                 .map(|code| self.elapsed_ms() + i64::from(code));
-            if !req.skip_native_hint.unwrap_or(false) {
-                self.server_fallback_reason.clone_from(&resp.reason);
+            if !request.skip_native_hint.unwrap_or(false) {
+                self.server_fallback_reason.clone_from(&response.reason);
             }
             self.log(&format!(
                 "response action=fallback_native id={rid} reason={} retry_after_ms={} elapsed_ms_since_request_sent={} remaining_budget_ms={}",
-                resp.reason.as_deref().unwrap_or("?"),
-                resp.retry_after_ms.map_or_else(|| "-".to_owned(), |code| code.to_string()),
+                response.reason.as_deref().unwrap_or("?"),
+                response.retry_after_ms.map_or_else(|| "-".to_owned(), |code| code.to_string()),
                 ms(request_sent.elapsed()),
                 total_ms - ms(started.elapsed())
             ));
             return PipeOutcome {
                 url: None,
                 fallback_reason: Some(og_reason::SERVER_FALLBACK_NATIVE),
-                public_message: resp.public_message,
+                public_message: response.public_message,
             };
         }
-        self.log(&format!("response action UNKNOWN: {}", resp.action));
+        self.log(&format!("response action UNKNOWN: {}", response.action));
         PipeOutcome::failed(og_reason::PIPE_RESOLVE_FAILED)
     }
 
@@ -526,7 +527,7 @@ impl Shim {
         let Ok(line) = wire::to_line(frame) else {
             return;
         };
-        let name = self.cfg.pipe_name.clone();
+        let name = self.config.pipe_name.clone();
         let _ = tokio::time::timeout(pipe::NOTIFY_TIMEOUT, async move {
             if let Ok(mut pipe_client) = pipe::connect(&name, pipe::NOTIFY_TIMEOUT).await {
                 let _ = pipe::send_frame(&mut pipe_client, &line).await;
@@ -567,7 +568,7 @@ impl Shim {
     fn wrap_for_gateway(&self, url: &str, probe: bool) -> String {
         trust_gateway::wrap_for_relay_session(
             &self.policy,
-            &self.cfg.state_root,
+            &self.config.state_root,
             url,
             self.last_request_id.as_deref(),
             |port| !probe || relay::is_listening(port, relay::DEFAULT_PROBE_TIMEOUT),

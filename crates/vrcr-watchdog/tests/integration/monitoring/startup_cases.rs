@@ -3,13 +3,13 @@ use super::*;
 const LOCAL: &str = "http://localhost.youtube.com:51234/play/current/index.m3u8";
 
 fn monitor(rig: &Rig, activity: &Arc<RelayActivity>) -> VrcLogMonitor {
-    let mut deps = rig.deps(AudioCheck::new(AudioState::Ok, None));
-    deps.silent_stall_window = vrclog::DEFAULT_SILENT_STALL_WINDOW;
-    deps.relay_wedge = Some(RelayWedge {
+    let mut dependencies = rig.dependencies(AudioCheck::new(AudioState::Ok, None));
+    dependencies.silent_stall_window = vrclog::DEFAULT_SILENT_STALL_WINDOW;
+    dependencies.relay_wedge = Some(RelayWedge {
         activity: Arc::clone(activity),
         on_wedged: Box::new(|_| false),
     });
-    rig.monitor_with(deps)
+    rig.monitor_with(dependencies)
 }
 
 #[test]
@@ -216,9 +216,9 @@ fn an_older_candidate_error_cannot_fail_a_new_candidate_for_the_same_source() {
                 },
             );
         }
-        let mut deps = rig.deps(AudioCheck::new(AudioState::Ok, None));
-        deps.emitted = Some(emitted);
-        let mut monitor = rig.monitor_with(deps);
+        let mut dependencies = rig.dependencies(AudioCheck::new(AudioState::Ok, None));
+        dependencies.emitted = Some(emitted);
+        let mut monitor = rig.monitor_with(dependencies);
         rig.store(PLAYBACK);
         rig.feed(
             &mut monitor,

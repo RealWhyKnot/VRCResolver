@@ -48,9 +48,9 @@ fn spotify_player_error_reaching_ipc_reports_failure_and_explicit_denial_prompts
     stats
         .playback
         .record_resolve_request("https://open.spotify.com/track/test?si=example", rig.now());
-    let mut deps = rig.deps(AudioCheck::new(AudioState::Ok, None));
-    deps.stats = Some(stats);
-    let mut monitor = rig.monitor_with(deps);
+    let mut dependencies = rig.dependencies(AudioCheck::new(AudioState::Ok, None));
+    dependencies.stats = Some(stats);
+    let mut monitor = rig.monitor_with(dependencies);
     rig.feed(&mut monitor, SPOTIFY_PLAYER_ERROR);
     assert!(!rig.out.text().contains(UNTRUSTED_NOTICE));
     assert_eq!(rig.sink.kinds(), vec![feedback::LOAD_FAILURE]);
@@ -70,9 +70,9 @@ fn spotify_player_error_without_ipc_prompts_without_blaming_open_video() {
         "https://spotify.link/test",
     ] {
         let rig = Rig::new();
-        let mut deps = rig.deps(AudioCheck::new(AudioState::Ok, None));
-        deps.stats = Some(Arc::new(Stats::new(rig.now())));
-        let mut monitor = rig.monitor_with(deps);
+        let mut dependencies = rig.dependencies(AudioCheck::new(AudioState::Ok, None));
+        dependencies.stats = Some(Arc::new(Stats::new(rig.now())));
+        let mut monitor = rig.monitor_with(dependencies);
         rig.feed(&mut monitor, &format!("[AVProVideo] Opening {PLAYBACK}\n"));
         let error = format!("[ProTV] Video Error: PlayerError url='{url}'\n");
         rig.feed(&mut monitor, &error);

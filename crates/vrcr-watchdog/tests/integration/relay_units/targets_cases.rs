@@ -7,7 +7,7 @@ fn encode_target_param_round_trips() {
     for bad in ['+', '/', '=', ' '] {
         assert!(!encoded.contains(bad));
     }
-    assert_eq!(b64::decode(&encoded).as_deref(), Some(url));
+    assert_eq!(base64_url::decode(&encoded).as_deref(), Some(url));
 }
 
 #[test]
@@ -107,12 +107,12 @@ fn target_param_registers_a_relative_namespace() {
         .unwrap_or_else(|| panic!("manifest target"));
     assert_eq!(first.kind, TargetKind::Target);
     assert_eq!(first.url, manifest_url);
-    let seg = resolver
+    let segment = resolver
         .resolve(&policy(), "/play/7F8A9B0C1D2E/seg_000003.ts", "", None)
         .unwrap_or_else(|| panic!("segment target"));
-    assert_eq!(seg.kind, TargetKind::Relative);
+    assert_eq!(segment.kind, TargetKind::Relative);
     assert_eq!(
-        seg.url,
+        segment.url,
         "https://us1.vrcresolver.com/api/proxy/lazy-hls/wk_abc/seg_000003.ts"
     );
     assert!(

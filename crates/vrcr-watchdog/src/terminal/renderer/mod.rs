@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::SystemTime;
 
-use vrcr_shared::console::{Color, Component, Overlay, OverlayGuard, Ux};
+use vrcr_shared::console::{Color, Component, Console, Overlay, OverlayGuard};
 
 use super::blocks::{self, Item, PaletteCommand};
 use super::commands::Command;
@@ -27,7 +27,7 @@ pub type UpdateCheck = Arc<dyn Fn() -> CheckStart + Send + Sync>;
 
 #[derive(Clone)]
 pub struct Services {
-    pub ux: Ux,
+    pub console: Console,
     pub stats: Arc<Stats>,
     pub settings: Arc<Store>,
     pub mesh_connected: Flag,
@@ -93,15 +93,18 @@ impl Renderer {
     }
 
     pub fn attach(&self) -> OverlayGuard {
-        self.inner.services.ux.use_overlay(Box::new(StatusOverlay {
-            inner: std::sync::Arc::clone(&self.inner),
-            line: OverlayLine::default(),
-            gate: FrameGate::default(),
-        }))
+        self.inner
+            .services
+            .console
+            .use_overlay(Box::new(StatusOverlay {
+                inner: std::sync::Arc::clone(&self.inner),
+                line: OverlayLine::default(),
+                gate: FrameGate::default(),
+            }))
     }
 
     pub fn render_overlay(&self) {
-        self.inner.services.ux.refresh_overlay();
+        self.inner.services.console.refresh_overlay();
     }
 
     pub fn fast_refresh(&self) -> bool {
@@ -119,7 +122,7 @@ impl Renderer {
     }
 
     pub fn clear_screen(&self) {
-        self.inner.services.ux.with_overlay_cleared(|out| {
+        self.inner.services.console.with_overlay_cleared(|out| {
             let _ = out.write_all(b"\x1b[2J\x1b[3J\x1b[H");
         });
     }
@@ -216,8 +219,8 @@ impl Renderer {
     }
 
     fn write_frames(&self, frames: &[Frame]) {
-        let color = self.inner.services.ux.style().color;
-        self.inner.services.ux.with_overlay_cleared(|out| {
+        let color = self.inner.services.console.style().color;
+        self.inner.services.console.with_overlay_cleared(|out| {
             for frame in frames {
                 let _ = write_frame_line(out, frame, color);
             }
@@ -225,7 +228,7 @@ impl Renderer {
     }
 
     fn glyphs(&self) -> &'static Glyphs {
-        glyphs(self.inner.services.ux.style().unicode)
+        glyphs(self.inner.services.console.style().unicode)
     }
 
     fn usable_width(&self) -> usize {
@@ -367,14 +370,18 @@ impl Overlay for StatusOverlay {
         let activity = services.stats.activity();
         let bandwidth = services.stats.bandwidth(now, BANDWIDTH_SECONDS);
         let width = self.inner.console_width();
-        let style = services.ux.style();
+        let style = services.console.style();
         let (input, cursor, ghost) = {
-            let st = self
+            let state = self
                 .inner
                 .input
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
-            (st.buffer.text(), st.buffer.cursor(), st.ghost.clone())
+            (
+                state.buffer.text(),
+                state.buffer.cursor(),
+                state.ghost.clone(),
+            )
         };
         let resized = self.gate.last_width() != Some(width);
         let frame = self.gate.frame(

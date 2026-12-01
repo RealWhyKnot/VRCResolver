@@ -90,28 +90,28 @@ impl VrcLogMonitor {
             return;
         }
         if self
-            .deps
+            .dependencies
             .stats
             .as_ref()
             .is_some_and(|stats| !stats.playback.recently_requested(source, now))
             && self
-                .deps
+                .dependencies
                 .wrapper_missing
                 .as_ref()
                 .is_some_and(|check| check())
         {
-            self.deps.ux.event(Notice::VideoWrapperMissing);
+            self.dependencies.console.event(Notice::VideoWrapperMissing);
             self.wrapper_hint_shown = true;
         }
     }
 
     pub(super) fn on_audio_count(&mut self, missing: bool) {
-        let ux = &self.deps.ux;
+        let console = &self.dependencies.console;
         if missing && !self.audio_missing {
-            let audio = (self.deps.audio)();
+            let audio = (self.dependencies.audio)();
             if audio.blocks_playback() {
-                ux.event(vrcr_shared::console::Notice::NoSound);
-                ux.log_error(
+                console.event(vrcr_shared::console::Notice::NoSound);
+                console.log_error(
                     Component::VrcLog,
                     &format!(
                         "VRChat has no sound output: {}. Videos will fail to load until you {NO_SOUND_FIX}",
@@ -119,15 +119,15 @@ impl VrcLogMonitor {
                     ),
                 );
             } else {
-                ux.event(vrcr_shared::console::Notice::AudioUnavailable);
-                ux.log_warn(
+                console.event(vrcr_shared::console::Notice::AudioUnavailable);
+                console.log_warn(
                     Component::VrcLog,
                     "VRChat found no audio devices; AVPro videos can fail to load until Windows audio recovers",
                 );
             }
         } else if !missing && self.audio_missing {
-            ux.event(vrcr_shared::console::Notice::AudioRestored);
-            ux.log_write(Component::VrcLog, "VRChat's audio devices are back");
+            console.event(vrcr_shared::console::Notice::AudioRestored);
+            console.log_write(Component::VrcLog, "VRChat's audio devices are back");
         }
         self.audio_missing = missing;
     }
@@ -139,12 +139,12 @@ impl VrcLogMonitor {
         if let Some((_, served)) = self.served_delivery(url) {
             return Some(served.origin());
         }
-        self.deps
+        self.dependencies
             .emitted
             .as_ref()
             .and_then(|map| map.origin_by_url(url))
             .or_else(|| {
-                self.deps
+                self.dependencies
                     .cache
                     .as_ref()
                     .and_then(|cache| cache.source_url_for_resolved(&self.canonical(url)))
@@ -159,12 +159,16 @@ impl VrcLogMonitor {
         &self,
         url: &str,
     ) -> Option<(vrcr_shared::wire::Player, ServedDelivery)> {
-        self.deps.emitted.as_ref()?.delivery_by_url(url)
+        self.dependencies.emitted.as_ref()?.delivery_by_url(url)
     }
 
     pub(super) fn source_of(&self, url: &str) -> Option<String> {
         if local::is_play_url(url) {
-            return self.deps.local.as_ref().and_then(|plays| plays.source(url));
+            return self
+                .dependencies
+                .local
+                .as_ref()
+                .and_then(|plays| plays.source(url));
         }
         self.origin(url)
             .map(|origin| origin.source_url)
@@ -174,21 +178,21 @@ impl VrcLogMonitor {
     pub(super) fn on_opening(&mut self, opened: String, now: SystemTime) {
         self.remember_avpro_source(&opened, now);
         let canonical = self.canonical(&opened);
-        if let Some(stats) = &self.deps.stats {
+        if let Some(stats) = &self.dependencies.stats {
             stats.playback.reset_video_failure(&canonical);
         }
         if let Some((previous, _)) = &self.active
-            && let Some(stats) = &self.deps.stats
+            && let Some(stats) = &self.dependencies.stats
         {
             stats.playback.close(
                 self.active_playback_id.as_deref().unwrap_or(previous),
                 "replaced",
                 now,
-                &self.deps.ux,
+                &self.dependencies.console,
             );
         }
         self.active_playback_id = self
-            .deps
+            .dependencies
             .stats
             .as_ref()
             .and_then(|stats| {
@@ -245,7 +249,7 @@ impl VrcLogMonitor {
             self.report_load_failure(&observed, elapsed_ms(at, now), now);
         } else {
             self.stall = None;
-            self.deps.log.line(&format!(
+            self.dependencies.log.line(&format!(
                 "[vrclog] {} with no open video error={}",
                 if from_avpro {
                     "load_failure"
@@ -261,13 +265,13 @@ impl VrcLogMonitor {
 
     fn close_failed_playback(&mut self, now: SystemTime) {
         if let Some((url, _)) = &self.active
-            && let Some(stats) = &self.deps.stats
+            && let Some(stats) = &self.dependencies.stats
         {
             stats.playback.close(
                 self.active_playback_id.as_deref().unwrap_or(url),
                 "error",
                 now,
-                &self.deps.ux,
+                &self.dependencies.console,
             );
         }
         self.clear_playback();
@@ -276,32 +280,34 @@ impl VrcLogMonitor {
     pub(super) fn report_load_failure(&mut self, observed: &str, ms: i32, now: SystemTime) {
         let failed = self.canonical(observed);
         let first_failure = self
-            .deps
+            .dependencies
             .stats
             .as_ref()
             .is_none_or(|stats| stats.playback.first_video_failure(&failed, now));
         if first_failure {
-            self.deps.ux.video(
+            self.dependencies.console.video(
                 vrcr_shared::console::VideoStatus::Failed,
                 &failed,
                 "VRChat couldn't load the video.",
             );
         }
         if external_video_url(observed) && self.setup_hint_due(now) {
-            self.deps.ux.event(Notice::PublicVideoSetupMissing);
+            self.dependencies
+                .console
+                .event(Notice::PublicVideoSetupMissing);
             self.setup_hint.shown = true;
         }
         if self.audio_missing {
-            let audio = (self.deps.audio)();
+            let audio = (self.dependencies.audio)();
             if audio.blocks_playback() {
-                self.deps.ux.log_error(
+                self.dependencies.console.log_error(
                     Component::VrcLog,
                     &format!(
                         "video failed to load because VRChat has no sound output: {}. To fix it, {NO_SOUND_FIX} (not a resolver fault)",
                         audio::no_sound_reason(&audio)
                     ),
                 );
-                self.deps.log.line(&format!(
+                self.dependencies.log.line(&format!(
                     "[vrclog] load_failure_no_sound_output ms={ms} state={} url={}",
                     audio.state.name(),
                     redact_url(&failed)
@@ -323,7 +329,7 @@ impl VrcLogMonitor {
         } else {
             self.mark_playback_failure(observed)
         };
-        self.deps.ux.log_write(
+        self.dependencies.console.log_write(
             Component::VrcLog,
             &format!(
                 "load_failure ms={ms} url={}{} error={}{}",
@@ -378,8 +384,8 @@ impl VrcLogMonitor {
     }
 
     pub fn fire_due(&mut self, now: SystemTime) {
-        if let Some(stats) = &self.deps.stats {
-            stats.playback.expire(now, &self.deps.ux);
+        if let Some(stats) = &self.dependencies.stats {
+            stats.playback.expire(now, &self.dependencies.console);
         }
         if self
             .stall
@@ -412,7 +418,7 @@ impl VrcLogMonitor {
 
     pub(super) fn on_silent_stall(&mut self, opened: &str, ms: i32, now: SystemTime) {
         let reported = self.canonical(opened);
-        self.deps.ux.video(
+        self.dependencies.console.video(
             vrcr_shared::console::VideoStatus::Stalled,
             &reported,
             "The video stopped loading in VRChat.",
@@ -423,17 +429,17 @@ impl VrcLogMonitor {
         }
         let height = self.delivered_height(&reported, now);
         self.send(opened, feedback::SILENT_STALL, ms, height);
-        if let Some(stats) = &self.deps.stats {
+        if let Some(stats) = &self.dependencies.stats {
             stats.playback.close(
                 self.active_playback_id.as_deref().unwrap_or(&reported),
                 "error",
                 now,
-                &self.deps.ux,
+                &self.dependencies.console,
             );
         }
         self.clear_playback();
         let recovery = self.mark_playback_failure(opened);
-        self.deps.ux.log_warn(
+        self.dependencies.console.log_warn(
             Component::VrcLog,
             &format!(
                 "silent_stall ms={ms} url={}{}",
@@ -444,14 +450,14 @@ impl VrcLogMonitor {
     }
 
     pub fn handle_wedged_relay(&self, opened: &str, ms: i32) -> bool {
-        let Some(wedge) = &self.deps.relay_wedge else {
+        let Some(wedge) = &self.dependencies.relay_wedge else {
             return false;
         };
         let Some(port) = wedge.activity.wedged_port(opened) else {
             return false;
         };
         let handled = (wedge.on_wedged)(port);
-        self.deps.ux.log_warn(
+        self.dependencies.console.log_warn(
             Component::VrcLog,
             &format!(
                 "relay_pool_wedged ms={ms} port={port}: VRChat never reached the local relay{}",
@@ -470,7 +476,7 @@ impl VrcLogMonitor {
             return;
         }
         let origin = self.origin(url);
-        self.deps.mesh.send_playback_feedback(Feedback {
+        self.dependencies.mesh.send_playback_feedback(Feedback {
             url: self.canonical(url),
             kind,
             ms_since_open: ms,
@@ -550,15 +556,15 @@ impl VrcLogMonitor {
         self.confirmed_play = None;
         self.last_opening = None;
         if let Some(url) = watched {
-            if let Some(stats) = &self.deps.stats {
+            if let Some(stats) = &self.dependencies.stats {
                 stats.playback.close(
                     self.active_playback_id.take().as_deref().unwrap_or(&url),
                     "player_closed",
                     now,
-                    &self.deps.ux,
+                    &self.dependencies.console,
                 );
             }
-            self.deps.log.line(&format!(
+            self.dependencies.log.line(&format!(
                 "[vrclog] stopped watching {} reason={reason}",
                 redact_url(&url)
             ));

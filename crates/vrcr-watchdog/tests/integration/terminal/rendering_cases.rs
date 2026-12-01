@@ -25,15 +25,15 @@ fn panel_draws_a_box_and_colors_states() {
 fn status_line_uses_full_runs_when_wide() {
     let active = Activity {
         relay_bytes: 2048,
-        last_relay: Some(t0()),
+        last_relay: Some(start_time()),
         ..Activity::default()
     };
-    let bw = Bandwidth {
+    let bandwidth = Bandwidth {
         current: 1024,
         peak: 1024,
         history: vec![0, 512, 1024],
     };
-    let frame = status::format(&active, &bw, t0(), &line("he", 140));
+    let frame = status::format(&active, &bandwidth, start_time(), &line("he", 140));
     assert!(
         frame
             .plain
@@ -49,7 +49,7 @@ fn status_line_degrades_to_a_fitted_plain_line() {
     let frame = status::format(
         &idle(),
         &no_bandwidth(),
-        t0(),
+        start_time(),
         &line("update stable with extra arguments", 40),
     );
     assert!(frame.width() <= 40);
@@ -99,37 +99,41 @@ fn frame_gate_reuses_frames_and_ignores_the_spinner_when_still() {
     let mut gate = FrameGate::default();
     assert_eq!(gate.last_width(), None);
     let mut line_input = line("", 120);
-    let first = gate.frame(&idle(), &no_bandwidth(), t0(), &line_input);
+    let first = gate.frame(&idle(), &no_bandwidth(), start_time(), &line_input);
     line_input.spinner = 7;
     let spun = gate.frame(
         &idle(),
         &no_bandwidth(),
-        t0() + Duration::from_secs(1),
+        start_time() + Duration::from_secs(1),
         &line_input,
     );
     assert_eq!(first, spun);
     assert_eq!(gate.last_width(), Some(120));
     line_input.input = "x";
-    let typed = gate.frame(&idle(), &no_bandwidth(), t0(), &line_input);
+    let typed = gate.frame(&idle(), &no_bandwidth(), start_time(), &line_input);
     assert_ne!(first, typed);
 }
 
 #[test]
 fn overlay_line_only_writes_changes_and_clears_its_width() {
     let mut out = Vec::new();
-    let mut ov = OverlayLine::default();
+    let mut overlay = OverlayLine::default();
     let frame = Frame::plain("abc", Color::Gray);
     assert!(
-        ov.render_if_changed(&mut out, &frame, false)
+        overlay
+            .render_if_changed(&mut out, &frame, false)
             .unwrap_or_else(|error| panic!("{error}"))
     );
     assert!(
-        !ov.render_if_changed(&mut out, &frame, false)
+        !overlay
+            .render_if_changed(&mut out, &frame, false)
             .unwrap_or_else(|error| panic!("{error}"))
     );
-    ov.clear(&mut out).unwrap_or_else(|error| panic!("{error}"));
+    overlay
+        .clear(&mut out)
+        .unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(String::from_utf8_lossy(&out), "abc\r   \r");
-    assert!(!ov.visible());
+    assert!(!overlay.visible());
 
     let mut out = Vec::new();
     park_caret(&mut out, 0).unwrap_or_else(|error| panic!("{error}"));
@@ -145,7 +149,7 @@ fn overlay_line_only_writes_changes_and_clears_its_width() {
 #[test]
 fn status_and_update_render() {
     let harness = harness_with(Some(100));
-    harness.stats.record_relay_bytes(false, 4096, t0());
+    harness.stats.record_relay_bytes(false, 4096, start_time());
     harness.run("status");
     let out = harness.out.text();
     assert!(out.contains("+ status "));
@@ -181,7 +185,7 @@ fn render_writes_the_status_line_through_the_overlay() {
 
 #[test]
 fn status_rows_describe_idle_and_disconnected_states() {
-    let rows = status_rows(&idle(), &no_bandwidth(), false, t0(), &ASCII);
+    let rows = status_rows(&idle(), &no_bandwidth(), false, start_time(), &ASCII);
     let find = |name: &str| {
         rows.iter()
             .find(|result| result.0 == name)

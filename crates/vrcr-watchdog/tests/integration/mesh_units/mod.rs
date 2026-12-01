@@ -4,13 +4,13 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use rmpv::Value as Mp;
+use rmpv::Value as MessagePack;
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tokio::time::Instant;
 use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 
-use vrcr_shared::console::{Style, Ux};
+use vrcr_shared::console::{Console, Style};
 use vrcr_shared::first_party::ALLOWED_PATH_EXTENSIONS;
 use vrcr_shared::log::Log;
 use vrcr_shared::native_fallback::NativeFallbackHosts;
@@ -37,7 +37,7 @@ use vrcr_watchdog::mesh::reporting::{
 };
 use vrcr_watchdog::mesh::welcome_cache::{self, WelcomeCache};
 use vrcr_watchdog::mesh::{
-    RECONNECT_CAPS_SEC, draw_backoff_ms, mesh_url_for_host, should_send_client_hello,
+    RECONNECT_CAPS_SECONDS, draw_backoff_ms, mesh_url_for_host, should_send_client_hello,
 };
 
 use crate::common::mesh::Capture;
@@ -98,19 +98,19 @@ fn text(root: &Value, name: &str) -> Option<String> {
     root.get(name).and_then(Value::as_str).map(str::to_owned)
 }
 
-fn int(root: &Value, name: &str) -> Option<i64> {
+fn integer(root: &Value, name: &str) -> Option<i64> {
     root.get(name).and_then(Value::as_i64)
 }
 
-fn encode(items: Vec<Mp>) -> Vec<u8> {
+fn encode(items: Vec<MessagePack>) -> Vec<u8> {
     let mut out = Vec::new();
-    rmpv::encode::write_value(&mut out, &Mp::Array(items))
+    rmpv::encode::write_value(&mut out, &MessagePack::Array(items))
         .unwrap_or_else(|error| panic!("{error}"));
     out
 }
 
-fn mp_text(value: &str) -> Mp {
-    Mp::from(value)
+fn message_pack_text(value: &str) -> MessagePack {
+    MessagePack::from(value)
 }
 
 fn resolved(payload: &[u8]) -> ResolveResponse {
@@ -247,8 +247,11 @@ fn recording_post(status: u16) -> (Post, Sent) {
 
 fn reporter(enabled: bool, post: Post) -> (Reporter, Capture) {
     let out = Capture::default();
-    let ux = out.ux();
-    (Reporter::new(enabled, "1.2.3", ux, machine(), post), out)
+    let console = out.console();
+    (
+        Reporter::new(enabled, "1.2.3", console, machine(), post),
+        out,
+    )
 }
 
 fn yt_request() -> ResolveRequest {

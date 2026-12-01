@@ -92,12 +92,12 @@ async fn a_player_retrying_on_the_reply_finds_its_gateway_session() {
         extra: None,
         retry_after_ms: None,
     });
-    let ipc = Ipc::builder(mesh, Ux::sink(), Log::disabled())
+    let ipc = Ipc::builder(mesh, Console::sink(), Log::disabled())
         .stats(Arc::clone(&stats))
         .emitted(Arc::new(EmittedUrls::default()))
         .build();
     let path = gateway_path("x1");
-    let mut player = ImpatientPlayer::new(&req("avpro", ""), Arc::clone(&stats), path.clone());
+    let mut player = ImpatientPlayer::new(&request("avpro", ""), Arc::clone(&stats), path.clone());
 
     ipc.handle(&mut player).await;
 

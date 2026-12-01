@@ -28,8 +28,8 @@ pub struct Command {
 }
 
 impl Command {
-    pub fn run(&self, ctx: &Context<'_>, args: &str) {
-        (self.handler)(ctx, args);
+    pub fn run(&self, context: &Context<'_>, args: &str) {
+        (self.handler)(context, args);
     }
 }
 
@@ -68,21 +68,21 @@ impl Registry {
     pub fn with_defaults() -> Registry {
         let mut registry = Registry::default();
         registry.add("help", "Show commands or get help with one.", help);
-        registry.add("status", "Show current video activity.", |ctx, _| {
-            ctx.renderer.render_status()
+        registry.add("status", "Show current video activity.", |context, _| {
+            context.renderer.render_status()
         });
         registry.add(
             "repair",
             "Ask Windows again for permission to play videos in public worlds.",
-            |ctx, _| ctx.renderer.repair(),
+            |context, _| context.renderer.repair(),
         );
         registry.add(
             "update",
             "Check for updates and choose whether to install.",
             update_command,
         );
-        registry.add("clear", "Clear the console.", |ctx, _| {
-            ctx.renderer.clear_screen()
+        registry.add("clear", "Clear the console.", |context, _| {
+            context.renderer.clear_screen()
         });
         registry.set_completer("help", complete_help);
         registry.set_completer("update", complete_update);
@@ -260,20 +260,22 @@ pub fn edit_distance(left: &str, right: &str) -> usize {
     previous[right.len()]
 }
 
-fn help(ctx: &Context<'_>, args: &str) {
+fn help(context: &Context<'_>, args: &str) {
     let wanted = normalize_verb(args);
     if wanted.is_empty() {
-        ctx.renderer.render_help(ctx.commands.all());
-        ctx.renderer
+        context.renderer.render_help(context.commands.all());
+        context
+            .renderer
             .info("To uninstall, run vrcresolver.Uninstaller.exe from this folder.");
-    } else if let Some(target) = ctx.commands.get(&wanted) {
-        ctx.renderer.render_command_help(target);
+    } else if let Some(target) = context.commands.get(&wanted) {
+        context.renderer.render_command_help(target);
         if target.name == "update" {
-            ctx.renderer.render_update_help(&UPDATE_OPTIONS);
+            context.renderer.render_update_help(&UPDATE_OPTIONS);
         }
     } else {
-        ctx.renderer
-            .render_unknown_command(&wanted, &ctx.commands.nearest(&wanted, 3));
+        context
+            .renderer
+            .render_unknown_command(&wanted, &context.commands.nearest(&wanted, 3));
     }
 }
 
@@ -311,23 +313,24 @@ const UPDATE_OPTIONS: [(&str, &str); 2] = [
     ("stable", "Switch to stable releases and check now."),
 ];
 
-fn update_command(ctx: &Context<'_>, args: &str) {
+fn update_command(context: &Context<'_>, args: &str) {
     let requested = match args.trim().to_ascii_lowercase().as_str() {
         "" => None,
         "beta" => Some(true),
         "stable" => Some(false),
         _ => {
-            ctx.renderer
+            context
+                .renderer
                 .warn("Type update, update beta or update stable.");
             return;
         }
     };
-    let store = ctx.renderer.settings();
+    let store = context.renderer.settings();
     let switched = requested.is_some_and(|include| include != store.include_prereleases());
     if let Some(include) = requested
         && store.set_include_prereleases(include).is_err()
     {
-        ctx.renderer.error("Couldn't save your update choice.");
+        context.renderer.error("Couldn't save your update choice.");
         return;
     }
     let channel = if store.include_prereleases() {
@@ -335,9 +338,10 @@ fn update_command(ctx: &Context<'_>, args: &str) {
     } else {
         "stable"
     };
-    let reply = match ctx.renderer.start_update_check() {
+    let reply = match context.renderer.start_update_check() {
         CheckStart::Started => {
-            ctx.renderer
+            context
+                .renderer
                 .info(&format!("Checking for {channel} updates."));
             return;
         }
@@ -348,10 +352,11 @@ fn update_command(ctx: &Context<'_>, args: &str) {
         CheckStart::Installing => "An update is already running.",
     };
     if switched {
-        ctx.renderer
+        context
+            .renderer
             .info(&format!("Switched to {channel} releases. {reply}"));
     } else {
-        ctx.renderer.info(reply);
+        context.renderer.info(reply);
     }
 }
 

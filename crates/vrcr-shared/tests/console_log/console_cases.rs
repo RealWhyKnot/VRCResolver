@@ -61,14 +61,14 @@ fn spotify_playing_uses_the_sanitized_match_and_keeps_quality_and_time() {
             elapsed: Duration::from_millis(2600),
             ..outcome(ResolveStatus::Resolved)
         };
-        let (wide, wide_output) = ux(Style::plain());
+        let (wide, wide_output) = console(Style::plain());
         wide.resolve_outcome(&sample);
         assert_eq!(
             wide_output.text(),
             format!("12:34:56  Playing    {host:<28}{expected}\n")
         );
 
-        let (narrow, narrow_output) = ux(Style::plain());
+        let (narrow, narrow_output) = console(Style::plain());
         narrow.with_width(|| Some(37)).resolve_outcome(&sample);
         let text = narrow_output.text();
         assert!(text.lines().all(|line| line.len() < 37), "{text}");
@@ -129,7 +129,7 @@ fn spotify_skips_never_offer_native_playback() {
             "VRCResolver ran into a problem getting this video.",
         ),
     ] {
-        let (console, output) = ux(Style::plain());
+        let (console, output) = console(Style::plain());
         console.resolve_outcome(&Outcome {
             host,
             reason: Some(reason),
@@ -235,10 +235,10 @@ fn playback_notices_are_ascii_colored_and_restore_the_prompt() {
             unicode: true,
         },
     ] {
-        let (ux, buffer) = ux(style);
+        let (console, buffer) = console(style);
         let counts = Arc::new(Mutex::new(Counts::default()));
-        let _guard = ux.use_overlay(Box::new(Counting(Arc::clone(&counts))));
-        ux.playback_error(
+        let _guard = console.use_overlay(Box::new(Counting(Arc::clone(&counts))));
+        console.playback_error(
             "youtube.com",
             &console::PlaybackError::proxy("access_denied"),
         );
@@ -248,13 +248,13 @@ fn playback_notices_are_ascii_colored_and_restore_the_prompt() {
                 Color::DarkGray.sgr(),
                 Color::Yellow.sgr(),
                 Color::Gray.sgr(),
-                sp(17),
+                spaces(17),
                 Color::White.sgr()
             )
         } else {
             format!(
                 "> 12:34:56  Problem    youtube.com{}The video site refused the server's request.\n> ",
-                sp(17)
+                spaces(17)
             )
         };
         let text = buffer.text();
@@ -270,60 +270,60 @@ fn playback_notices_are_ascii_colored_and_restore_the_prompt() {
 
 #[test]
 fn write_clears_and_restores_the_active_overlay() {
-    let (ux, buf) = ux(Style::plain());
+    let (console, buffer) = console(Style::plain());
     let counts = Arc::new(Mutex::new(Counts::default()));
-    let guard = ux.use_overlay(Box::new(Counting(std::sync::Arc::clone(&counts))));
+    let guard = console.use_overlay(Box::new(Counting(std::sync::Arc::clone(&counts))));
     assert_eq!(counts.lock().map(|guard| guard.render).unwrap_or(0), 1);
 
-    ux.notice(Color::Gray, "hello");
+    console.notice(Color::Gray, "hello");
 
     let (clear, render) = counts
         .lock()
         .map(|guard| (guard.clear, guard.render))
         .unwrap_or_default();
     assert_eq!((clear, render), (1, 2));
-    assert!(buf.text().contains("12:34:56  hello\n"));
+    assert!(buffer.text().contains("12:34:56  hello\n"));
 
     drop(guard);
     let cleared = counts.lock().map(|guard| guard.clear).unwrap_or(0);
     assert_eq!(cleared, 2);
-    ux.notice(Color::Gray, "after");
+    console.notice(Color::Gray, "after");
     assert_eq!(counts.lock().map(|guard| guard.render).unwrap_or(0), 2);
 }
 
 #[test]
 fn a_stale_overlay_guard_does_not_remove_a_newer_overlay() {
-    let (ux, _) = ux(Style::plain());
+    let (console, _) = console(Style::plain());
     let first = Arc::new(Mutex::new(Counts::default()));
     let second = Arc::new(Mutex::new(Counts::default()));
-    let old = ux.use_overlay(Box::new(Counting(first)));
-    let _new = ux.use_overlay(Box::new(Counting(std::sync::Arc::clone(&second))));
+    let old = console.use_overlay(Box::new(Counting(first)));
+    let _new = console.use_overlay(Box::new(Counting(std::sync::Arc::clone(&second))));
     drop(old);
-    ux.notice(Color::Gray, "x");
+    console.notice(Color::Gray, "x");
     assert_eq!(second.lock().map(|guard| guard.render).unwrap_or(0), 2);
 }
 
 #[test]
 fn a_failing_overlay_is_dropped_and_writes_continue() {
-    let (ux, buf) = ux(Style::plain());
-    let _g = ux.use_overlay(Box::new(Broken));
-    ux.notice(Color::Gray, "one");
-    ux.notice(Color::Gray, "two");
-    assert!(buf.text().contains("12:34:56  one"));
-    assert!(buf.text().contains("12:34:56  two"));
+    let (console, buffer) = console(Style::plain());
+    let _guard = console.use_overlay(Box::new(Broken));
+    console.notice(Color::Gray, "one");
+    console.notice(Color::Gray, "two");
+    assert!(buffer.text().contains("12:34:56  one"));
+    assert!(buffer.text().contains("12:34:56  two"));
 }
 
 #[test]
 fn notice_levels_use_plain_text_and_colors() {
-    let (ux, buf) = ux(Style {
+    let (console, buffer) = console(Style {
         color: true,
         unicode: true,
     });
-    ux.notice(Color::Yellow, "w");
-    ux.notice(Color::Red, "e");
-    ux.notice(Color::White, "s");
-    ux.notice(Color::Red, "f");
-    let text = buf.text();
+    console.notice(Color::Yellow, "w");
+    console.notice(Color::Red, "e");
+    console.notice(Color::White, "s");
+    console.notice(Color::Red, "f");
+    let text = buffer.text();
     for (color, body) in [
         (Color::Yellow, "w"),
         (Color::Red, "e"),
@@ -413,8 +413,8 @@ fn resolve_outcome_lines_keep_their_columns() {
         line,
         format!(
             "* [resolve] OK  resolved  youtube.com{}avpro{}1.2s",
-            sp(24),
-            sp(13)
+            spaces(24),
+            spaces(13)
         )
     );
 
@@ -428,8 +428,8 @@ fn resolve_outcome_lines_keep_their_columns() {
         line,
         format!(
             "* [resolve] OK  cached    youtube.com{} [yt]  avpro{}1.2s",
-            sp(17),
-            sp(13)
+            spaces(17),
+            spaces(13)
         )
     );
 
@@ -445,8 +445,8 @@ fn resolve_outcome_lines_keep_their_columns() {
         line,
         format!(
             "* [resolve] XX  failed    a-very-long-host-name-that..{}avpro{}2m5s   timeout",
-            sp(7),
-            sp(13)
+            spaces(7),
+            spaces(13)
         )
     );
 
@@ -460,8 +460,8 @@ fn resolve_outcome_lines_keep_their_columns() {
         line,
         format!(
             "* [resolve] OK  local     youtube.com{}avpro{}1.2s   all_configs_failed",
-            sp(24),
-            sp(13)
+            spaces(24),
+            spaces(13)
         )
     );
 

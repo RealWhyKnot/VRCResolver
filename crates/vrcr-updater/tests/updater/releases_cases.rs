@@ -226,7 +226,7 @@ fn release_without_a_checksum_is_refused_before_prompting() {
     fake.latest("v2026.10.2.0", "no checksum here");
     assert_eq!(fake.run(), EXIT_NO_SHA);
     assert_eq!(
-        fake.errs(),
+        fake.errors(),
         "Refusing to update: release did not provide a zip SHA256."
     );
     assert!(!fake.prompted.get());

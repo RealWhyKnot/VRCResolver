@@ -1,4 +1,4 @@
-use super::{Color, Ux};
+use super::{Color, Console};
 
 #[derive(Clone, Copy, Debug)]
 pub enum Notice {
@@ -44,7 +44,7 @@ pub enum Notice {
     AudioRestored,
 }
 
-impl Ux {
+impl Console {
     pub fn event(&self, event: Notice) {
         let (color, sentence) = match event {
             Notice::NoSound => (

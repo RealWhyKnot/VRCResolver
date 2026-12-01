@@ -15,7 +15,7 @@ impl<M: Mesh> Ipc<M> {
         pipe: &mut S,
         trace: &mut ResolveTrace<'_>,
         host: &str,
-        cid: Option<&str>,
+        correlation_id: Option<&str>,
     ) {
         let id = trace.request.id.clone();
         let frame = framing::fallback_frame(&id, fallback::NATIVE_FALLBACK_HOST);
@@ -25,12 +25,13 @@ impl<M: Mesh> Ipc<M> {
             trace.reason = "wrapper_disconnected";
             trace.sent = "partial_or_none";
         }
-        self.ux.skipped(host, fallback::NATIVE_FALLBACK_HOST, None);
-        self.ux.log_write(
+        self.console
+            .skipped(host, fallback::NATIVE_FALLBACK_HOST, None);
+        self.console.log_write(
             Component::Ipc,
             &format!(
                 "native fallback (site blocks the server) id={id}{} host={host}",
-                cid_suffix(cid)
+                correlation_id_suffix(correlation_id)
             ),
         );
     }

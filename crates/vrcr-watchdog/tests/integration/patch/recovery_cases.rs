@@ -50,12 +50,12 @@ fn recover_restores_the_og_after_an_unclean_exit() {
 fn recover_clears_a_read_only_orphan_wrapper() {
     let rig = Rig::new();
     write(&rig.target, &wrapper_bytes());
-    let mut perms = fs::metadata(&rig.target)
+    let mut permissions = fs::metadata(&rig.target)
         .unwrap_or_else(|error| panic!("{error}"))
         .permissions();
-    let original_permissions = perms.clone();
-    perms.set_readonly(true);
-    fs::set_permissions(&rig.target, perms).unwrap_or_else(|error| panic!("{error}"));
+    let original_permissions = permissions.clone();
+    permissions.set_readonly(true);
+    fs::set_permissions(&rig.target, permissions).unwrap_or_else(|error| panic!("{error}"));
     let patch_manager = rig.manager();
     patch_manager.recover_from_unclean_shutdown();
     for name in rig.entries() {

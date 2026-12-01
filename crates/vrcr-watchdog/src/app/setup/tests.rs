@@ -64,11 +64,11 @@ impl TlsHost for TestCertificateStore {
     }
 }
 
-fn console() -> (Ux, NamedTempFile) {
+fn console() -> (Console, NamedTempFile) {
     let output = NamedTempFile::new().unwrap_or_else(|error| panic!("{error}"));
     let writer = output.reopen().unwrap_or_else(|error| panic!("{error}"));
-    let ux = Ux::new(Box::new(writer), Style::plain(), String::new);
-    (ux, output)
+    let console = Console::new(Box::new(writer), Style::plain(), String::new);
+    (console, output)
 }
 
 fn certificate_store() -> TestCertificateStore {
@@ -82,7 +82,7 @@ fn certificate_store() -> TestCertificateStore {
 fn an_invalid_relay_port_only_fails_repair_when_trust_is_missing() {
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let store = certificate_store();
-    let relay = RelayTls::new(&store, dir.path(), Ux::sink(), clock::system());
+    let relay = RelayTls::new(&store, dir.path(), Console::sink(), clock::system());
 
     assert_eq!(relay.repair_trust(0), Err(SetupError::Failed));
     assert_eq!(store.prompts.load(Ordering::Relaxed), 0);
@@ -102,7 +102,7 @@ fn an_invalid_relay_port_only_fails_repair_when_trust_is_missing() {
 fn both_changes_share_one_yes_and_completed_setup_skips_the_dialog() {
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let store = certificate_store();
-    let ux = Ux::sink();
+    let console = Console::sink();
     let installed = Arc::new(AtomicBool::new(false));
     let check = Arc::clone(&installed);
     let hosts = HostsManager::new(
@@ -111,7 +111,7 @@ fn both_changes_share_one_yes_and_completed_setup_skips_the_dialog() {
             installed.store(true, Ordering::Relaxed);
             Elevated::Exited(0)
         }),
-        ux.clone(),
+        console.clone(),
     );
     let closing = CancellationToken::new();
     let shown = RefCell::new(Vec::new());
@@ -123,9 +123,9 @@ fn both_changes_share_one_yes_and_completed_setup_skips_the_dialog() {
             shown.borrow_mut().push(changes);
             Decision::Yes
         },
-        &ux,
+        &console,
         |approve| {
-            RelayTls::new(&store, dir.path(), ux.clone(), clock::system())
+            RelayTls::new(&store, dir.path(), console.clone(), clock::system())
                 .with_permission(approve)
                 .ensure_ready(51234)
         },
@@ -140,9 +140,9 @@ fn both_changes_share_one_yes_and_completed_setup_skips_the_dialog() {
         true,
         &closing,
         &|_| panic!("completed setup asked for permission"),
-        &ux,
+        &console,
         |approve| {
-            RelayTls::new(&store, dir.path(), ux.clone(), clock::system())
+            RelayTls::new(&store, dir.path(), console.clone(), clock::system())
                 .with_permission(approve)
                 .repair_trust(51234)
         },
@@ -156,14 +156,14 @@ fn no_close_and_timeout_skip_both_elevations_and_repair_can_ask_again() {
     for decision in [Decision::No, Decision::Closed, Decision::TimedOut] {
         let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
         let store = certificate_store();
-        let (ux, output) = console();
+        let (console, output) = console();
         let log = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
         let sink = vrcr_shared::log::Log::install(log.path(), "setup");
-        ux.tee_to(sink.clone());
+        console.tee_to(sink.clone());
         let hosts = HostsManager::new(
             Box::new(|| Ok(false)),
             Box::new(|_| panic!("declined setup launched an administrator prompt")),
-            ux.clone(),
+            console.clone(),
         );
         let closing = CancellationToken::new();
         let shown = RefCell::new(Vec::new());
@@ -172,8 +172,8 @@ fn no_close_and_timeout_skip_both_elevations_and_repair_can_ask_again() {
             shown.borrow_mut().push(changes);
             decision
         };
-        let (tls, entry) = run(&hosts, false, &closing, &dialog, &ux, |approve| {
-            RelayTls::new(&store, dir.path(), ux.clone(), clock::system())
+        let (tls, entry) = run(&hosts, false, &closing, &dialog, &console, |approve| {
+            RelayTls::new(&store, dir.path(), console.clone(), clock::system())
                 .with_permission(approve)
                 .ensure_ready(51234)
         });
@@ -190,8 +190,8 @@ fn no_close_and_timeout_skip_both_elevations_and_repair_can_ask_again() {
                 "Permission for secure video was declined. Type repair to be asked again."
             )
         );
-        let changes = run(&hosts, true, &closing, &dialog, &ux, |approve| {
-            RelayTls::new(&store, dir.path(), ux.clone(), clock::system())
+        let changes = run(&hosts, true, &closing, &dialog, &console, |approve| {
+            RelayTls::new(&store, dir.path(), console.clone(), clock::system())
                 .with_permission(approve)
                 .repair_trust(51234)
         });
@@ -216,13 +216,13 @@ fn no_close_and_timeout_skip_both_elevations_and_repair_can_ask_again() {
 
 #[test]
 fn dialog_only_names_the_change_that_needs_permission() {
-    let ux = Ux::sink();
+    let console = Console::sink();
     for (hosts_present, wanted) in [(true, Changes::Certificate), (false, Changes::Hosts)] {
         let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
         let hosts = HostsManager::new(
             Box::new(move || Ok(hosts_present)),
             Box::new(|_| panic!("declined setup elevated")),
-            ux.clone(),
+            console.clone(),
         );
         let store = certificate_store();
         let closing = CancellationToken::new();
@@ -235,9 +235,9 @@ fn dialog_only_names_the_change_that_needs_permission() {
                 shown.borrow_mut().push(changes);
                 Decision::No
             },
-            &ux,
+            &console,
             |approve| {
-                RelayTls::new(&store, dir.path(), ux.clone(), clock::system())
+                RelayTls::new(&store, dir.path(), console.clone(), clock::system())
                     .with_permission(approve)
                     .disabled(!hosts_present)
                     .repair_trust(51234)
@@ -249,13 +249,13 @@ fn dialog_only_names_the_change_that_needs_permission() {
 
 #[test]
 fn certificate_only_consent_does_not_cover_a_hosts_entry_that_goes_missing() {
-    let ux = Ux::sink();
+    let console = Console::sink();
     let installed = Arc::new(AtomicBool::new(true));
     let check = Arc::clone(&installed);
     let hosts = HostsManager::new(
         Box::new(move || Ok(check.load(Ordering::Relaxed))),
         Box::new(|_| panic!("hosts change was not approved")),
-        ux.clone(),
+        console.clone(),
     );
     let (_, entry) = run(
         &hosts,
@@ -265,7 +265,7 @@ fn certificate_only_consent_does_not_cover_a_hosts_entry_that_goes_missing() {
             assert_eq!(changes, Changes::Certificate);
             Decision::Yes
         },
-        &ux,
+        &console,
         |approve| {
             assert!(approve());
             installed.store(false, Ordering::Relaxed);

@@ -270,7 +270,7 @@ fn live_manifest_hitches_use_strict_size_and_duration_thresholds() {
         diagnostic.reasons,
         "large-media-playlist,slow-live-playlist-reload"
     );
-    let (ux, output) = capture_ux();
+    let (console, output) = capture_console();
     let log = Log::disabled();
     log.set_dev_console(true);
     timing.media.as_mut().expect("media").kept = 30;
@@ -281,7 +281,7 @@ fn live_manifest_hitches_use_strict_size_and_duration_thresholds() {
             .reasons,
         "slow-live-playlist-reload"
     );
-    detector.record(&timing, utc(0), &ux, &log);
+    detector.record(&timing, utc(0), &console, &log);
     assert!(
         output
             .logs()

@@ -7,10 +7,10 @@ use std::sync::{Arc, Mutex, Weak};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant, SystemTime};
 
-use vrcr_shared::console::{Component, Ux};
+use vrcr_shared::console::{Component, Console};
 use vrcr_shared::log::Log;
 use vrcr_shared::logutil::{iso8601_utc, sanitize_for_console};
-use vrcr_shared::tools::{self, OG_NAME, RealOps, RestoreOutcome, TARGET_NAME};
+use vrcr_shared::tools::{self, OG_NAME, RealOperations, RestoreOutcome, TARGET_NAME};
 use vrcr_shared::wrapper_identity::{self, WrapperKind};
 
 pub const DEFAULT_TICK_DELAY: Duration = Duration::from_secs(3);
@@ -72,7 +72,7 @@ pub struct PatchManager {
     halt_flag: PathBuf,
     tools_dir: Option<PathBuf>,
     tick_delay: Duration,
-    ux: Ux,
+    console: Console,
     log: Log,
     alive: fn(u32) -> bool,
     started: AtomicBool,
@@ -98,14 +98,14 @@ fn strip_prefix(message: &str) -> &str {
 }
 
 pub fn is_target_in_use(path: &Path) -> bool {
-    let mut opts = OpenOptions::new();
-    opts.read(true);
+    let mut options = OpenOptions::new();
+    options.read(true);
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
-        opts.share_mode(0);
+        options.share_mode(0);
     }
-    match opts.open(path) {
+    match options.open(path) {
         Ok(_) => false,
         Err(error)
             if matches!(
@@ -126,16 +126,17 @@ pub fn is_target_in_use(path: &Path) -> bool {
     }
 }
 
-pub fn atomic_copy(src: &Path, dst: &Path) -> io::Result<()> {
-    let mut tmp = dst.as_os_str().to_owned();
-    tmp.push(format!(
+pub fn atomic_copy(source: &Path, destination: &Path) -> io::Result<()> {
+    let mut temporary_directory = destination.as_os_str().to_owned();
+    temporary_directory.push(format!(
         ".new-{}",
         &uuid::Uuid::new_v4().simple().to_string()[..8]
     ));
-    let tmp = PathBuf::from(tmp);
-    let result = fs::copy(src, &tmp).and_then(|_| fs::rename(&tmp, dst));
-    if result.is_err() && tmp.exists() {
-        let _ = fs::remove_file(&tmp);
+    let temporary_directory = PathBuf::from(temporary_directory);
+    let result = fs::copy(source, &temporary_directory)
+        .and_then(|_| fs::rename(&temporary_directory, destination));
+    if result.is_err() && temporary_directory.exists() {
+        let _ = fs::remove_file(&temporary_directory);
     }
     result
 }
@@ -143,12 +144,12 @@ pub fn atomic_copy(src: &Path, dst: &Path) -> io::Result<()> {
 pub fn restore_ytdlp_in_tools(
     tools_dir: &Path,
     known_hashes: Option<&Path>,
-    ux: &Ux,
+    console: &Console,
     log: &Log,
 ) -> bool {
-    let (outcome, detail) = tools::restore(tools_dir, known_hashes, &RealOps);
+    let (outcome, detail) = tools::restore(tools_dir, known_hashes, &RealOperations);
     if outcome == RestoreOutcome::Failed {
-        ux.log_warn(Component::Patch, &format!("restore error: {detail}"));
+        console.log_warn(Component::Patch, &format!("restore error: {detail}"));
         false
     } else {
         log.line(&format!("[patch] restore: {outcome:?} -- {detail}"));
@@ -177,7 +178,7 @@ pub fn vrc_process_state_line(running: &[(u32, Option<SystemTime>)]) -> String {
     )
 }
 
-pub fn log_vrc_process_state(ux: &Ux) {
+pub fn log_vrc_process_state(console: &Console) {
     let running: Vec<(u32, Option<SystemTime>)> = vrcr_shared::win::list_processes()
         .into_iter()
         .filter(|process_info| {
@@ -190,14 +191,14 @@ pub fn log_vrc_process_state(ux: &Ux) {
             )
         })
         .collect();
-    ux.log_write(Component::Patch, &vrc_process_state_line(&running));
+    console.log_write(Component::Patch, &vrc_process_state_line(&running));
     if !running.is_empty() {
-        ux.event(vrcr_shared::console::Notice::VrchatOpen);
+        console.event(vrcr_shared::console::Notice::VrchatOpen);
     }
 }
 
 impl PatchManager {
-    pub fn new(config: PatchConfig, ux: Ux, log: Log) -> PatchManager {
+    pub fn new(config: PatchConfig, console: Console, log: Log) -> PatchManager {
         let _ = fs::create_dir_all(&config.state_dir);
         PatchManager {
             wrapper: config.install_dir.join("tools").join(TARGET_NAME),
@@ -206,7 +207,7 @@ impl PatchManager {
             halt_flag: config.state_dir.join("halt.flag"),
             tools_dir: config.vrc_tools_dir,
             tick_delay: config.tick_delay,
-            ux,
+            console,
             log,
             alive: vrcr_shared::win::process_alive,
             started: AtomicBool::new(false),
@@ -235,9 +236,9 @@ impl PatchManager {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    fn classify(&self, st: &mut TickState, path: &Path) -> WrapperKind {
+    fn classify(&self, state: &mut TickState, path: &Path) -> WrapperKind {
         let stamp = stamp_of(path);
-        if let (Some(stamp), Some(classify_cache)) = (stamp, st.classify.as_ref())
+        if let (Some(stamp), Some(classify_cache)) = (stamp, state.classify.as_ref())
             && classify_cache.path == path
             && classify_cache.stamp == stamp
         {
@@ -245,7 +246,7 @@ impl PatchManager {
         }
         let kind = wrapper_identity::classify(path, Some(&self.known_hashes));
         if let Some(stamp) = stamp {
-            st.classify = Some(ClassifyCache {
+            state.classify = Some(ClassifyCache {
                 path: path.to_path_buf(),
                 stamp,
                 kind,
@@ -255,8 +256,8 @@ impl PatchManager {
     }
 
     pub fn recover_from_unclean_shutdown(&self) {
-        let mut st = self.lock();
-        if st.restored {
+        let mut state = self.lock();
+        if state.restored {
             return;
         }
         if let Some(dir) = &self.tools_dir {
@@ -271,30 +272,31 @@ impl PatchManager {
         };
         let target = dir.join(TARGET_NAME);
         if dir.join(OG_NAME).is_file() {
-            self.ux.log_write(
+            self.console.log_write(
                 Component::Patch,
                 "Recovery: the last run was stopped before it could clean up. Restoring VRChat's yt-dlp from yt-dlp-og.exe.",
             );
-            restore_ytdlp_in_tools(dir, None, &self.ux, &self.log);
+            restore_ytdlp_in_tools(dir, None, &self.console, &self.log);
             return;
         }
-        if target.is_file() && self.classify(&mut st, &target) == WrapperKind::Ours {
-            self.ux.log_warn(
+        if target.is_file() && self.classify(&mut state, &target) == WrapperKind::Ours {
+            self.console.log_warn(
                 Component::Patch,
                 "Recovery: previous run exited uncleanly and left our wrapper in Tools with no backup -- removing it. VRChat will re-download its yt-dlp on next session.",
             );
-            restore_ytdlp_in_tools(dir, Some(&self.known_hashes), &self.ux, &self.log);
+            restore_ytdlp_in_tools(dir, Some(&self.known_hashes), &self.console, &self.log);
         }
-        drop(st);
+        drop(state);
     }
 
     pub fn start(self: &Arc<Self>) -> bool {
         if self.started.swap(true, Ordering::AcqRel) {
             return true;
         }
-        let refuse = |msg: &str, sentence: &str| {
-            self.ux.notice(vrcr_shared::console::Color::Red, sentence);
-            self.ux.log_error(Component::Patch, msg);
+        let refuse = |message: &str, sentence: &str| {
+            self.console
+                .notice(vrcr_shared::console::Color::Red, sentence);
+            self.console.log_error(Component::Patch, message);
             self.started.store(false, Ordering::Release);
             false
         };
@@ -322,11 +324,11 @@ impl PatchManager {
         if self.lock().restored {
             return true;
         }
-        let (tx, rx) = mpsc::channel::<()>();
+        let (sender, receiver) = mpsc::channel::<()>();
         *self
             .stop
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(tx);
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(sender);
         let weak: Weak<Self> = Arc::downgrade(self);
         let delay = self.tick_delay;
         let handle = thread::Builder::new()
@@ -339,7 +341,7 @@ impl PatchManager {
                     }
                     me.tick_once();
                     drop(me);
-                    match rx.recv_timeout(delay) {
+                    match receiver.recv_timeout(delay) {
                         Err(RecvTimeoutError::Timeout) => {}
                         Ok(()) | Err(RecvTimeoutError::Disconnected) => return,
                     }
@@ -364,27 +366,27 @@ impl PatchManager {
 
     pub fn restore_now(&self, reason: &str) -> bool {
         self.cancel();
-        let mut st = self.lock();
-        st.restored = true;
+        let mut state = self.lock();
+        state.restored = true;
         let (outcome, detail) = match self.tools_dir.as_deref() {
             None => (
                 RestoreOutcome::NothingToDo,
                 "VRChat Tools folder not known".to_owned(),
             ),
             Some(dir) => {
-                let result = tools::restore(dir, None, &RealOps);
+                let result = tools::restore(dir, None, &RealOperations);
                 tools::sweep(dir, &self.log, &self.alive);
                 result
             }
         };
         let line = format!("restore ({reason}): {outcome:?} {detail}");
         if outcome == RestoreOutcome::Failed {
-            self.ux.log_warn(Component::Patch, &line);
+            self.console.log_warn(Component::Patch, &line);
             return false;
         }
         let flag = self.write_clean_exit_flag();
         self.log.line(&format!("[patch] {line} flag={flag}"));
-        drop(st);
+        drop(state);
         true
     }
 
@@ -396,12 +398,12 @@ impl PatchManager {
     }
 
     pub fn tick_once(&self) {
-        let mut st = self.lock();
-        if st.restored || st.paused {
+        let mut state = self.lock();
+        if state.restored || state.paused {
             return;
         }
-        self.tick_core(&mut st, false);
-        drop(st);
+        self.tick_core(&mut state, false);
+        drop(state);
     }
 
     pub fn wrapper_missing(&self) -> bool {
@@ -409,32 +411,32 @@ impl PatchManager {
             return false;
         };
         let target = dir.join(TARGET_NAME);
-        let mut st = self.lock();
-        let missing = !st.restored
-            && !st.paused
+        let mut state = self.lock();
+        let missing = !state.restored
+            && !state.paused
             && match fs::metadata(&target) {
                 Ok(meta) => {
                     meta.is_file()
-                        && self.classify(&mut st, &target) == WrapperKind::VrcBundledYtDlp
+                        && self.classify(&mut state, &target) == WrapperKind::VrcBundledYtDlp
                 }
                 Err(error) => error.kind() == io::ErrorKind::NotFound,
             };
-        drop(st);
+        drop(state);
         missing
     }
 
     pub fn repair_wrapper(&self) -> Option<bool> {
         let target = self.tools_dir.as_ref()?.join(TARGET_NAME);
-        let mut st = self.lock();
-        let fixed = if st.restored {
+        let mut state = self.lock();
+        let fixed = if state.restored {
             None
-        } else if st.paused || self.classify(&mut st, &target) == WrapperKind::Ours {
+        } else if state.paused || self.classify(&mut state, &target) == WrapperKind::Ours {
             Some(false)
         } else {
-            self.tick_core(&mut st, true);
-            (self.classify(&mut st, &target) == WrapperKind::Ours).then_some(true)
+            self.tick_core(&mut state, true);
+            (self.classify(&mut state, &target) == WrapperKind::Ours).then_some(true)
         };
-        drop(st);
+        drop(state);
         fixed
     }
 }

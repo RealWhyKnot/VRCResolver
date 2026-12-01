@@ -30,16 +30,16 @@ fn open(pid: u32, access: u32) -> Option<Owned> {
 
 pub fn process_image_path(pid: u32) -> Option<PathBuf> {
     let process = open(pid, PROCESS_QUERY_LIMITED_INFORMATION)?;
-    let mut buf = vec![0u16; 32_768];
-    let mut len = u32::try_from(buf.len()).unwrap_or(u32::MAX);
+    let mut buffer = vec![0u16; 32_768];
+    let mut len = u32::try_from(buffer.len()).unwrap_or(u32::MAX);
     let ok =
         // SAFETY: process owns an open handle and len is the writable UTF-16 buffer capacity.
-        unsafe { QueryFullProcessImageNameW(process.0, PROCESS_NAME_WIN32, buf.as_mut_ptr(), &mut len) };
+        unsafe { QueryFullProcessImageNameW(process.0, PROCESS_NAME_WIN32, buffer.as_mut_ptr(), &mut len) };
     if ok == 0 {
         return None;
     }
-    buf.truncate(usize::try_from(len).unwrap_or(0));
-    Some(PathBuf::from(String::from_utf16_lossy(&buf)))
+    buffer.truncate(usize::try_from(len).unwrap_or(0));
+    Some(PathBuf::from(String::from_utf16_lossy(&buffer)))
 }
 
 pub fn wait_for_exit(pid: u32, timeout: Duration) -> bool {

@@ -90,7 +90,7 @@ async fn fixture(upstream_timeout: Duration) -> (RelayServer, String, Arc<Atomic
     });
     let upstream =
         ReqwestUpstream::with_overrides(tls(), &[("us1.vrcresolver.com", addr)]).expect("upstream");
-    let (dependencies, _, _) = deps(Arc::new(upstream), &Capture::default());
+    let (dependencies, _, _) = dependencies(Arc::new(upstream), &Capture::default());
     let mut config = RelayConfig::http(0);
     config.timeout = Some(upstream_timeout);
     let relay = RelayServer::start(config, dependencies)
@@ -103,7 +103,7 @@ async fn fixture(upstream_timeout: Duration) -> (RelayServer, String, Arc<Atomic
 #[tokio::test]
 async fn media_validator_survives_other_plays() {
     let (relay, base, refreshes) = fixture(SEGMENT_RUN_UPSTREAM_TIMEOUT).await;
-    let mut player = Conn::open(relay.port()).await;
+    let mut player = Connection::open(relay.port()).await;
     let path = play(
         "original",
         "video.mp4",
@@ -141,7 +141,7 @@ async fn media_validator_survives_other_plays() {
 #[tokio::test]
 async fn media_date_cannot_validate_hls_variant() {
     let (relay, base, _) = fixture(UPSTREAM_TIMEOUT).await;
-    let mut player = Conn::open(relay.port()).await;
+    let mut player = Connection::open(relay.port()).await;
     let path = play("negotiated", "resource", &format!("{base}/vary/resource"));
     let hls = [("Accept", HLS), ("If-Modified-Since", MODIFIED)];
     let partial_headers = [("Accept", HLS), ("Range", "bytes=0-15")];
@@ -285,7 +285,7 @@ async fn retried_avpro_keeps_its_gateway_owner() {
         .to_string()
     });
     let target_for_reply = target.clone();
-    options.on_resolve = handler(move |conn, id| {
+    options.on_resolve = handler(move |connection, id| {
         let response = if id == "retry-caller" {
             json!({
                 "action": action::FALLBACK_NATIVE,
@@ -296,7 +296,7 @@ async fn retried_avpro_keeps_its_gateway_owner() {
         } else {
             json!({"action": action::RESOLVED, "id": id, "url": target_for_reply})
         };
-        async move { conn.text(response.to_string()) }
+        async move { connection.text(response.to_string()) }
     });
     let ws = Server::start(options).await;
     let fixture = client_for(&ws, |_| {});
@@ -317,19 +317,19 @@ async fn retried_avpro_keeps_its_gateway_owner() {
     let emitted = Arc::new(EmittedUrls::default());
     let upstream = ReqwestUpstream::with_overrides(tls(), &[("us1.vrcresolver.com", origin.addr)])
         .expect("TCP upstream");
-    let (mut dependencies, stats, _) = deps(Arc::new(upstream), &fixture.out);
+    let (mut dependencies, stats, _) = dependencies(Arc::new(upstream), &fixture.out);
     dependencies.policy = mesh.first_party();
     dependencies.recovery.failed = Some(vrcr_watchdog::relay::retry::route_failure_handler(
         Arc::clone(&cache),
         Arc::clone(&hint),
         Arc::clone(&emitted),
-        fixture.out.ux(),
+        fixture.out.console(),
     ));
     let relay = RelayServer::start(RelayConfig::http(0), dependencies)
         .await
         .expect("relay");
     let ipc = Arc::new(
-        Ipc::builder(Arc::clone(&mesh), fixture.out.ux(), Log::disabled())
+        Ipc::builder(Arc::clone(&mesh), fixture.out.console(), Log::disabled())
             .cache(Arc::clone(&cache))
             .og_hint(Arc::clone(&hint))
             .emitted(emitted)
@@ -360,7 +360,7 @@ async fn retried_avpro_keeps_its_gateway_owner() {
         .expect("gateway");
         let url = Url::parse(&gateway).expect("gateway URL");
         let request = &url[url::Position::BeforePath..url::Position::AfterQuery];
-        let reply = Conn::open(relay.port()).await.get(request).await;
+        let reply = Connection::open(relay.port()).await.get(request).await;
         assert_eq!((reply.status, reply.complete), (403, true));
         assert!(eventually(|| relay.in_flight() == 0, WITHIN).await);
         results.push((
@@ -392,7 +392,7 @@ async fn assert_revalidation_rewrites_changed_playlist(
     renewed_accept: &str,
 ) {
     let (relay, base, _) = fixture(UPSTREAM_TIMEOUT).await;
-    let mut player = Conn::open(relay.port()).await;
+    let mut player = Connection::open(relay.port()).await;
     let path = play("negotiated", "resource", &format!("{base}/vary/{resource}"));
     player
         .send("GET", &path, &[("Accept", initial_accept)])

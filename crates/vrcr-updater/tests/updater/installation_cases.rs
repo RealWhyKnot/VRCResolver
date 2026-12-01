@@ -3,15 +3,15 @@ use super::*;
 #[test]
 fn relative_paths_are_normalized_and_escapes_refused() {
     assert_eq!(
-        normalize_rel(r"tools\yt-dlp.exe"),
+        normalize_relative(r"tools\yt-dlp.exe"),
         Some(PathBuf::from("tools").join("yt-dlp.exe"))
     );
     assert_eq!(
-        normalize_rel(" data//a.txt "),
+        normalize_relative(" data//a.txt "),
         Some(PathBuf::from("data").join("a.txt"))
     );
     for bad in ["", "/abs", r"C:\x", "a/../b", "./a", "..", "   "] {
-        assert_eq!(normalize_rel(bad), None, "{bad:?}");
+        assert_eq!(normalize_relative(bad), None, "{bad:?}");
     }
     let root = Path::new("install");
     assert_eq!(
@@ -26,7 +26,7 @@ fn relative_paths_are_normalized_and_escapes_refused() {
 
 #[test]
 fn manifest_paths_skip_comments_and_bad_rows() {
-    let dir = tmp();
+    let dir = temporary_directory();
     write(
         &dir.path().join("data/release-manifest.tsv"),
         &format!(
@@ -45,14 +45,14 @@ fn manifest_paths_skip_comments_and_bad_rows() {
 
 #[test]
 fn payload_root_is_the_zip_root_or_its_single_folder() {
-    let dir = tmp();
+    let dir = temporary_directory();
     write(&dir.path().join("vrcresolver.exe"), "x");
     assert_eq!(
         resolve_payload_root(dir.path()),
         Ok(dir.path().to_path_buf())
     );
 
-    let nested = tmp();
+    let nested = temporary_directory();
     write(&nested.path().join("pkg/WKVRCProxy.exe"), "x");
     write(&nested.path().join("other/readme.txt"), "x");
     assert_eq!(
@@ -60,7 +60,7 @@ fn payload_root_is_the_zip_root_or_its_single_folder() {
         Ok(nested.path().join("pkg"))
     );
 
-    let ambiguous = tmp();
+    let ambiguous = temporary_directory();
     write(&ambiguous.path().join("a/vrcresolver.exe"), "x");
     write(&ambiguous.path().join("b/vrcresolver.exe"), "x");
     let err = resolve_payload_root(ambiguous.path())
@@ -71,7 +71,7 @@ fn payload_root_is_the_zip_root_or_its_single_folder() {
 
 #[test]
 fn staged_updater_copy_is_made_only_when_the_updater_ships() {
-    let dir = tmp();
+    let dir = temporary_directory();
     assert_eq!(ensure_staged_updater_copy(dir.path()), Ok(()));
     assert_eq!(names(dir.path()), <[std::string::String; 0]>::default());
     write(&dir.path().join("vrcresolver.Updater.exe"), "new updater");
@@ -84,8 +84,8 @@ fn staged_updater_copy_is_made_only_when_the_updater_ships() {
 
 #[test]
 fn copy_over_replaces_files_skips_the_updater_and_drops_removed_ones() {
-    let from = tmp();
-    let to = tmp();
+    let from = temporary_directory();
+    let to = temporary_directory();
     write(&from.path().join("vrcresolver.exe"), "new watchdog");
     write(&from.path().join("vrcresolver.Updater.exe"), "new updater");
     write(&from.path().join("tools/yt-dlp.exe"), "new shim");
@@ -135,8 +135,8 @@ fn copy_over_replaces_files_skips_the_updater_and_drops_removed_ones() {
 
 #[test]
 fn copy_over_without_an_old_manifest_deletes_nothing() {
-    let from = tmp();
-    let to = tmp();
+    let from = temporary_directory();
+    let to = temporary_directory();
     write(&from.path().join("vrcresolver.exe"), "new");
     write(
         &from.path().join("data/release-manifest.tsv"),
@@ -149,8 +149,8 @@ fn copy_over_without_an_old_manifest_deletes_nothing() {
 
 #[test]
 fn copy_over_rolls_back_every_swapped_file_when_one_cannot_be_replaced() {
-    let from = tmp();
-    let to = tmp();
+    let from = temporary_directory();
+    let to = temporary_directory();
     write(&from.path().join("a.txt"), "new a");
     write(&from.path().join("blocked"), "new file where a folder sits");
     write(&from.path().join("c.txt"), "new c");
@@ -172,8 +172,8 @@ fn copy_over_rolls_back_every_swapped_file_when_one_cannot_be_replaced() {
 #[test]
 fn copy_over_names_a_locked_yt_dlp_and_leaves_the_install_untouched() {
     use std::os::windows::fs::OpenOptionsExt;
-    let from = tmp();
-    let to = tmp();
+    let from = temporary_directory();
+    let to = temporary_directory();
     write(&from.path().join("tools/yt-dlp.exe"), "new shim");
     write(&from.path().join("vrcresolver.exe"), "new watchdog");
     write(&to.path().join("tools/yt-dlp.exe"), "old shim");

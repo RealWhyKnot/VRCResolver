@@ -55,7 +55,7 @@ impl VrcLogMonitor {
         if !is_player_error(lower) {
             return false;
         }
-        if self.deps.stats.as_ref().is_some_and(|stats| {
+        if self.dependencies.stats.as_ref().is_some_and(|stats| {
             stats.playback.recently_requested(url, now)
                 || self
                     .source_of(url)
@@ -70,7 +70,7 @@ impl VrcLogMonitor {
 
     fn show_untrusted_url_notice(&mut self) {
         if self.untrusted_urls.allowed != Some(true) && !self.untrusted_urls.notice_shown {
-            self.deps.ux.event(Notice::UntrustedUrlBlocked);
+            self.dependencies.console.event(Notice::UntrustedUrlBlocked);
             self.untrusted_urls.notice_shown = true;
         }
     }

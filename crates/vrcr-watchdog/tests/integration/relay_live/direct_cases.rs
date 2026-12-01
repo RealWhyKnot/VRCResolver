@@ -5,22 +5,26 @@ const LIVE: &str = "https://us1.vrcresolver.com/api/proxy/live/index.m3u8";
 fn through_server(origin: &str) -> String {
     format!(
         "https://us1.vrcresolver.com/api/proxy/seg.ts?url={}",
-        vrcr_shared::b64::encode(origin)
+        vrcr_shared::base64_url::encode(origin)
     )
 }
 
 async fn segment(harness: &Harness, origin: &str) -> Reply {
-    let mut conn = Conn::open(harness.server.port()).await;
-    conn.get(&play("live1", "seg.ts", &through_server(origin)))
+    let mut connection = Connection::open(harness.server.port()).await;
+    connection
+        .get(&play("live1", "seg.ts", &through_server(origin)))
         .await
 }
 
 #[tokio::test]
 async fn a_live_video_the_server_keeps_failing_switches_to_direct_and_back() {
     let harness = harness(None).await;
-    let mut conn = Conn::open(harness.server.port()).await;
+    let mut connection = Connection::open(harness.server.port()).await;
     assert_eq!(
-        conn.get(&play("live1", "index.m3u8", LIVE)).await.status,
+        connection
+            .get(&play("live1", "index.m3u8", LIVE))
+            .await
+            .status,
         200
     );
 

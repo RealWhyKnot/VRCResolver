@@ -101,9 +101,9 @@ fn lookup_on_missing_file_returns_none() {
 fn store_then_lookup_round_trips_with_id_restamped() {
     let fixture = Fixture::new();
     let cache = fixture.cache();
-    let resp = resolved(Some(fixture.in_hours(2)));
+    let response = resolved(Some(fixture.in_hours(2)));
     let cache_key = key(NODE, YT, "avpro", Some("(mp4/best)[height<=?1080]"), 1080);
-    cache.store(&cache_key, &resp);
+    cache.store(&cache_key, &response);
 
     let hit = cache
         .lookup(&cache_key, "req-2")
@@ -112,7 +112,7 @@ fn store_then_lookup_round_trips_with_id_restamped() {
     let json = String::from_utf8_lossy(&hit.frame).into_owned();
     assert!(json.contains("\"id\":\"req-2\""), "{json}");
     assert!(!json.contains("ignored-on-store"));
-    assert!(json.contains(resp.url.as_deref().unwrap_or("?")));
+    assert!(json.contains(response.url.as_deref().unwrap_or("?")));
 }
 
 #[test]
@@ -158,7 +158,7 @@ fn lookups_that_differ_in_any_key_part_miss() {
 fn store_skips_fallback_native_responses() {
     let fixture = Fixture::new();
     let cache = fixture.cache();
-    let resp = ResolveResponse {
+    let response = ResolveResponse {
         action: action::FALLBACK_NATIVE.to_owned(),
         reason: Some("discovery_in_progress".to_owned()),
         expires_at: Some(fixture.in_hours(1)),
@@ -166,7 +166,7 @@ fn store_skips_fallback_native_responses() {
     };
     assert!(
         cache
-            .store(&key(NODE, YT, "avpro", None, 1080), &resp)
+            .store(&key(NODE, YT, "avpro", None, 1080), &response)
             .is_none()
     );
     assert_eq!(cache.count(), 0);
@@ -424,9 +424,9 @@ fn load_drops_already_expired_entries() {
     let fixture = Fixture::new();
     let fresh = fixture.in_hours(2);
     let stale = iso8601_utc(fixture.clock.get() + Duration::from_secs(5));
-    let entry = |cache_key: &str, exp: &str| {
+    let entry = |cache_key: &str, expires: &str| {
         format!(
-            "\"{cache_key}\":{{\"key\":\"{cache_key}\",\"node\":\"n\",\"url\":\"u-{cache_key}\",\"player\":\"avpro\",\"format_arg\":\"fixture\",\"response\":{{\"action\":\"resolved\",\"id\":\"i\",\"url\":\"https://x/\",\"expires_at\":\"{exp}\"}},\"fetched_at\":\"2026-01-01T00:00:00Z\",\"expires_at\":\"{exp}\"}}"
+            "\"{cache_key}\":{{\"key\":\"{cache_key}\",\"node\":\"n\",\"url\":\"u-{cache_key}\",\"player\":\"avpro\",\"format_arg\":\"fixture\",\"response\":{{\"action\":\"resolved\",\"id\":\"i\",\"url\":\"https://x/\",\"expires_at\":\"{expires}\"}},\"fetched_at\":\"2026-01-01T00:00:00Z\",\"expires_at\":\"{expires}\"}}"
         )
     };
     let text = format!(

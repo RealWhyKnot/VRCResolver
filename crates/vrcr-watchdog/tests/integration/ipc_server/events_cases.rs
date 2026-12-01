@@ -4,14 +4,14 @@ use super::*;
 async fn proxied_player_failures_share_wrapper_dedupe_and_reopening_resets_it() {
     use std::sync::RwLock;
     use vrcr_shared::{first_party::FirstPartyPolicy, trust_gateway};
-    use vrcr_watchdog::monitoring::vrclog::{MonitorDeps, VrcLogMonitor};
+    use vrcr_watchdog::monitoring::vrclog::{MonitorDependencies, VrcLogMonitor};
     use vrcr_watchdog::stats::Stats;
 
     const PROXY: &str = "https://us1.vrcresolver.com/api/proxy/stream/video.mp4";
     for wrapper_first in [true, false] {
         let dir = TempDir::new().expect("test directory");
         let out = crate::common::mesh::Capture::default();
-        let ux = out.ux();
+        let console = out.console();
         let stats = Arc::new(Stats::new(SystemTime::now()));
         let mesh = FakeMesh::always(Step::Reply {
             action: action::RESOLVED,
@@ -20,24 +20,24 @@ async fn proxied_player_failures_share_wrapper_dedupe_and_reopening_resets_it() 
             extra: None,
             retry_after_ms: None,
         });
-        let ipc = Ipc::builder(Arc::clone(&mesh), ux.clone(), Log::disabled())
+        let ipc = Ipc::builder(Arc::clone(&mesh), console.clone(), Log::disabled())
             .stats(Arc::clone(&stats))
             .build();
         let policy = FirstPartyPolicy::default();
         let opened = trust_gateway::build(&policy, 51234, PROXY, Some("reopen"), "http")
             .expect("gateway URL");
-        let mut deps = MonitorDeps::new(
+        let mut dependencies = MonitorDependencies::new(
             Arc::<FakeMesh>::clone(&mesh),
             Arc::new(RwLock::new(policy)),
-            ux,
+            console,
             Log::disabled(),
         );
-        deps.stats = Some(stats);
-        let mut monitor = VrcLogMonitor::new(deps, dir.path().to_owned());
+        dependencies.stats = Some(stats);
+        let mut monitor = VrcLogMonitor::new(dependencies, dir.path().to_owned());
         assert_eq!(monitor.canonical(&opened), PROXY);
         assert_ne!(PROXY, URL);
         assert_eq!(
-            ask(&ipc, &req("avpro", "")).await["action"],
+            ask(&ipc, &request("avpro", "")).await["action"],
             action::RESOLVED
         );
         let notification = serde_json::json!({"action": action::WRAPPER_OG_FAILED, "url": URL, "reason": "timeout", "rid": "same-video"}).to_string();
@@ -77,29 +77,29 @@ async fn proxied_player_failures_share_wrapper_dedupe_and_reopening_resets_it() 
 async fn wrapper_and_player_failure_print_only_the_first_row_and_keep_both_logs() {
     use std::sync::RwLock;
     use vrcr_shared::first_party::FirstPartyPolicy;
-    use vrcr_watchdog::monitoring::vrclog::{MonitorDeps, VrcLogMonitor};
+    use vrcr_watchdog::monitoring::vrclog::{MonitorDependencies, VrcLogMonitor};
     use vrcr_watchdog::stats::Stats;
 
     for wrapper_first in [true, false] {
         let dir = TempDir::new().expect("test directory");
         let out = crate::common::mesh::Capture::default();
-        let ux = out.ux();
+        let console = out.console();
         let mesh = FakeMesh::always(fallback_step(fallback::ALL_CONFIGS_FAILED));
         let stats = Arc::new(Stats::new(SystemTime::now()));
-        let ipc = Ipc::builder(Arc::clone(&mesh), ux.clone(), Log::disabled())
+        let ipc = Ipc::builder(Arc::clone(&mesh), console.clone(), Log::disabled())
             .stats(Arc::clone(&stats))
             .build();
-        let mut deps = MonitorDeps::new(
+        let mut dependencies = MonitorDependencies::new(
             mesh,
             Arc::new(RwLock::new(FirstPartyPolicy::default())),
-            ux,
+            console,
             Log::disabled(),
         );
-        deps.stats = Some(stats);
-        let mut monitor = VrcLogMonitor::new(deps, dir.path().to_owned());
+        dependencies.stats = Some(stats);
+        let mut monitor = VrcLogMonitor::new(dependencies, dir.path().to_owned());
         let notification = serde_json::json!({"action": action::WRAPPER_OG_FAILED, "url": URL, "reason": "timeout", "rid": "wrapper-run"}).to_string();
         for expected in 1..=2 {
-            let reply = ask(&ipc, &req("avpro", "")).await;
+            let reply = ask(&ipc, &request("avpro", "")).await;
             assert_eq!(reply["action"], action::FALLBACK_NATIVE);
             monitor.process_text(
                 &format!("[AVProVideo] Opening {URL} (offset 0) with API MediaFoundation\n"),
@@ -145,10 +145,10 @@ async fn fallback_message_is_printed_once_across_resolve_and_wrapper_notificatio
         retry_after_ms: Some(123),
     });
     let output = crate::common::mesh::Capture::default();
-    let ux = output.ux();
-    let ipc = Ipc::builder(mesh, ux, Log::disabled()).build();
+    let console = output.console();
+    let ipc = Ipc::builder(mesh, console, Log::disabled()).build();
     for expected in 1..=2 {
-        let response = ask(&ipc, &req("avpro", "")).await;
+        let response = ask(&ipc, &request("avpro", "")).await;
         assert_eq!(response["action"], action::FALLBACK_NATIVE);
         assert_eq!(response["reason"], fallback::ALL_CONFIGS_FAILED);
         assert_eq!(response["retry_after_ms"], 123);
@@ -252,9 +252,13 @@ async fn og_failed_notify_keeps_the_hint_and_blocks_og_for_that_url_only() {
         let hint = Arc::new(OgFallbackHint::default());
         hint.record_load_failure("https://youtu.be/abcdefghijk");
         let mesh = FakeMesh::offline();
-        let ipc = Ipc::builder(std::sync::Arc::clone(&mesh), Ux::sink(), Log::disabled())
-            .og_hint(std::sync::Arc::clone(&hint))
-            .build();
+        let ipc = Ipc::builder(
+            std::sync::Arc::clone(&mesh),
+            Console::sink(),
+            Log::disabled(),
+        )
+        .og_hint(std::sync::Arc::clone(&hint))
+        .build();
         let line = format!(
             "{{\"action\":\"wrapper_og_failed\",\"url\":\"https://youtu.be/abcdefghijk\",\"reason\":\"{why}\",\"exit_code\":1,\"rid\":\"r1\"}}"
         );
@@ -274,16 +278,16 @@ async fn og_failed_notify_keeps_the_hint_and_blocks_og_for_that_url_only() {
             !hint.is_og_blocked("https://www.youtube.com/watch?v=zzzzzzzzzzz"),
             "{why}"
         );
-        let fb = mesh.feedback();
-        assert_eq!(fb.len(), 1);
-        assert_eq!(fb[0].kind, feedback::OG_FAILED);
+        let playback_feedback = mesh.feedback();
+        assert_eq!(playback_feedback.len(), 1);
+        assert_eq!(playback_feedback[0].kind, feedback::OG_FAILED);
         assert_eq!(
-            fb[0].detail.as_deref(),
+            playback_feedback[0].detail.as_deref(),
             Some(og_failed_detail_for(Some(why)))
         );
-        assert_eq!(fb[0].correlation_id.as_deref(), Some("r1"));
+        assert_eq!(playback_feedback[0].correlation_id.as_deref(), Some("r1"));
         assert_eq!(
-            fb[0].source_url.as_deref(),
+            playback_feedback[0].source_url.as_deref(),
             Some("https://youtu.be/abcdefghijk")
         );
     }
@@ -294,10 +298,10 @@ async fn legacy_failure_previews_are_not_logged_and_feedback_is_preserved() {
     let directory = TempDir::new().expect("temporary log directory");
     let path = directory.path().join("ipc.log");
     let log = Log::to_file(&path);
-    let ux = Ux::sink();
-    ux.tee_to(log.clone());
+    let console = Console::sink();
+    console.tee_to(log.clone());
     let mesh = FakeMesh::offline();
-    let ipc = Ipc::builder(Arc::clone(&mesh), ux, log.clone()).build();
+    let ipc = Ipc::builder(Arc::clone(&mesh), console, log.clone()).build();
     let payload = serde_json::json!({
         "action": action::WRAPPER_OG_FAILED,
         "url": CACHED_MEDIA,
@@ -327,7 +331,7 @@ async fn legacy_failure_previews_are_not_logged_and_feedback_is_preserved() {
 async fn og_failed_notify_evicts_the_cached_url() {
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let cache = seeded_cache(&dir);
-    let ipc = Ipc::builder(FakeMesh::offline(), Ux::sink(), Log::disabled())
+    let ipc = Ipc::builder(FakeMesh::offline(), Console::sink(), Log::disabled())
         .cache(std::sync::Arc::clone(&cache))
         .build();
     let line = format!(
@@ -355,7 +359,7 @@ async fn a_rejected_cache_hit_evicts_only_its_result_after_bundled_fallback() {
         resolved_step(),
         resolved_step(),
     ]);
-    let ipc = Ipc::builder(Arc::clone(&mesh), Ux::sink(), Log::disabled())
+    let ipc = Ipc::builder(Arc::clone(&mesh), Console::sink(), Log::disabled())
         .cache(Arc::clone(&cache))
         .emitted(Arc::new(vrcr_watchdog::emitted::EmittedUrls::default()))
         .build();
@@ -403,16 +407,21 @@ async fn og_fallback_notify_reports_rejected_urls_only() {
         (og_reason::PIPE_CONNECT_FAILED, false),
     ] {
         let mesh = FakeMesh::offline();
-        let ipc = Ipc::builder(std::sync::Arc::clone(&mesh), Ux::sink(), Log::disabled()).build();
+        let ipc = Ipc::builder(
+            std::sync::Arc::clone(&mesh),
+            Console::sink(),
+            Log::disabled(),
+        )
+        .build();
         let line = format!(
             "{{\"action\":\"og_fallback_notify\",\"url\":\"{URL}\",\"reason\":\"{why}\",\"elapsed_ms\":12,\"rid\":\"r9\",\"public_message\":\"hi\"}}"
         );
         assert_eq!(exchange(&ipc, &line).await, "");
-        let fb = mesh.feedback();
-        assert_eq!(fb.len(), usize::from(reported), "{why}");
+        let playback_feedback = mesh.feedback();
+        assert_eq!(playback_feedback.len(), usize::from(reported), "{why}");
         if reported {
-            assert_eq!(fb[0].kind, feedback::RESOLVED_REJECTED);
-            assert_eq!(fb[0].detail.as_deref(), Some(why));
+            assert_eq!(playback_feedback[0].kind, feedback::RESOLVED_REJECTED);
+            assert_eq!(playback_feedback[0].detail.as_deref(), Some(why));
         }
     }
 }
@@ -420,7 +429,7 @@ async fn og_fallback_notify_reports_rejected_urls_only() {
 #[tokio::test]
 async fn bundled_failure_is_one_plain_row_with_technical_detail_in_the_log() {
     let output = crate::common::mesh::Capture::default();
-    let ipc = Ipc::builder(FakeMesh::offline(), output.ux(), Log::disabled()).build();
+    let ipc = Ipc::builder(FakeMesh::offline(), output.console(), Log::disabled()).build();
     exchange(&ipc, r#"{"action":"wrapper_og_failed","url":"https://youtube.com/watch?v=secret","reason":"content_not_found","exit_code":1}"#).await;
     assert_eq!(
         output.text(),

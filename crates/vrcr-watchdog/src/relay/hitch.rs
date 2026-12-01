@@ -3,7 +3,7 @@ use std::sync::Mutex;
 use std::time::SystemTime;
 
 use url::Url;
-use vrcr_shared::console::{Component, Ux};
+use vrcr_shared::console::{Component, Console};
 use vrcr_shared::log::Log;
 
 use super::live::MediaInfo;
@@ -88,16 +88,16 @@ impl HitchDetector {
         HitchDetector::default()
     }
 
-    pub fn record(&self, sample: &TimingSample, now: SystemTime, ux: &Ux, log: &Log) {
+    pub fn record(&self, sample: &TimingSample, now: SystemTime, console: &Console, log: &Log) {
         let diagnostic = self.analyze(sample, now);
-        self.record_diagnostic(sample, now, ux, log, diagnostic);
+        self.record_diagnostic(sample, now, console, log, diagnostic);
     }
 
     pub fn record_diagnostic(
         &self,
         sample: &TimingSample,
         now: SystemTime,
-        ux: &Ux,
+        console: &Console,
         log: &Log,
         diagnostic: Option<HitchDiagnostic>,
     ) {
@@ -110,7 +110,7 @@ impl HitchDetector {
                 sample.request_id
             );
             if log.dev_console() {
-                ux.log_write(Component::Relay, &line);
+                console.log_write(Component::Relay, &line);
             } else {
                 log.line(&format!("[relay] {line}"));
             }
@@ -169,7 +169,7 @@ impl HitchDetector {
             cf_ray_part(sample.cf_ray.as_deref()),
         );
         if log.dev_console() {
-            ux.log_write(
+            console.log_write(
                 Component::Relay,
                 file_line.strip_prefix("[relay]").unwrap_or(&file_line),
             );
@@ -402,11 +402,12 @@ fn classify(sample: &TimingSample) -> (RelayKind, Option<(String, i64)>) {
         .map_or(sample.target_url.as_str(), |url| url.path());
     let lazy = parsed.as_ref().and_then(|url| parse_lazy_path(url.path()));
     let kind = if lazy.is_some()
-        || ends_with_segment_ext(path)
-        || ends_with_segment_ext(&sample.local_path)
+        || ends_with_segment_extension(path)
+        || ends_with_segment_extension(&sample.local_path)
     {
         RelayKind::Segment
-    } else if ends_with_manifest_ext(path) || ends_with_manifest_ext(&sample.local_path) {
+    } else if ends_with_manifest_extension(path) || ends_with_manifest_extension(&sample.local_path)
+    {
         RelayKind::Manifest
     } else {
         RelayKind::Other
@@ -454,13 +455,13 @@ fn parse_segment_file(name: &str) -> Option<i64> {
     digits.parse::<i32>().ok().map(i64::from)
 }
 
-fn ends_with_segment_ext(value: &str) -> bool {
+fn ends_with_segment_extension(value: &str) -> bool {
     [".ts", ".m4s", ".mp4"]
         .iter()
         .any(|text| ends_with_ignore_case(value, text))
 }
 
-fn ends_with_manifest_ext(value: &str) -> bool {
+fn ends_with_manifest_extension(value: &str) -> bool {
     [".m3u8", ".mpd"]
         .iter()
         .any(|text| ends_with_ignore_case(value, text))

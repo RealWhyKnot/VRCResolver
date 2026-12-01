@@ -2,7 +2,7 @@ use std::net::{IpAddr, TcpListener};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use vrcr_shared::{b64, fallback_binary, logutil, relay, url_guard};
+use vrcr_shared::{base64_url, fallback_binary, logutil, relay, url_guard};
 
 #[test]
 fn blocked_address_policy_blocks_loopback_private_and_link_local() {
@@ -135,17 +135,17 @@ fn bare_host_strips_www_and_falls_back_to_a_question_mark() {
 #[test]
 fn base64_round_trips_with_the_url_safe_alphabet_and_no_padding() {
     let value = "https://cdn.example.com/seg?sig=a+b/c=&t=1";
-    let encoded = b64::encode(value);
+    let encoded = base64_url::encode(value);
     assert!(!encoded.contains(['+', '/', '=']));
-    assert_eq!(b64::decode(&encoded).as_deref(), Some(value));
+    assert_eq!(base64_url::decode(&encoded).as_deref(), Some(value));
 }
 
 #[test]
 fn base64_decode_accepts_padded_input_and_rejects_garbage() {
-    assert_eq!(b64::decode("aGk=").as_deref(), Some("hi"));
-    assert_eq!(b64::decode("!!!!"), None);
-    assert_eq!(b64::decode(""), None);
-    assert_eq!(b64::decode("   "), None);
+    assert_eq!(base64_url::decode("aGk=").as_deref(), Some("hi"));
+    assert_eq!(base64_url::decode("!!!!"), None);
+    assert_eq!(base64_url::decode(""), None);
+    assert_eq!(base64_url::decode("   "), None);
 }
 
 const EXE: &str = r"C:\vrc\dist\tools";

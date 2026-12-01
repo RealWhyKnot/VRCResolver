@@ -22,7 +22,7 @@ use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::tungstenite::{Bytes, Message};
 
-use vrcr_shared::console::{Style, Ux};
+use vrcr_shared::console::{Console, Style};
 use vrcr_shared::log::Log;
 use vrcr_shared::wire::{SUBPROTOCOL_V3, action};
 use vrcr_watchdog::mesh::{Config, MeshClient};
@@ -53,12 +53,12 @@ enum Command {
 const QUEUED_FRAMES: usize = 256;
 
 #[derive(Clone)]
-pub(crate) struct Conn {
+pub(crate) struct Connection {
     pub index: u32,
     sender: mpsc::Sender<Command>,
 }
 
-impl Conn {
+impl Connection {
     fn queue(&self, command: Command) {
         if let Err(TrySendError::Full(_)) = self.sender.try_send(command) {
             panic!(
@@ -91,17 +91,17 @@ impl Conn {
     }
 }
 
-pub(crate) type BoxFut = Pin<Box<dyn Future<Output = ()> + Send>>;
-pub(crate) type Handler = Arc<dyn Fn(Conn, String) -> BoxFut + Send + Sync>;
+pub(crate) type BoxFuture = Pin<Box<dyn Future<Output = ()> + Send>>;
+pub(crate) type Handler = Arc<dyn Fn(Connection, String) -> BoxFuture + Send + Sync>;
 pub(crate) type Policy = Arc<dyn Fn(u32) -> Mode + Send + Sync>;
 pub(crate) type Welcome = Arc<dyn Fn(u32, Option<&Value>) -> String + Send + Sync>;
 
 pub(crate) fn handler<F, Fut>(file: F) -> Handler
 where
-    F: Fn(Conn, String) -> Fut + Send + Sync + 'static,
+    F: Fn(Connection, String) -> Fut + Send + Sync + 'static,
     Fut: Future<Output = ()> + Send + 'static,
 {
-    Arc::new(move |conn, id| Box::pin(file(conn, id)))
+    Arc::new(move |connection, id| Box::pin(file(connection, id)))
 }
 
 pub(crate) fn policy(callback: impl Fn(u32) -> Mode + Send + Sync + 'static) -> Policy {
@@ -124,7 +124,9 @@ impl Options {
     pub(crate) fn new(policy: Policy) -> Options {
         Options {
             policy,
-            on_resolve: handler(|conn: Conn, id: String| async move { conn.resolved(&id) }),
+            on_resolve: handler(|connection: Connection, id: String| async move {
+                connection.resolved(&id)
+            }),
             on_connect: None,
             welcome: Arc::new(|_, _| DEFAULT_WELCOME.to_owned()),
             v3: false,
@@ -141,7 +143,7 @@ impl Options {
     }
 
     pub(crate) fn silent_resolve(self) -> Options {
-        self.on_resolve(handler(|_c: Conn, _id: String| async {}))
+        self.on_resolve(handler(|_connection: Connection, _id: String| async {}))
     }
 }
 
@@ -165,7 +167,7 @@ pub(crate) struct Server {
 }
 
 struct Shared {
-    opts: Options,
+    options: Options,
     attempts: Arc<AtomicU32>,
     connections: Arc<AtomicU32>,
     record: Arc<Mutex<Record>>,
@@ -179,7 +181,7 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 impl Server {
-    pub(crate) async fn start(opts: Options) -> Server {
+    pub(crate) async fn start(options: Options) -> Server {
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
             .unwrap_or_else(|error| panic!("{error}"));
@@ -190,18 +192,18 @@ impl Server {
         let attempts = Arc::new(AtomicU32::new(0));
         let connections = Arc::new(AtomicU32::new(0));
         let record = Arc::new(Mutex::new(Record::default()));
-        let (gate, gate_rx) = watch::channel(false);
+        let (gate, gate_receiver) = watch::channel(false);
         let shared = Arc::new(Shared {
-            opts,
+            options,
             attempts: Arc::clone(&attempts),
             connections: Arc::clone(&connections),
             record: Arc::clone(&record),
-            gate: gate_rx,
+            gate: gate_receiver,
         });
         let accept_loop = tokio::spawn(async move {
             while let Ok((stream, _)) = listener.accept().await {
                 let attempt = shared.attempts.fetch_add(1, Ordering::SeqCst) + 1;
-                if let Some(callback) = &shared.opts.on_attempt {
+                if let Some(callback) = &shared.options.on_attempt {
                     callback(attempt);
                 }
                 tokio::spawn(Arc::clone(&shared).handle(stream, attempt));
@@ -255,15 +257,15 @@ impl Drop for Server {
 }
 
 async fn read_head(stream: &mut TcpStream) -> String {
-    let mut buf = Vec::new();
+    let mut buffer = Vec::new();
     let mut chunk = [0u8; 1024];
-    while !buf.windows(4).any(|bytes| bytes == b"\r\n\r\n") && buf.len() < 16 * 1024 {
+    while !buffer.windows(4).any(|bytes| bytes == b"\r\n\r\n") && buffer.len() < 16 * 1024 {
         match stream.read(&mut chunk).await {
             Ok(0) | Err(_) => break,
-            Ok(count) => buf.extend_from_slice(&chunk[..count]),
+            Ok(count) => buffer.extend_from_slice(&chunk[..count]),
         }
     }
-    String::from_utf8_lossy(&buf).into_owned()
+    String::from_utf8_lossy(&buffer).into_owned()
 }
 
 fn header<'a>(head: &'a str, name: &str) -> &'a str {
@@ -274,14 +276,14 @@ fn header<'a>(head: &'a str, name: &str) -> &'a str {
 }
 
 impl Shared {
-    fn note_request(&self, path: &str, ua: &str) {
+    fn note_request(&self, path: &str, user_agent: &str) {
         let mut guard = lock(&self.record);
         guard.paths.push(path.to_owned());
-        guard.user_agents.push(ua.to_owned());
+        guard.user_agents.push(user_agent.to_owned());
     }
 
     async fn handle(self: Arc<Self>, mut stream: TcpStream, attempt: u32) {
-        let mode = (self.opts.policy)(attempt);
+        let mode = (self.options.policy)(attempt);
         match mode {
             Mode::Refuse | Mode::Hang => {
                 let head = read_head(&mut stream).await;
@@ -301,10 +303,10 @@ impl Shared {
                 }
                 return;
             }
-            Mode::SlowAccept => tokio::time::sleep(self.opts.slow_accept).await,
+            Mode::SlowAccept => tokio::time::sleep(self.options.slow_accept).await,
             _ => {}
         }
-        if self.opts.gate_later_connections && self.connections.load(Ordering::SeqCst) >= 1 {
+        if self.options.gate_later_connections && self.connections.load(Ordering::SeqCst) >= 1 {
             let mut gate = self.gate.clone();
             let _ = gate.wait_for(|flag| *flag).await;
         }
@@ -316,7 +318,7 @@ impl Shared {
         let close_after = if mode == Mode::WelcomeThenClose {
             Some(WELCOME_THEN_CLOSE)
         } else {
-            (self.opts.close_after)(attempt)
+            (self.options.close_after)(attempt)
         };
         self.serve(index, ws, close_after, mode == Mode::Blackhole)
             .await;
@@ -331,9 +333,9 @@ impl Shared {
     ) {
         let (mut sink, mut stream) = ws.split();
         let (sender, mut commands) = mpsc::channel(QUEUED_FRAMES);
-        let conn = Conn { index, sender };
+        let connection = Connection { index, sender };
         let mut queued: VecDeque<Value> = VecDeque::new();
-        if self.opts.v3 {
+        if self.options.v3 {
             loop {
                 match stream.next().await {
                     Some(Ok(Message::Text(utf8_bytes))) => {
@@ -341,8 +343,8 @@ impl Shared {
                             serde_json::from_str(utf8_bytes.as_str()).unwrap_or(Value::Null);
                         lock(&self.record).texts.push((index, value.clone()));
                         if value["action"] == action::CLIENT_HELLO {
-                            let welcome = (self.opts.welcome)(index, Some(&value));
-                            conn.text(welcome);
+                            let welcome = (self.options.welcome)(index, Some(&value));
+                            connection.text(welcome);
                             break;
                         }
                         queued.push_back(value);
@@ -352,21 +354,21 @@ impl Shared {
                 }
             }
         } else {
-            conn.text((self.opts.welcome)(index, None));
+            connection.text((self.options.welcome)(index, None));
         }
-        if let Some(callback) = &self.opts.on_connect {
-            callback(conn.clone(), String::new()).await;
+        if let Some(callback) = &self.options.on_connect {
+            callback(connection.clone(), String::new()).await;
         }
         if let Some(delay) = close_after {
-            let conn = conn.clone();
+            let connection = connection.clone();
             tokio::spawn(async move {
                 tokio::time::sleep(delay).await;
-                conn.close();
+                connection.close();
             });
         }
         for value in queued.drain(..) {
             self.on_text(
-                &conn,
+                &connection,
                 value,
                 TextMode {
                     silent,
@@ -391,28 +393,30 @@ impl Shared {
                         return;
                     }
                 }
-                msg = stream.next() => {
-                    let text = match msg {
+                message = stream.next() => {
+                    let text = match message {
                         Some(Ok(Message::Text(utf8_bytes))) => utf8_bytes,
                         Some(Ok(Message::Close(_))) | None | Some(Err(_)) => return,
                         Some(Ok(_)) => continue,
                     };
                     let value: Value = serde_json::from_str(text.as_str()).unwrap_or(Value::Null);
-                    self.on_text(&conn, value, TextMode { silent, record_text: true }).await;
+                    self.on_text(&connection, value, TextMode { silent, record_text: true }).await;
                 }
             }
         }
     }
 
-    async fn on_text(&self, conn: &Conn, value: Value, mode: TextMode) {
+    async fn on_text(&self, connection: &Connection, value: Value, mode: TextMode) {
         if mode.record_text {
-            lock(&self.record).texts.push((conn.index, value.clone()));
+            lock(&self.record)
+                .texts
+                .push((connection.index, value.clone()));
         }
         let name = value["action"].as_str().unwrap_or_default();
         if name == action::PING {
-            lock(&self.record).pings.push(conn.index);
+            lock(&self.record).pings.push(connection.index);
             if !mode.silent {
-                conn.text(r#"{"action":"pong"}"#);
+                connection.text(r#"{"action":"pong"}"#);
             }
             return;
         }
@@ -422,11 +426,11 @@ impl Shared {
         let id = value["id"].as_str().unwrap_or_default().to_owned();
         {
             let mut guard = lock(&self.record);
-            guard.resolves.push((conn.index, id.clone()));
+            guard.resolves.push((connection.index, id.clone()));
             guard.request_json.push(value.to_string());
         }
         if !mode.silent {
-            (self.opts.on_resolve)(conn.clone(), id).await;
+            (self.options.on_resolve)(connection.clone(), id).await;
         }
     }
 }
@@ -444,9 +448,9 @@ impl Default for Capture {
 }
 
 impl Write for Capture {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        lock(&self.0).extend_from_slice(buf);
-        Ok(buf.len())
+    fn write(&mut self, buffer: &[u8]) -> std::io::Result<usize> {
+        lock(&self.0).extend_from_slice(buffer);
+        Ok(buffer.len())
     }
 
     fn flush(&mut self) -> std::io::Result<()> {
@@ -455,14 +459,14 @@ impl Write for Capture {
 }
 
 impl Capture {
-    pub(crate) fn ux(&self) -> Ux {
-        self.ux_with_style(Style::plain())
+    pub(crate) fn console(&self) -> Console {
+        self.console_with_style(Style::plain())
     }
 
-    pub(crate) fn ux_with_style(&self, style: Style) -> Ux {
-        let ux = Ux::new(Box::new(self.clone()), style, String::new);
-        ux.tee_to(Log::to_file(&self.1.path().join("console-detail.log")));
-        ux
+    pub(crate) fn console_with_style(&self, style: Style) -> Console {
+        let console = Console::new(Box::new(self.clone()), style, String::new);
+        console.tee_to(Log::to_file(&self.1.path().join("console-detail.log")));
+        console
     }
 
     pub(crate) fn logs(&self) -> String {
@@ -504,18 +508,18 @@ pub(crate) fn client_in(
 ) -> TestClient {
     let out = Capture::default();
     let hosts = Arc::new(Mutex::new(Vec::new()));
-    let mut cfg = Config::new(dir.path(), "test");
+    let mut config = Config::new(dir.path(), "test");
     let url = server.url();
     let seen = Arc::clone(&hosts);
-    cfg.url_for_host = Arc::new(move |host: &str| {
+    config.url_for_host = Arc::new(move |host: &str| {
         lock(&seen).push(host.to_owned());
         url.clone()
     });
-    tweak(&mut cfg);
-    let ux = out.ux();
+    tweak(&mut config);
+    let console = out.console();
     let client = MeshClient::new(
-        cfg,
-        ux,
+        config,
+        console,
         Log::to_file(&dir.path().join("watchdog.log")),
         Arc::new(Stats::new(std::time::SystemTime::now())),
     );
@@ -531,9 +535,9 @@ pub(crate) fn fixed_backoff(ms: u64) -> Arc<dyn Fn(u32) -> u64 + Send + Sync> {
     Arc::new(move |_| ms)
 }
 
-pub(crate) async fn wait_until(cond: impl Fn() -> bool, timeout_ms: u64, what: &str) {
+pub(crate) async fn wait_until(condition: impl Fn() -> bool, timeout_ms: u64, what: &str) {
     let started = std::time::Instant::now();
-    while !cond() {
+    while !condition() {
         assert!(
             started.elapsed() < Duration::from_millis(timeout_ms),
             "{what} not reached within {timeout_ms} ms"
@@ -545,25 +549,29 @@ pub(crate) async fn wait_until(cond: impl Fn() -> bool, timeout_ms: u64, what: &
 struct Upgrade(Arc<Shared>);
 
 impl Callback for Upgrade {
-    fn on_request(self, req: &Request, mut resp: Response) -> Result<Response, ErrorResponse> {
-        let ua = req
+    fn on_request(
+        self,
+        request: &Request,
+        mut response: Response,
+    ) -> Result<Response, ErrorResponse> {
+        let user_agent = request
             .headers()
             .get("user-agent")
             .and_then(|header| header.to_str().ok())
             .unwrap_or_default();
-        self.0.note_request(req.uri().path(), ua);
-        let asked_v3 = req
+        self.0.note_request(request.uri().path(), user_agent);
+        let asked_v3 = request
             .headers()
             .get("sec-websocket-protocol")
             .and_then(|header| header.to_str().ok())
             .is_some_and(|part| part.split(',').any(|text| text.trim() == SUBPROTOCOL_V3));
-        if self.0.opts.v3 && asked_v3 {
-            resp.headers_mut().insert(
+        if self.0.options.v3 && asked_v3 {
+            response.headers_mut().insert(
                 "sec-websocket-protocol",
                 HeaderValue::from_static(SUBPROTOCOL_V3),
             );
         }
-        Ok(resp)
+        Ok(response)
     }
 }
 

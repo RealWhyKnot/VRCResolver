@@ -17,13 +17,13 @@ async fn origin(heads: Arc<Mutex<Vec<String>>>) -> (SocketAddr, tokio::task::Joi
             let heads = Arc::clone(&heads);
             tokio::spawn(async move {
                 let mut head = Vec::new();
-                let mut buf = [0; 4096];
+                let mut buffer = [0; 4096];
                 while !head.windows(4).any(|part| part == b"\r\n\r\n") {
-                    let count = socket.read(&mut buf).await.expect("request");
+                    let count = socket.read(&mut buffer).await.expect("request");
                     if count == 0 {
                         return;
                     }
-                    head.extend_from_slice(&buf[..count]);
+                    head.extend_from_slice(&buffer[..count]);
                 }
                 let head = String::from_utf8(head).expect("HTTP");
                 heads.lock().expect("requests").push(head.clone());
@@ -139,7 +139,7 @@ async fn origin(heads: Arc<Mutex<Vec<String>>>) -> (SocketAddr, tokio::task::Joi
                         | "/api/proxy/b/b.ts" => Some("media"),
                         "/api/proxy/abandoned/index.m3u8" => {
                             socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: application/vnd.apple.mpegurl\r\nContent-Length: 100\r\n\r\n").await.expect("held headers");
-                            let _ = socket.read(&mut buf).await;
+                            let _ = socket.read(&mut buffer).await;
                             return;
                         }
                         _ => None,
@@ -191,7 +191,7 @@ async fn preserves_delivered_children(cancel: bool) {
     let (addr, origin) = origin(Arc::default()).await;
     let upstream =
         ReqwestUpstream::with_overrides(tls(), &[("us1.vrcresolver.com", addr)]).expect("upstream");
-    let (dependencies, _, _) = deps(Arc::new(upstream), &Capture::default());
+    let (dependencies, _, _) = dependencies(Arc::new(upstream), &Capture::default());
     let server = RelayServer::start(RelayConfig::http(0), dependencies)
         .await
         .expect("relay");
@@ -200,7 +200,7 @@ async fn preserves_delivered_children(cancel: bool) {
         addr.port()
     );
     let path = play("bindings", "index.m3u8", &entry);
-    let mut client = Conn::open(server.port()).await;
+    let mut client = Connection::open(server.port()).await;
     let first = client.get(&path).await;
     assert_eq!((first.status, first.complete), (200, true));
     let original = children(&first.body, &path);
@@ -209,7 +209,7 @@ async fn preserves_delivered_children(cancel: bool) {
         assert_eq!(client.get(child).await.body, b"media");
     }
     if cancel {
-        let mut abandoned = Conn::open(server.port()).await;
+        let mut abandoned = Connection::open(server.port()).await;
         abandoned
             .send("GET", &path, &[("If-None-Match", "\"a\"")])
             .await;
@@ -259,7 +259,7 @@ async fn dynamic_children(file: &str, variable: bool) {
         let (addr, origin) = origin(Arc::default()).await;
         let upstream = ReqwestUpstream::with_overrides(tls(), &[("us1.vrcresolver.com", addr)])
             .expect("upstream");
-        let (dependencies, _, _) = deps(Arc::new(upstream), &Capture::default());
+        let (dependencies, _, _) = dependencies(Arc::new(upstream), &Capture::default());
         let server = RelayServer::start(RelayConfig::http(0), dependencies)
             .await
             .expect("relay");
@@ -268,7 +268,7 @@ async fn dynamic_children(file: &str, variable: bool) {
             addr.port()
         );
         let path = play("dynamic", "index.m3u8", &target);
-        let mut client = Conn::open(server.port()).await;
+        let mut client = Connection::open(server.port()).await;
         let master = client.get(&path).await;
         assert_eq!((master.status, master.complete), (200, true));
         let body = String::from_utf8(master.body).expect("master");
@@ -306,7 +306,7 @@ async fn emitted_uri_lines_and_attributes_preserve_player_variable_substitution(
 }
 
 pub(super) async fn with_contract_master(
-    test: impl AsyncFnOnce(&mut Conn, Vec<String>),
+    test: impl AsyncFnOnce(&mut Connection, Vec<String>),
 ) -> Vec<String> {
     let heads = Arc::new(Mutex::new(Vec::new()));
     let (addr, origin) = origin(Arc::clone(&heads)).await;
@@ -315,7 +315,7 @@ pub(super) async fn with_contract_master(
         &[("us1.vrcresolver.com", addr), ("us2.vrcresolver.com", addr)],
     )
     .expect("upstream");
-    let (dependencies, _, _) = deps(Arc::new(upstream), &Capture::default());
+    let (dependencies, _, _) = dependencies(Arc::new(upstream), &Capture::default());
     let server = RelayServer::start(RelayConfig::http(0), dependencies)
         .await
         .expect("relay");
@@ -324,7 +324,7 @@ pub(super) async fn with_contract_master(
         addr.port()
     );
     let path = play("contracts", "master.m3u8", &target);
-    let mut client = Conn::open(server.port()).await;
+    let mut client = Connection::open(server.port()).await;
     let master = client.get(&path).await;
     assert_eq!((master.status, master.complete), (200, true));
     assert!(
@@ -461,7 +461,7 @@ async fn playback_contract_player_reload_preserves_signed_bytes_after_expansion(
     .await;
 }
 
-async fn reference_manifest(client: &mut Conn, path: &str) -> String {
+async fn reference_manifest(client: &mut Connection, path: &str) -> String {
     let playlist = client.get(path).await;
     assert_eq!((playlist.status, playlist.complete), (200, true));
     String::from_utf8(playlist.body).expect("reference playlist")

@@ -23,9 +23,9 @@ fn with_emitted(rig: &Rig) -> (VrcLogMonitor, Arc<EmittedUrls>) {
             correlation_id: Some("req-9".to_owned()),
         },
     );
-    let mut deps = rig.deps(AudioCheck::new(AudioState::Ok, Some("Speakers")));
-    deps.emitted = Some(Arc::clone(&emitted));
-    (rig.monitor_with(deps), emitted)
+    let mut dependencies = rig.dependencies(AudioCheck::new(AudioState::Ok, Some("Speakers")));
+    dependencies.emitted = Some(Arc::clone(&emitted));
+    (rig.monitor_with(dependencies), emitted)
 }
 
 fn hint(rig: &Rig) -> &OgFallbackHint {
@@ -263,13 +263,13 @@ const RELAY_PATH: &str = "/play/relay-7/index.m3u8";
 
 fn relay_stats(rig: &Rig) -> Arc<Stats> {
     let stats = Arc::new(Stats::new(rig.now()));
-    let ux = rig.out.ux();
+    let console = rig.out.console();
     let request = vrcr_shared::wire::ResolveRequest {
         id: "req-relay".to_owned(),
         url: SOURCE.to_owned(),
         ..Default::default()
     };
-    stats.playback.resolving(&request, rig.now(), &ux);
+    stats.playback.resolving(&request, rig.now(), &console);
     stats.playback.resolved(
         &request,
         &ResolveResponse {
@@ -284,11 +284,15 @@ fn relay_stats(rig: &Rig) -> Arc<Stats> {
             bytes: 0,
         },
         rig.now(),
-        &ux,
+        &console,
     );
-    stats
-        .playback
-        .begin_request(RELAY_PATH, RELAY_UPSTREAM, "relay-req-1", rig.now(), &ux);
+    stats.playback.begin_request(
+        RELAY_PATH,
+        RELAY_UPSTREAM,
+        "relay-req-1",
+        rig.now(),
+        &console,
+    );
     stats
 }
 
@@ -306,9 +310,9 @@ fn a_confirmed_relay_play_clears_the_failure_hint_and_its_strikes() {
             .source_for_path("/play/relay-unknown/index.m3u8"),
         None
     );
-    let mut deps = rig.deps(AudioCheck::new(AudioState::Ok, Some("Speakers")));
-    deps.stats = Some(Arc::clone(&stats));
-    let mut monitor = rig.monitor_with(deps);
+    let mut dependencies = rig.dependencies(AudioCheck::new(AudioState::Ok, Some("Speakers")));
+    dependencies.stats = Some(Arc::clone(&stats));
+    let mut monitor = rig.monitor_with(dependencies);
     hint(&rig).record_load_failure(SOURCE);
     assert!(hint(&rig).should_prefer_og(SOURCE));
     assert_eq!(hint(&rig).strikes(SOURCE), 1);
@@ -342,9 +346,9 @@ fn unity_error(url: &str) -> String {
 fn requested(rig: &Rig, url: &str) -> (VrcLogMonitor, Arc<Stats>) {
     let stats = Arc::new(Stats::new(rig.now()));
     stats.playback.record_resolve_request(url, rig.now());
-    let mut deps = rig.deps(AudioCheck::new(AudioState::Ok, Some("Speakers")));
-    deps.stats = Some(Arc::clone(&stats));
-    (rig.monitor_with(deps), stats)
+    let mut dependencies = rig.dependencies(AudioCheck::new(AudioState::Ok, Some("Speakers")));
+    dependencies.stats = Some(Arc::clone(&stats));
+    (rig.monitor_with(dependencies), stats)
 }
 
 #[test]
@@ -386,10 +390,10 @@ fn a_wrapped_unity_player_error_rejects_only_the_delivered_candidate_once() {
     let stats = Arc::new(Stats::new(rig.now()));
     stats.playback.record_resolve_request(SOURCE, rig.now());
     let mut monitor = {
-        let mut deps = rig.deps(AudioCheck::new(AudioState::Ok, Some("Speakers")));
-        deps.stats = Some(stats);
-        deps.emitted = Some(emitted);
-        rig.monitor_with(deps)
+        let mut dependencies = rig.dependencies(AudioCheck::new(AudioState::Ok, Some("Speakers")));
+        dependencies.stats = Some(stats);
+        dependencies.emitted = Some(emitted);
+        rig.monitor_with(dependencies)
     };
     rig.store(UNITY_MEDIA);
     hint(&rig).unity_served(SOURCE, UNITY_MEDIA);
@@ -429,10 +433,10 @@ fn a_previous_players_error_cannot_reject_the_delivered_unity_candidate() {
     emitted.remember(UNITY_MEDIA, &origin);
     let stats = Arc::new(Stats::new(rig.now()));
     stats.playback.record_resolve_request(SOURCE, rig.now());
-    let mut deps = rig.deps(AudioCheck::new(AudioState::Ok, Some("Speakers")));
-    deps.stats = Some(stats);
-    deps.emitted = Some(emitted);
-    let mut monitor = rig.monitor_with(deps);
+    let mut dependencies = rig.dependencies(AudioCheck::new(AudioState::Ok, Some("Speakers")));
+    dependencies.stats = Some(stats);
+    dependencies.emitted = Some(emitted);
+    let mut monitor = rig.monitor_with(dependencies);
     rig.feed(&mut monitor, &unity_error(PLAYBACK));
     rig.feed(&mut monitor, &unity_error(PLAYBACK));
     assert_eq!(failures(&rig).len(), 1);

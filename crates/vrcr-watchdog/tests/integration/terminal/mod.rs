@@ -24,15 +24,15 @@ use vrcr_watchdog::terminal::{
     Core, HistoryStore, Key, KeyDecoder, Services, animations_allowed, interactive_allowed,
 };
 
-fn t0() -> SystemTime {
+fn start_time() -> SystemTime {
     UNIX_EPOCH + Duration::from_secs(1_760_000_000)
 }
 
 fn fixed_now() -> SystemTime {
-    t0()
+    start_time()
 }
 
-fn tmp() -> TempDir {
+fn temporary_directory() -> TempDir {
     TempDir::new().unwrap_or_else(|error| panic!("{error}"))
 }
 
@@ -77,14 +77,14 @@ fn harness_with(width: Option<usize>) -> Harness {
 }
 
 fn harness_styled(width: Option<usize>, style: vrcr_shared::console::Style) -> Harness {
-    let dir = tmp();
+    let dir = temporary_directory();
     let out = Capture::default();
-    let ux = out.ux_with_style(style);
+    let console = out.console_with_style(style);
     let settings = Arc::new(Store::new(
         dir.path().join("settings.json"),
         Box::new(|_| {}),
     ));
-    let stats = Arc::new(Stats::new(t0()));
+    let stats = Arc::new(Stats::new(start_time()));
     let repairs = Arc::new(AtomicUsize::new(0));
     let repair_counter = Arc::clone(&repairs);
     let update_checks = Arc::new(AtomicUsize::new(0));
@@ -98,7 +98,7 @@ fn harness_styled(width: Option<usize>, style: vrcr_shared::console::Style) -> H
         || None
     };
     let services = Services {
-        ux,
+        console,
         stats: std::sync::Arc::clone(&stats),
         settings: std::sync::Arc::clone(&settings),
         mesh_connected: Arc::new(|| true),

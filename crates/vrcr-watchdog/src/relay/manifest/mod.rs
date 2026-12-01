@@ -18,7 +18,7 @@ use futures_util::{Stream, StreamExt};
 use regex_lite::{Captures, Regex};
 use sha2::{Digest, Sha256};
 use url::Url;
-use vrcr_shared::b64;
+use vrcr_shared::base64_url;
 use vrcr_shared::first_party::{FirstPartyPolicy, allowed_extension_from_path};
 
 use super::live;
@@ -494,7 +494,7 @@ pub fn build_local_target(policy: &FirstPartyPolicy, original: &str) -> Option<S
     if !policy.is_playback_proxy(&url) {
         return None;
     }
-    let ext = match allowed_extension_from_path(url.path()) {
+    let extension = match allowed_extension_from_path(url.path()) {
         "" => "bin",
         text => text,
     };
@@ -502,7 +502,7 @@ pub fn build_local_target(policy: &FirstPartyPolicy, original: &str) -> Option<S
     let name = if allowed_extension_from_path(url.path()).is_empty()
         && !file.to_ascii_lowercase().ends_with(".bin")
     {
-        format!("proxy.{ext}")
+        format!("proxy.{extension}")
     } else {
         file.to_owned()
     };
@@ -510,7 +510,7 @@ pub fn build_local_target(policy: &FirstPartyPolicy, original: &str) -> Option<S
     Some(format!(
         "proxy/{}/{name}?target={}",
         target_namespace(&normalized),
-        b64::encode(&normalized)
+        base64_url::encode(&normalized)
     ))
 }
 

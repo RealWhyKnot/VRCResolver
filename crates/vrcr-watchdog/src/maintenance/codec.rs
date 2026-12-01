@@ -8,7 +8,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use tokio::io::AsyncReadExt;
-use vrcr_shared::console::{Component, Ux};
+use vrcr_shared::console::{Component, Console};
 use vrcr_shared::log::Log;
 use vrcr_shared::logutil::sanitize_for_console;
 use vrcr_shared::win::MediaFoundation;
@@ -79,11 +79,14 @@ pub fn probe_decoder(codec: &str) -> Option<bool> {
 }
 
 pub fn probe_all() -> Option<Vec<String>> {
-    let mf = MediaFoundation::start()?;
+    let media_foundation = MediaFoundation::start()?;
     Some(
         EXTENSION_BACKED_VIDEO_CODECS
             .iter()
-            .filter(|text| fourcc(text).and_then(|ticks| mf.has_video_decoder(ticks)) == Some(true))
+            .filter(|text| {
+                fourcc(text).and_then(|ticks| media_foundation.has_video_decoder(ticks))
+                    == Some(true)
+            })
             .map(|text| (*text).to_owned())
             .collect(),
     )
@@ -261,11 +264,13 @@ pub fn save_state(path: &Path, state: &CodecState) {
     let Ok(json) = serde_json::to_vec(state) else {
         return;
     };
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".new");
-    let tmp = PathBuf::from(tmp);
-    if fs::write(&tmp, json).is_ok() && fs::rename(&tmp, path).is_err() {
-        let _ = fs::remove_file(&tmp);
+    let mut temporary_directory = path.as_os_str().to_owned();
+    temporary_directory.push(".new");
+    let temporary_directory = PathBuf::from(temporary_directory);
+    if fs::write(&temporary_directory, json).is_ok()
+        && fs::rename(&temporary_directory, path).is_err()
+    {
+        let _ = fs::remove_file(&temporary_directory);
     }
 }
 
@@ -277,7 +282,7 @@ pub struct CodecOutcome {
 }
 
 pub trait CodecEnv {
-    fn mf_probe(&self, codec: &str) -> bool;
+    fn media_foundation_probe(&self, codec: &str) -> bool;
     fn appx_probe(&self, package: &str) -> impl Future<Output = bool> + Send;
     fn winget_install(&self, store_id: &str) -> impl Future<Output = WingetResult> + Send;
     fn now(&self) -> SystemTime;
@@ -333,7 +338,7 @@ impl<E: CodecEnv> Installer<E> {
             installed,
             detail,
         };
-        if self.env.mf_probe(codec.probe) {
+        if self.env.media_foundation_probe(codec.probe) {
             return done(true, "mf");
         }
         if self.env.appx_probe(codec.package).await {
@@ -343,7 +348,7 @@ impl<E: CodecEnv> Installer<E> {
         for id in codec.store_ids {
             let result = self.env.winget_install(id).await;
             if result.launched && !result.timed_out && result.exit_code == 0 {
-                if self.env.mf_probe(codec.probe) {
+                if self.env.media_foundation_probe(codec.probe) {
                     return done(true, "winget+mf");
                 }
                 if self.env.appx_probe(codec.package).await {
@@ -384,24 +389,25 @@ impl<E: CodecEnv> Installer<E> {
 }
 
 fn hidden(program: &str) -> tokio::process::Command {
-    let mut cmd = tokio::process::Command::new(program);
-    cmd.stdin(Stdio::null())
+    let mut command = tokio::process::Command::new(program);
+    command
+        .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
     #[cfg(windows)]
-    cmd.creation_flags(CREATE_NO_WINDOW);
-    cmd
+    command.creation_flags(CREATE_NO_WINDOW);
+    command
 }
 
 async fn read_all(pipe: Option<impl tokio::io::AsyncRead + Unpin>) -> String {
-    let mut buf = Vec::new();
+    let mut buffer = Vec::new();
     if let Some(mut async_read) = pipe {
         let cap = u64::try_from(WINGET_OUTPUT_CAP).unwrap_or(u64::MAX);
-        let _ = (&mut async_read).take(cap).read_to_end(&mut buf).await;
+        let _ = (&mut async_read).take(cap).read_to_end(&mut buffer).await;
         let _ = tokio::io::copy(&mut async_read, &mut tokio::io::sink()).await;
     }
-    String::from_utf8_lossy(&buf).into_owned()
+    String::from_utf8_lossy(&buffer).into_owned()
 }
 
 fn truncate_bytes(mut text: String, cap: usize) -> String {
@@ -420,20 +426,20 @@ pub struct SystemEnv {
 }
 
 impl CodecEnv for SystemEnv {
-    fn mf_probe(&self, codec: &str) -> bool {
+    fn media_foundation_probe(&self, codec: &str) -> bool {
         probe_decoder(codec) == Some(true)
     }
 
     async fn appx_probe(&self, package: &str) -> bool {
-        let mut cmd = hidden("powershell.exe");
-        cmd.args([
+        let mut command = hidden("powershell.exe");
+        command.args([
             "-NoProfile",
             "-ExecutionPolicy",
             "Bypass",
             "-Command",
             &format!("Get-AppxPackage -Name '{package}' | Select-Object -ExpandProperty Name"),
         ]);
-        let Ok(mut child) = cmd.spawn() else {
+        let Ok(mut child) = command.spawn() else {
             return false;
         };
         let stdout = child.stdout.take();
@@ -450,8 +456,8 @@ impl CodecEnv for SystemEnv {
     }
 
     async fn winget_install(&self, store_id: &str) -> WingetResult {
-        let mut cmd = hidden("winget");
-        cmd.args([
+        let mut command = hidden("winget");
+        command.args([
             "install",
             "--id",
             store_id,
@@ -461,7 +467,7 @@ impl CodecEnv for SystemEnv {
             "--accept-source-agreements",
             "--silent",
         ]);
-        let mut child = match cmd.spawn() {
+        let mut child = match command.spawn() {
             Ok(child) => child,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 return WingetResult::not_launched();
@@ -521,7 +527,7 @@ pub async fn run_check<E: CodecEnv>(
     installer: &Installer<E>,
     state_path: &Path,
     capabilities: &CodecCapabilities,
-    ux: &Ux,
+    console: &Console,
 ) {
     let mut state = load_state(state_path);
     let dirty = installer
@@ -534,13 +540,13 @@ pub async fn run_check<E: CodecEnv>(
                 _ => outcome.codec.name,
             };
             if ok {
-                ux.log_success(Component::Codec, &text);
-                ux.notice(vrcr_shared::console::Color::Gray, &format!("{name} video support is ready."));
+                console.log_success(Component::Codec, &text);
+                console.notice(vrcr_shared::console::Color::Gray, &format!("{name} video support is ready."));
                 capabilities.refresh();
             } else {
-                ux.log_warn(Component::Codec, &text);
+                console.log_warn(Component::Codec, &text);
                 let when = if is_transient(outcome.detail) { "tomorrow" } else { "next week" };
-                ux.notice(vrcr_shared::console::Color::Yellow, &format!("{name} video support couldn't be installed. VRCResolver will try again {when}."));
+                console.notice(vrcr_shared::console::Color::Yellow, &format!("{name} video support couldn't be installed. VRCResolver will try again {when}."));
             }
         })
         .await;
@@ -552,14 +558,14 @@ pub async fn run_check<E: CodecEnv>(
 pub fn start_background_check(
     state_dir: &Path,
     capabilities: Arc<CodecCapabilities>,
-    ux: Ux,
+    console: Console,
     log: Log,
 ) -> tokio::task::JoinHandle<()> {
     let _ = fs::create_dir_all(state_dir);
     let path = state_dir.join(STATE_FILE);
     tokio::spawn(async move {
         let installer = Installer::new(SystemEnv { log });
-        run_check(&installer, &path, &capabilities, &ux).await;
+        run_check(&installer, &path, &capabilities, &console).await;
     })
 }
 

@@ -5,7 +5,7 @@ use regex_lite::Regex;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
-use vrcr_shared::console::{Component, Ux};
+use vrcr_shared::console::{Component, Console};
 use vrcr_shared::legacy::env_with_fallback;
 use vrcr_shared::wire::{Player, ResolveRequest, fallback};
 
@@ -37,11 +37,11 @@ pub struct Machine {
 
 impl Machine {
     pub fn from_env() -> Machine {
-        let var = |name: &str| std::env::var(name).ok().filter(|value| !value.is_empty());
+        let env_variable = |name: &str| std::env::var(name).ok().filter(|value| !value.is_empty());
         Machine {
-            user_name: var("USERNAME").or_else(|| var("USER")),
-            user_profile: var("USERPROFILE"),
-            machine_name: var("COMPUTERNAME").or_else(|| var("HOSTNAME")),
+            user_name: env_variable("USERNAME").or_else(|| env_variable("USER")),
+            user_profile: env_variable("USERPROFILE"),
+            machine_name: env_variable("COMPUTERNAME").or_else(|| env_variable("HOSTNAME")),
         }
     }
 }
@@ -80,7 +80,7 @@ struct Budget {
 pub struct Reporter {
     enabled: bool,
     app_version: String,
-    ux: Ux,
+    console: Console,
     machine: Machine,
     patterns: Patterns,
     budget: Mutex<Budget>,
@@ -160,11 +160,17 @@ pub fn http_post(app_version: &str) -> Post {
 }
 
 impl Reporter {
-    pub fn new(enabled: bool, app_version: &str, ux: Ux, machine: Machine, post: Post) -> Reporter {
+    pub fn new(
+        enabled: bool,
+        app_version: &str,
+        console: Console,
+        machine: Machine,
+        post: Post,
+    ) -> Reporter {
         Reporter {
             enabled,
             app_version: app_version.to_owned(),
-            ux,
+            console,
             machine,
             patterns: Patterns::new(),
             budget: Mutex::new(Budget::default()),
@@ -172,10 +178,10 @@ impl Reporter {
         }
     }
 
-    pub fn from_env(app_version: &str, ux: Ux) -> Reporter {
+    pub fn from_env(app_version: &str, console: Console) -> Reporter {
         let enabled = env_with_fallback("ANONYMOUS_REPORTING").as_deref() == Some("1");
         if enabled {
-            ux.log_write(
+            console.log_write(
                 Component::Report,
                 "anonymous failure reporting ON (VRCRESOLVER_ANONYMOUS_REPORTING=1)",
             );
@@ -183,7 +189,7 @@ impl Reporter {
         Reporter::new(
             enabled,
             app_version,
-            ux,
+            console,
             Machine::from_env(),
             http_post(app_version),
         )
@@ -195,11 +201,11 @@ impl Reporter {
 
     pub fn report_fallback(
         self: &Arc<Self>,
-        req: &ResolveRequest,
+        request: &ResolveRequest,
         reason: &str,
         error_summary: Option<&str>,
     ) {
-        if !self.enabled || req.url.is_empty() {
+        if !self.enabled || request.url.is_empty() {
             return;
         }
         let Some(kind) = failure_kind(reason) else {
@@ -208,14 +214,14 @@ impl Reporter {
         if !self.take_slot(Instant::now()) {
             return;
         }
-        let Some(payload) = self.build(req, kind, error_summary) else {
+        let Some(payload) = self.build(request, kind, error_summary) else {
             return;
         };
         let me = Arc::clone(self);
         let job = move || me.send(&payload);
         match tokio::runtime::Handle::try_current() {
-            Ok(rt) => {
-                rt.spawn_blocking(job);
+            Ok(runtime) => {
+                runtime.spawn_blocking(job);
             }
             Err(_) => {
                 std::thread::spawn(job);
@@ -246,16 +252,17 @@ impl Reporter {
         match (self.post)(payload) {
             Ok(code) if (200..300).contains(&code) => {}
             Ok(code) => {
-                self.ux.event(vrcr_shared::console::Notice::ReportRejected);
-                self.ux.log_warn(
+                self.console
+                    .event(vrcr_shared::console::Notice::ReportRejected);
+                self.console.log_warn(
                     Component::Report,
                     &format!("server rejected report: {code}"),
                 )
             }
             Err(text) => {
-                self.ux
+                self.console
                     .event(vrcr_shared::console::Notice::ReportSendFailed);
-                self.ux
+                self.console
                     .log_warn(Component::Report, &format!("post failed: {text}"))
             }
         }
@@ -263,12 +270,12 @@ impl Reporter {
 
     pub fn build(
         &self,
-        req: &ResolveRequest,
+        request: &ResolveRequest,
         kind: &str,
         error_summary: Option<&str>,
     ) -> Option<ReportPayload> {
-        let domain = extract_domain(&req.url).filter(|detail| !detail.is_empty())?;
-        let player = if req.player == Some(Player::Unity) {
+        let domain = extract_domain(&request.url).filter(|detail| !detail.is_empty())?;
+        let player = if request.player == Some(Player::Unity) {
             Player::Unity
         } else {
             Player::AvPro
@@ -279,10 +286,10 @@ impl Reporter {
             url_domain: domain,
             player: player.as_str().to_owned(),
             stream_type: "vod".to_owned(),
-            url_path_hash_short: hash_short(&path_and_query(&req.url)),
-            video_id_hash_short: hash_short(&self.youtube_id(&req.url).unwrap_or_default()),
+            url_path_hash_short: hash_short(&path_and_query(&request.url)),
+            video_id_hash_short: hash_short(&self.youtube_id(&request.url).unwrap_or_default()),
             error_summary: truncate_chars(
-                &self.sanitize(error_summary.unwrap_or_default(), Some(&req.url)),
+                &self.sanitize(error_summary.unwrap_or_default(), Some(&request.url)),
                 MAX_SUMMARY_CHARS,
             ),
         })

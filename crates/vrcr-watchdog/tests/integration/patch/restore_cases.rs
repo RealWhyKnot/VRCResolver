@@ -144,7 +144,7 @@ fn restore_helper_moves_the_og_into_place() {
     assert!(restore_ytdlp_in_tools(
         &rig.tools,
         None,
-        &rig.ux(),
+        &rig.console(),
         &Log::disabled()
     ));
     assert_eq!(read(&rig.target), b"VANILLA");
@@ -163,7 +163,7 @@ fn restore_helper_fails_when_the_target_is_fully_locked() {
         .share_mode(0)
         .open(&rig.target)
         .unwrap_or_else(|error| panic!("{error}"));
-    let ok = restore_ytdlp_in_tools(&rig.tools, None, &rig.ux(), &Log::disabled());
+    let ok = restore_ytdlp_in_tools(&rig.tools, None, &rig.console(), &Log::disabled());
     drop(lock);
     assert!(!ok);
     assert!(rig.backup.is_file());
@@ -177,7 +177,7 @@ fn restore_helper_is_not_a_failure_when_the_target_is_not_ours() {
     assert!(restore_ytdlp_in_tools(
         &rig.tools,
         None,
-        &rig.ux(),
+        &rig.console(),
         &Log::disabled()
     ));
     assert_eq!(read(&rig.target), b"PATCHED");
@@ -189,7 +189,7 @@ fn restore_helper_fails_for_a_missing_directory() {
     assert!(!restore_ytdlp_in_tools(
         &rig.tools.join("does-not-exist"),
         None,
-        &rig.ux(),
+        &rig.console(),
         &Log::disabled()
     ));
 }

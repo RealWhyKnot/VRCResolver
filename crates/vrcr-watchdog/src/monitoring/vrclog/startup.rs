@@ -9,7 +9,7 @@ pub(super) struct Stall {
 
 impl VrcLogMonitor {
     pub(super) fn startup_deadline(&self, stall: &Stall) -> SystemTime {
-        let contacted = self.deps.relay_wedge.as_ref().is_some_and(|relay| {
+        let contacted = self.dependencies.relay_wedge.as_ref().is_some_and(|relay| {
             let observed_since = stall.at.checked_sub(POLL_INTERVAL * 2).unwrap_or(stall.at);
             relay.activity.get_since(&stall.url, observed_since)
         });
@@ -24,12 +24,12 @@ impl VrcLogMonitor {
                         Some("m3u8" | "mpd")
                     ))
         });
-        let window = if self.deps.silent_stall_window >= DEFAULT_SILENT_STALL_WINDOW
+        let window = if self.dependencies.silent_stall_window >= DEFAULT_SILENT_STALL_WINDOW
             && (contacted || direct_live)
         {
-            self.deps.silent_stall_window.max(STARTUP_GRACE)
+            self.dependencies.silent_stall_window.max(STARTUP_GRACE)
         } else {
-            self.deps.silent_stall_window
+            self.dependencies.silent_stall_window
         };
         stall.at + window
     }

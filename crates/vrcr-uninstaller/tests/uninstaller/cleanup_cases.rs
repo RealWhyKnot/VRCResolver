@@ -51,29 +51,29 @@ fn self_delete_only_removes_the_uninstaller_and_an_empty_folder() {
 
 #[test]
 fn install_files_merge_the_shipped_list_with_the_manifest() {
-    let rel = |part: &str| part.split('/').collect::<PathBuf>();
+    let relative = |part: &str| part.split('/').collect::<PathBuf>();
     let bare = install_files(None);
     assert_eq!(bare.len(), SHIPPED_FILES.len());
     for name in SHIPPED_FILES {
-        assert!(bare.contains(&rel(name)), "{name}");
+        assert!(bare.contains(&relative(name)), "{name}");
     }
     let manifest = "aa\t1\tVRCResolver.exe\naa\t2\tdata/extra/new.bin\naa\t3\t../outside.txt\naa\t4\tC:\\evil.txt\nbroken\n";
     let files = install_files(Some(manifest));
     assert_eq!(files.len(), SHIPPED_FILES.len() + 1);
-    assert!(files.contains(&rel("data/extra/new.bin")));
+    assert!(files.contains(&relative("data/extra/new.bin")));
     assert!(!files.iter().any(|path| {
         let text = path.to_string_lossy();
         text.contains("outside") || text.contains("evil")
     }));
     assert_eq!(
         install_subdirs(&files),
-        vec![rel("data/extra"), rel("data"), rel("tools")]
+        vec![relative("data/extra"), relative("data"), relative("tools")]
     );
 }
 
 #[test]
 fn extracted_into_a_shared_folder_only_our_files_go() {
-    let inst = full_install(&["data/extra.bin"]);
+    let installation = full_install(&["data/extra.bin"]);
     let user_files = [
         "holiday.jpg",
         "Projects/report.docx",
@@ -81,26 +81,29 @@ fn extracted_into_a_shared_folder_only_our_files_go() {
         "tools/other.exe",
     ];
     for name in user_files {
-        put(&inst.path.join(name), "mine");
+        put(&installation.path.join(name), "mine");
     }
     let fake = Fake::new();
     assert_eq!(
-        flow::run(&fake, &inst.exe, &roots()),
+        flow::run(&fake, &installation.exe, &roots()),
         EXIT_OK,
         "{}",
-        fake.errs()
+        fake.errors()
     );
 
     for name in user_files {
-        assert!(inst.path.join(name).is_file(), "{name} was deleted");
+        assert!(installation.path.join(name).is_file(), "{name} was deleted");
     }
     for name in SHIPPED_FILES.iter().chain(&["data/extra.bin"]) {
         if *name != "vrcresolver.Uninstaller.exe" {
-            assert!(!inst.path.join(name).exists(), "{name} was left behind");
+            assert!(
+                !installation.path.join(name).exists(),
+                "{name} was left behind"
+            );
         }
     }
     assert_eq!(
-        entries(&inst.path),
+        entries(&installation.path),
         vec![
             "Projects",
             "data",
@@ -109,30 +112,39 @@ fn extracted_into_a_shared_folder_only_our_files_go() {
             "vrcresolver.Uninstaller.exe"
         ]
     );
-    assert_eq!(fake.events().last(), Some(&self_delete_cmd(&inst)));
+    assert_eq!(
+        fake.events().last(),
+        Some(&self_delete_command(&installation))
+    );
     assert!(!fake.events().iter().any(|text| text.contains("rmdir /s")));
     assert!(fake.out().contains("[uninstall] remove-files removed=7"));
     assert_eq!(
         fake.out.borrow().last().cloned(),
         Some(format!(
             "VRCResolver uninstalled. Files it didn't install were left in {}.",
-            inst.path.display()
+            installation.path.display()
         ))
     );
 }
 
 #[test]
 fn a_folder_with_only_our_files_is_emptied_for_the_self_delete() {
-    let inst = full_install(&["data/extra/deep.bin"]);
+    let installation = full_install(&["data/extra/deep.bin"]);
     let fake = Fake::new();
     assert_eq!(
-        flow::run(&fake, &inst.exe, &roots()),
+        flow::run(&fake, &installation.exe, &roots()),
         EXIT_OK,
         "{}",
-        fake.errs()
+        fake.errors()
     );
-    assert_eq!(entries(&inst.path), vec!["vrcresolver.Uninstaller.exe"]);
-    assert_eq!(fake.events().last(), Some(&self_delete_cmd(&inst)));
+    assert_eq!(
+        entries(&installation.path),
+        vec!["vrcresolver.Uninstaller.exe"]
+    );
+    assert_eq!(
+        fake.events().last(),
+        Some(&self_delete_command(&installation))
+    );
     assert_eq!(
         fake.out.borrow().last().map(String::as_str),
         Some("VRCResolver uninstalled. The install folder will disappear in a moment.")
@@ -141,44 +153,50 @@ fn a_folder_with_only_our_files_is_emptied_for_the_self_delete() {
 
 #[test]
 fn manifest_paths_outside_the_install_folder_are_never_touched() {
-    let inst = full_install(&[]);
-    let outside = inst
+    let installation = full_install(&[]);
+    let outside = installation
         .path
         .parent()
         .map(|path| path.join("outside.txt"))
         .unwrap_or_default();
     put(&outside, "mine");
     put(
-        &inst.path.join("data/release-manifest.tsv"),
+        &installation.path.join("data/release-manifest.tsv"),
         "AAAA\t1\t../outside.txt\nAAAA\t1\tvrcresolver.exe\n",
     );
     let fake = Fake::new();
     assert_eq!(
-        flow::run(&fake, &inst.exe, &roots()),
+        flow::run(&fake, &installation.exe, &roots()),
         EXIT_OK,
         "{}",
-        fake.errs()
+        fake.errors()
     );
     assert!(outside.is_file());
-    assert_eq!(entries(&inst.path), vec!["vrcresolver.Uninstaller.exe"]);
+    assert_eq!(
+        entries(&installation.path),
+        vec!["vrcresolver.Uninstaller.exe"]
+    );
 }
 
 #[test]
 fn a_file_we_cannot_remove_is_reported_and_the_folder_stays() {
-    let inst = full_install(&[]);
+    let installation = full_install(&[]);
     let mut fake = Fake::new();
-    fake.locked = HashSet::from([inst.path.join("tools").join("yt-dlp.exe")]);
-    assert_eq!(flow::run(&fake, &inst.exe, &roots()), EXIT_ERRORS);
-    let errs = fake.errs();
-    assert!(errs.contains("[uninstall] could not remove"), "{errs}");
+    fake.locked = HashSet::from([installation.path.join("tools").join("yt-dlp.exe")]);
+    assert_eq!(flow::run(&fake, &installation.exe, &roots()), EXIT_ERRORS);
+    let errors = fake.errors();
+    assert!(errors.contains("[uninstall] could not remove"), "{errors}");
     assert!(
-        errs.contains("[uninstall] remove-files ERROR 1 file(s) could not be removed"),
-        "{errs}"
+        errors.contains("[uninstall] remove-files ERROR 1 file(s) could not be removed"),
+        "{errors}"
     );
-    assert!(inst.path.join("tools").join("yt-dlp.exe").is_file());
+    assert!(installation.path.join("tools").join("yt-dlp.exe").is_file());
     assert_eq!(
-        entries(&inst.path),
+        entries(&installation.path),
         vec!["tools", "vrcresolver.Uninstaller.exe"]
     );
-    assert_eq!(fake.events().last(), Some(&self_delete_cmd(&inst)));
+    assert_eq!(
+        fake.events().last(),
+        Some(&self_delete_command(&installation))
+    );
 }

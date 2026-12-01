@@ -151,7 +151,7 @@ fn vrchat_exit_restores_tools_so_the_next_start_sees_a_clean_stop() {
     let (session, events) = recording(PatchSession::new(
         Arc::clone(&patch_manager),
         &rig.state,
-        rig.ux(),
+        rig.console(),
     ));
     let watch = vrchat::spawn(Box::new(game.clone()), session, FAST).expect("watcher thread");
     game.exit_after_the_watcher_waits();
@@ -182,7 +182,7 @@ fn vrchat_relaunch_in_the_same_session_resumes_patching() {
     let (session, events) = recording(PatchSession::new(
         Arc::clone(&patch_manager),
         &rig.state,
-        rig.ux(),
+        rig.console(),
     ));
     let watch = vrchat::spawn(Box::new(game.clone()), session, FAST).expect("watcher thread");
     game.exit_after_the_watcher_waits();
@@ -266,7 +266,7 @@ fn the_watcher_never_restores_before_it_has_seen_vrchat_run() {
     let (session, events) = recording(PatchSession::new(
         Arc::clone(&patch_manager),
         &rig.state,
-        rig.ux(),
+        rig.console(),
     ));
     let watch = vrchat::spawn(Box::new(game), session, FAST).expect("watcher thread");
     assert!(events.recv_timeout(Duration::from_millis(100)).is_err());
@@ -334,7 +334,7 @@ fn a_single_failed_or_empty_snapshot_mid_session_keeps_the_patch() {
     let (session, events) = recording(PatchSession::new(
         Arc::clone(&patch_manager),
         &rig.state,
-        rig.ux(),
+        rig.console(),
     ));
     let watch = vrchat::spawn(game, session, FAST).expect("watcher thread");
     for _ in 0..12 {
@@ -391,7 +391,7 @@ fn the_watcher_gives_up_after_every_restore_retry_fails() {
 #[test]
 fn giving_up_on_a_restore_says_why_in_the_log() {
     let rig = Rig::new();
-    let session = PatchSession::new(rig.manager(), &rig.state, rig.ux());
+    let session = PatchSession::new(rig.manager(), &rig.state, rig.console());
     session.gave_up(vrchat::RETRIES);
     let output = rig.out.logs();
     assert!(

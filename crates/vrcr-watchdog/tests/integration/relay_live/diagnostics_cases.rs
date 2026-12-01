@@ -33,7 +33,7 @@ impl Upstream for Missing {
 async fn diagnostics_five_hundred_missing_segments_have_two_counted_lines_and_one_summary() {
     let upstream = Arc::new(Missing::default());
     let output = Capture::default();
-    let (dependencies, _, _) = deps(Arc::<Missing>::clone(&upstream), &output);
+    let (dependencies, _, _) = dependencies(Arc::<Missing>::clone(&upstream), &output);
     let mut config = RelayConfig::http(0);
     config.verbose = true;
     let server = RelayServer::start(config, dependencies)
@@ -41,7 +41,7 @@ async fn diagnostics_five_hundred_missing_segments_have_two_counted_lines_and_on
         .expect("relay");
     let target = upstream_url("missing", "seg_000001.ts");
     let path = play("dead", "seg_000001.ts", &format!("{target}?secret=value"));
-    let mut connection = Conn::open(server.port()).await;
+    let mut connection = Connection::open(server.port()).await;
     for _ in 0..500 {
         let reply = connection.get(&path).await;
         assert_eq!(reply.status, 404);
@@ -84,7 +84,7 @@ async fn diagnostics_five_hundred_missing_segments_have_two_counted_lines_and_on
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn diagnostics_refusals_and_http_parse_failures_have_ids_and_dispositions() {
     let harness = harness(None).await;
-    let mut connection = Conn::open(harness.server.port()).await;
+    let mut connection = Connection::open(harness.server.port()).await;
     connection
         .send("POST", "/play/refused/index.m3u8", &[])
         .await;
@@ -97,7 +97,7 @@ async fn diagnostics_refusals_and_http_parse_failures_have_ids_and_dispositions(
         )
         .await;
     assert_eq!(connection.reply(false).await.status, 403);
-    let mut malformed = Conn::open(harness.server.port()).await;
+    let mut malformed = Connection::open(harness.server.port()).await;
     malformed
         .stream
         .write_all(b"GET /private?secret=x HTTP/1.1\r\nbad header\r\n\r\n")
@@ -123,7 +123,7 @@ async fn diagnostics_verbose_completion_is_one_file_line_without_a_url() {
     let log_path = directory.path().join("relay.log");
     let script = Arc::new(Script::default());
     let output = Capture::default();
-    let (mut dependencies, _, _) = deps(Arc::<Script>::clone(&script), &output);
+    let (mut dependencies, _, _) = dependencies(Arc::<Script>::clone(&script), &output);
     dependencies.log = Log::to_file(&log_path);
     let log = dependencies.log.clone();
     let mut config = RelayConfig::http(0);
@@ -131,7 +131,7 @@ async fn diagnostics_verbose_completion_is_one_file_line_without_a_url() {
     let server = RelayServer::start(config, dependencies)
         .await
         .expect("relay");
-    let mut connection = Conn::open(server.port()).await;
+    let mut connection = Connection::open(server.port()).await;
     let target = upstream_url("full-1000", "seg.ts");
     let reply = connection.get(&play("verbose", "seg.ts", &target)).await;
     assert_eq!(reply.status, 200);
@@ -158,7 +158,7 @@ async fn diagnostics_verbose_completion_is_one_file_line_without_a_url() {
 
 async fn failed_status_logs(mode: &str) -> (Reply, String) {
     let harness = harness(None).await;
-    let mut connection = Conn::open(harness.server.port()).await;
+    let mut connection = Connection::open(harness.server.port()).await;
     let reply = connection
         .get(&play("rayed", "seg.ts", &upstream_url(mode, "seg.ts")))
         .await;
@@ -190,7 +190,7 @@ async fn diagnostics_upstream_status_failures_name_the_cf_ray_only_when_sent() {
 
 async fn disconnect_logs(mode: &str) -> String {
     let harness = harness(None).await;
-    let mut connection = Conn::open(harness.server.port()).await;
+    let mut connection = Connection::open(harness.server.port()).await;
     connection
         .send(
             "GET",

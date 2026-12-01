@@ -37,10 +37,10 @@ fn decode_entity(name: &str) -> Option<char> {
         "apos" => Some('\''),
         "nbsp" => Some('\u{A0}'),
         _ => {
-            let num = name.strip_prefix('#')?;
-            let code = match num.strip_prefix(['x', 'X']) {
+            let digits = name.strip_prefix('#')?;
+            let code = match digits.strip_prefix(['x', 'X']) {
                 Some(hex) => u32::from_str_radix(hex, 16).ok()?,
-                None => num.parse::<u32>().ok()?,
+                None => digits.parse::<u32>().ok()?,
             };
             char::from_u32(code)
         }

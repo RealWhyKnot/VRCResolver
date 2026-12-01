@@ -10,7 +10,7 @@ use vrcr_shared::win::{self, MemoryStatus, ProcessUsage};
 
 use crate::clock::Now;
 use crate::monitoring::heartbeat::format_uptime;
-use crate::stats::{Activity, PerfSnapshot, Series, Stats};
+use crate::stats::{Activity, PerformanceSnapshot, Series, Stats};
 
 pub const INTERVAL: Duration = Duration::from_secs(60);
 
@@ -71,53 +71,53 @@ fn push_usage(out: &mut String, usage: Option<&ProcessUsage>) {
     }
 }
 
-pub fn perf_line(
+pub fn performance_line(
     window: Duration,
-    snap: &mut PerfSnapshot,
+    snapshot: &mut PerformanceSnapshot,
     usage: Option<&ProcessUsage>,
     cpu: Option<f64>,
 ) -> String {
     let mut text = format!("[perf] window={}s", window.as_secs());
-    if snap.relay_requests > 0 {
+    if snapshot.relay_requests > 0 {
         let _ = write!(
             text,
             " relay_req={} relay_err={} relay_mib={}",
-            snap.relay_requests,
-            snap.relay_errors,
-            mib(snap.relay_bytes)
+            snapshot.relay_requests,
+            snapshot.relay_errors,
+            mib(snapshot.relay_bytes)
         );
     }
-    if !snap.hitch_reasons.is_empty() {
+    if !snapshot.hitch_reasons.is_empty() {
         let _ = write!(
             text,
             " hitches={}",
-            crate::diagnostics::counts(&snap.hitch_reasons)
+            crate::diagnostics::counts(&snapshot.hitch_reasons)
         );
     }
-    if !snap.upstream_statuses.is_empty() {
+    if !snapshot.upstream_statuses.is_empty() {
         let _ = write!(
             text,
             " statuses={}",
-            crate::diagnostics::counts(&snap.upstream_statuses)
+            crate::diagnostics::counts(&snapshot.upstream_statuses)
         );
     }
-    push_spread(&mut text, "seg_header_ms", &mut snap.segment_header);
-    push_spread(&mut text, "seg_total_ms", &mut snap.segment_total);
-    push_spread(&mut text, "manifest_ms", &mut snap.manifest_total);
-    if snap.resolves > 0 {
-        let _ = write!(text, " resolves={}", snap.resolves);
+    push_spread(&mut text, "seg_header_ms", &mut snapshot.segment_header);
+    push_spread(&mut text, "seg_total_ms", &mut snapshot.segment_total);
+    push_spread(&mut text, "manifest_ms", &mut snapshot.manifest_total);
+    if snapshot.resolves > 0 {
+        let _ = write!(text, " resolves={}", snapshot.resolves);
         for (key, count) in [
-            ("cached", snap.resolves_cached),
-            ("fallback", snap.resolves_fallback),
-            ("failed", snap.resolves_failed),
+            ("cached", snapshot.resolves_cached),
+            ("fallback", snapshot.resolves_fallback),
+            ("failed", snapshot.resolves_failed),
         ] {
             if count > 0 {
                 let _ = write!(text, " {key}={count}");
             }
         }
     }
-    push_spread(&mut text, "resolve_ms", &mut snap.resolve_ms);
-    push_spread(&mut text, "mesh_rtt_ms", &mut snap.mesh_rtt);
+    push_spread(&mut text, "resolve_ms", &mut snapshot.resolve_ms);
+    push_spread(&mut text, "mesh_rtt_ms", &mut snapshot.mesh_rtt);
     if let Some(value) = cpu {
         let _ = write!(text, " cpu={value:.1}%");
     }
@@ -241,7 +241,7 @@ impl Phases {
     }
 }
 
-pub struct PerfReporter {
+pub struct PerformanceReporter {
     pub stats: Arc<Stats>,
     pub cores: usize,
     pub now: Now,
@@ -254,7 +254,7 @@ struct Mark {
     cpu_100ns: Option<u64>,
 }
 
-impl PerfReporter {
+impl PerformanceReporter {
     pub fn spawn(self: Arc<Self>, interval: Duration, cancel: CancellationToken) -> JoinHandle<()> {
         tokio::spawn(async move {
             let mut mark = Mark {
@@ -278,8 +278,8 @@ impl PerfReporter {
     fn tick(&self, previous: Mark) -> Mark {
         let at = Instant::now();
         let usage = win::process_usage();
-        let mut snap = self.stats.perf.take();
-        if snap.is_active() {
+        let mut snapshot = self.stats.performance.take();
+        if snapshot.is_active() {
             let cpu = match (previous.cpu_100ns, usage) {
                 (Some(before), Some(process_usage)) => cpu_percent(
                     before,
@@ -289,8 +289,12 @@ impl PerfReporter {
                 ),
                 _ => None,
             };
-            self.log
-                .line(&perf_line(at - previous.at, &mut snap, usage.as_ref(), cpu));
+            self.log.line(&performance_line(
+                at - previous.at,
+                &mut snapshot,
+                usage.as_ref(),
+                cpu,
+            ));
         }
         Mark {
             at,

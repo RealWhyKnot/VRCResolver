@@ -29,10 +29,10 @@ impl Scratch {
     }
 }
 
-fn pattern(len: usize, mul: usize) -> Vec<u8> {
+fn pattern(len: usize, multiplier: usize) -> Vec<u8> {
     (0..len)
         .map(|index| {
-            u8::try_from((index * mul) & 0xFF).expect("masked fixture value fits one byte")
+            u8::try_from((index * multiplier) & 0xFF).expect("masked fixture value fits one byte")
         })
         .collect()
 }

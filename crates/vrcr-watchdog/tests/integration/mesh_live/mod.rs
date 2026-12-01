@@ -3,13 +3,13 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use crate::common::mesh::{
-    Conn, MEDIA, Mode, Options, Server, client_for, client_in, fixed_backoff, handler, policy,
-    wait_until,
+    Connection, MEDIA, Mode, Options, Server, client_for, client_in, fixed_backoff, handler,
+    policy, wait_until,
 };
 use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::time::Instant;
-use vrcr_shared::console::Ux;
+use vrcr_shared::console::Console;
 use vrcr_shared::log::Log;
 use vrcr_shared::wire::{ResolveRequest, action, fallback, feature, feedback};
 use vrcr_watchdog::ipc::{Feedback, Ipc, Mesh, MeshResult};
@@ -73,7 +73,7 @@ async fn connected(server: &Server) -> crate::common::mesh::TestClient {
 }
 
 async fn ipc_round_trip(client: &MeshClient, line: &str) -> Value {
-    let ipc = Ipc::builder(Arc::new(client.clone()), Ux::sink(), Log::disabled()).build();
+    let ipc = Ipc::builder(Arc::new(client.clone()), Console::sink(), Log::disabled()).build();
     let (mut client_end, mut server_end) = tokio::io::duplex(1 << 20);
     client_end
         .write_all(format!("{line}\n").as_bytes())

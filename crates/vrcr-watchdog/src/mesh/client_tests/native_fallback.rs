@@ -160,11 +160,11 @@ impl Mesh for CountingMesh {
     fn is_connected(&self) -> bool {
         true
     }
-    async fn resolve(&self, req: &ResolveRequest, _: Instant) -> Result<MeshResult, String> {
+    async fn resolve(&self, request: &ResolveRequest, _: Instant) -> Result<MeshResult, String> {
         self.0.fetch_add(1, Ordering::SeqCst);
         let response = ResolveResponse {
             action: action::RESOLVED.to_owned(),
-            id: req.id.clone(),
+            id: request.id.clone(),
             url: Some("https://cdn.example.org/v.m3u8".to_owned()),
             ..ResolveResponse::default()
         };
@@ -204,7 +204,7 @@ async fn welcome_list_reaches_the_ipc_fast_path_and_a_later_welcome_lifts_it() {
     let mesh = Arc::new(CountingMesh::default());
     let ipc = crate::ipc::Ipc::builder(
         Arc::clone(&mesh),
-        harness.client.inner.ux.clone(),
+        harness.client.inner.console.clone(),
         Log::disabled(),
     )
     .native_fallback(harness.client.native_fallback())

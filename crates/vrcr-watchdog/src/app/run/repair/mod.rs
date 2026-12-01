@@ -45,7 +45,7 @@ impl SetupState {
 }
 
 struct Repair {
-    ux: Ux,
+    console: Console,
     hosts: Arc<HostsManager>,
     ports: Arc<RelayPortManager>,
     state_root: PathBuf,
@@ -54,7 +54,7 @@ struct Repair {
 }
 
 pub(super) fn command(
-    ux: Ux,
+    console: Console,
     hosts: Arc<HostsManager>,
     ports: Arc<RelayPortManager>,
     state_root: &Path,
@@ -63,7 +63,7 @@ pub(super) fn command(
 ) -> Action {
     let runtime = Handle::current();
     let repair = Arc::new(Repair {
-        ux,
+        console,
         hosts,
         ports,
         state_root: state_root.to_path_buf(),
@@ -79,7 +79,7 @@ impl Repair {
             return;
         }
         if !self.state.start() {
-            self.ux
+            self.console
                 .notice(Color::Gray, "Video setup is already running.");
             return;
         }
@@ -91,9 +91,9 @@ impl Repair {
                 Ok(reported) => reported,
                 Err(error) => {
                     repair
-                        .ux
+                        .console
                         .log_error(Component::Terminal, &panic_text(&error));
-                    repair.ux.notice(
+                    repair.console.notice(
                         Color::Red,
                         "Couldn't finish the repair. Type repair to be asked again.",
                     );
@@ -110,21 +110,26 @@ impl Repair {
             &self.hosts,
             true,
             &self.state.closing,
-            &|changes| permission::ask(changes, &self.state.closing, &self.ux),
-            &self.ux,
+            &|changes| permission::ask(changes, &self.state.closing, &self.console),
+            &self.console,
             |approve| {
                 let host = WindowsTlsHost::current().map_err(|error| {
-                    self.ux.log_warn(Component::Relay, &error.to_string());
+                    self.console.log_warn(Component::Relay, &error.to_string());
                     SetupError::Failed
                 })?;
-                RelayTls::new(&host, &self.state_root, self.ux.clone(), clock::system())
-                    .with_permission(approve)
-                    .repair_trust(self.ports.current_port())
+                RelayTls::new(
+                    &host,
+                    &self.state_root,
+                    self.console.clone(),
+                    clock::system(),
+                )
+                .with_permission(approve)
+                .repair_trust(self.ports.current_port())
             },
         );
         if !self.state.closing.is_cancelled() {
             report(
-                &self.ux,
+                &self.console,
                 hosts,
                 certificate,
                 wrapper,
@@ -136,7 +141,7 @@ impl Repair {
 }
 
 fn report(
-    ux: &Ux,
+    console: &Console,
     hosts: Result<bool, SetupError>,
     certificate: Result<bool, SetupError>,
     wrapper: Option<bool>,
@@ -147,33 +152,37 @@ fn report(
         Ok(true) => fixed.push("Videos from this PC can now play in public worlds."),
         Ok(false) => {}
         Err(SetupError::Declined) => {
-            ux.event(vrcr_shared::console::Notice::HostsPermissionDeclined)
+            console.event(vrcr_shared::console::Notice::HostsPermissionDeclined)
         }
-        Err(SetupError::Failed) => ux.event(vrcr_shared::console::Notice::HostsSetupIncomplete),
+        Err(SetupError::Failed) => {
+            console.event(vrcr_shared::console::Notice::HostsSetupIncomplete)
+        }
     }
     match certificate {
         Ok(true) => fixed.push("Secure video is now set up."),
         Ok(false) => {}
         Err(SetupError::Declined) => {
-            ux.event(vrcr_shared::console::Notice::SecurePermissionDeclined)
+            console.event(vrcr_shared::console::Notice::SecurePermissionDeclined)
         }
-        Err(SetupError::Failed) => ux.event(vrcr_shared::console::Notice::SecureSetupIncomplete),
+        Err(SetupError::Failed) => {
+            console.event(vrcr_shared::console::Notice::SecureSetupIncomplete)
+        }
     }
     match wrapper {
         Some(true) => fixed.push("VRCResolver is connected to VRChat's video player again."),
         Some(false) => {}
-        None => ux.notice(
+        None => console.notice(
             Color::Yellow,
             "Couldn't reconnect to VRChat's video player. Type repair again after the video stops.",
         ),
     }
     if !fixed.is_empty() {
-        ux.notice(Color::White, &fixed.join(" "));
+        console.notice(Color::White, &fixed.join(" "));
     } else if hosts.is_ok() && certificate.is_ok() && wrapper.is_some() {
-        ux.notice(Color::Gray, "There's nothing to repair.");
+        console.notice(Color::Gray, "There's nothing to repair.");
     }
     if certificate == Ok(true) && needs_restart {
-        ux.notice(
+        console.notice(
             Color::Gray,
             "Restart VRCResolver to use secure video playback.",
         );

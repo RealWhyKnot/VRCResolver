@@ -11,8 +11,8 @@ use http::header::HeaderValue;
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 use url::Url;
-use vrcr_shared::b64;
-use vrcr_shared::console::Ux;
+use vrcr_shared::base64_url;
+use vrcr_shared::console::Console;
 use vrcr_shared::first_party::FirstPartyPolicy;
 use vrcr_shared::log::Log;
 use vrcr_watchdog::relay::activity::play_id;
@@ -42,9 +42,9 @@ fn policy() -> FirstPartyPolicy {
     FirstPartyPolicy::default()
 }
 
-fn capture_ux() -> (Ux, Capture) {
+fn capture_console() -> (Console, Capture) {
     let out = Capture::default();
-    (out.ux(), out)
+    (out.console(), out)
 }
 
 fn read(dir: &TempDir, name: &str) -> String {
@@ -59,7 +59,10 @@ fn proxy(url: &str, name: &str) -> String {
         .unwrap_or_else(|error| panic!("{error}"))
         .to_string();
     let ns = hex::encode(&Sha256::digest(normalized.as_bytes())[..8]);
-    format!("proxy/{ns}/{name}?target={}", b64::encode(&normalized))
+    format!(
+        "proxy/{ns}/{name}?target={}",
+        base64_url::encode(&normalized)
+    )
 }
 
 const SEG1: &str =
@@ -138,10 +141,10 @@ fn chunked(
 }
 
 fn stream_localize(input: &[u8], size: usize, max: u64) -> (String, manifest::LocalizeResult) {
-    let rt = tokio::runtime::Builder::new_current_thread()
+    let runtime = tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap_or_else(|error| panic!("{error}"));
-    rt.block_on(async {
+    runtime.block_on(async {
         let mut out: Vec<u8> = Vec::new();
         let localize_result = localize_stream(&policy(), chunked(input, size), &mut out, max)
             .await

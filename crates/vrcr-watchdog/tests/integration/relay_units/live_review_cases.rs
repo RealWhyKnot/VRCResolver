@@ -195,7 +195,7 @@ fn live_hundred_thousand_segments_and_resource_limits() {
 #[test]
 fn live_trim_notices_and_slow_hitches_are_bounded_per_stream() {
     let detector = HitchDetector::new();
-    let (ux, output) = capture_ux();
+    let (console, output) = capture_console();
     let log = Log::disabled();
     log.set_dev_console(true);
     let mut timing = sample(
@@ -217,7 +217,7 @@ fn live_trim_notices_and_slow_hitches_are_bounded_per_stream() {
     });
     timing.bytes_out = 31_000;
     for reload in 0..50 {
-        detector.record(&timing, utc(reload * 5), &ux, &log);
+        detector.record(&timing, utc(reload * 5), &console, &log);
     }
     let text = output.logs();
     assert_eq!(text.matches("playlist trimmed").count(), 1);
@@ -226,22 +226,22 @@ fn live_trim_notices_and_slow_hitches_are_bounded_per_stream() {
     assert!(!text.contains("[warn] playlist trimmed"));
     assert!(!text.contains("private/path"));
     assert!(!text.contains("secret"));
-    detector.record(&timing, utc(600), &ux, &log);
+    detector.record(&timing, utc(600), &console, &log);
     assert_eq!(output.logs().matches("playlist trimmed").count(), 2);
     timing.media.as_mut().expect("media").bytes += 2_000_000;
-    detector.record(&timing, utc(601), &ux, &log);
+    detector.record(&timing, utc(601), &console, &log);
     timing.media.as_mut().expect("media").kept = 30;
-    detector.record(&timing, utc(602), &ux, &log);
+    detector.record(&timing, utc(602), &console, &log);
     assert_eq!(output.logs().matches("playlist trimmed").count(), 4);
     timing.local_path = "/play/another/index.m3u8".to_owned();
-    detector.record(&timing, utc(603), &ux, &log);
+    detector.record(&timing, utc(603), &console, &log);
     assert_eq!(output.logs().matches("playlist trimmed").count(), 5);
     timing.total_ms = 10;
     timing.bytes_out = 5_600_000;
     timing.media.as_mut().expect("media").kept = 2880;
     timing.media.as_mut().expect("media").untrimmed = "budget";
     for reload in 0..50 {
-        detector.record(&timing, utc(1000 + reload * 5), &ux, &log);
+        detector.record(&timing, utc(1000 + reload * 5), &console, &log);
     }
     assert_eq!(output.logs().matches("large-media-playlist").count(), 5);
     assert_eq!(output.logs().matches("untrimmed=budget").count(), 5);

@@ -2,7 +2,7 @@ use super::*;
 
 #[test]
 fn history_store_persists_the_input_history() {
-    let dir = tmp();
+    let dir = temporary_directory();
     let store = HistoryStore::new(dir.path());
     store.record_command(" status ");
     store.record_command("status");
@@ -16,7 +16,7 @@ fn history_store_persists_the_input_history() {
 
 #[test]
 fn input_history_ignores_an_oversized_file_and_keeps_the_tail() {
-    let dir = tmp();
+    let dir = temporary_directory();
     let store = HistoryStore::new(dir.path());
     let many: String = (0..250).map(|index| format!("cmd{index}\n\n")).collect();
     fs::write(store.history_path(), many).unwrap_or_else(|error| panic!("{error}"));

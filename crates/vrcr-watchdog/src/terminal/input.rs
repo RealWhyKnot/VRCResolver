@@ -40,9 +40,9 @@ impl InputBuffer {
         self.cursor >= self.buffer.len()
     }
 
-    pub fn append(&mut self, ch: char) {
+    pub fn append(&mut self, character: char) {
         if self.buffer.len() < MAX_INPUT_CHARS {
-            self.buffer.insert(self.cursor, ch);
+            self.buffer.insert(self.cursor, character);
             self.cursor += 1;
         }
         self.history_cursor = self.history.len();

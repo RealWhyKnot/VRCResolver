@@ -6,7 +6,7 @@ async fn playback_contract_redirected_child_outside_proxy_uses_final_origin() {
     let origin = stub_origin().await;
     let hosts = [("us1.vrcresolver.com", origin.addr)];
     let upstream = ReqwestUpstream::with_overrides(tls(), &hosts).expect("upstream");
-    let (dependencies, _, _) = deps(Arc::new(upstream), &Capture::default());
+    let (dependencies, _, _) = dependencies(Arc::new(upstream), &Capture::default());
     let server = RelayServer::start(RelayConfig::http(0), dependencies)
         .await
         .expect("relay");
@@ -16,7 +16,7 @@ async fn playback_contract_redirected_child_outside_proxy_uses_final_origin() {
         "index.m3u8",
         &format!("{base}/api/proxy/redirect/outside.m3u8"),
     );
-    let mut player = Conn::open(server.port()).await;
+    let mut player = Connection::open(server.port()).await;
     player
         .send(
             "GET",
@@ -70,7 +70,7 @@ async fn playback_contract_unchanged_media_keeps_origin_revalidation() {
     let origin = stub_origin().await;
     let upstream = ReqwestUpstream::with_overrides(tls(), &[("us1.vrcresolver.com", origin.addr)])
         .expect("upstream");
-    let (dependencies, _, _) = deps(Arc::new(upstream), &Capture::default());
+    let (dependencies, _, _) = dependencies(Arc::new(upstream), &Capture::default());
     let server = RelayServer::start(RelayConfig::http(0), dependencies)
         .await
         .expect("relay");
@@ -79,7 +79,7 @@ async fn playback_contract_unchanged_media_keeps_origin_revalidation() {
         origin.addr.port()
     );
     let path = play("media-validator", "video.mp4", &target);
-    let mut player = Conn::open(server.port()).await;
+    let mut player = Connection::open(server.port()).await;
     let original = player.get(&path).await;
     let validator = original.header("etag").expect("origin validator");
     assert_eq!(
@@ -103,7 +103,7 @@ async fn playback_contract_raw_ranges_cannot_validate_transformed_full_playlist(
     let origin = stub_origin().await;
     let upstream = ReqwestUpstream::with_overrides(tls(), &[("us1.vrcresolver.com", origin.addr)])
         .expect("upstream");
-    let (dependencies, _, _) = deps(Arc::new(upstream), &Capture::default());
+    let (dependencies, _, _) = dependencies(Arc::new(upstream), &Capture::default());
     let server = RelayServer::start(RelayConfig::http(0), dependencies)
         .await
         .expect("relay");
@@ -112,7 +112,7 @@ async fn playback_contract_raw_ranges_cannot_validate_transformed_full_playlist(
         origin.addr.port()
     );
     let path = play("conditional", "index.m3u8", &target);
-    let mut player = Conn::open(server.port()).await;
+    let mut player = Connection::open(server.port()).await;
     let full = b"#EXTM3U\n#EXTINF:2,\nseg.ts?q=fixture\n#EXT-X-ENDLIST\n";
     let mut stored = Vec::new();
     for (range, start, end) in [("bytes=0-15", 0, 15), ("bytes=16-", 16, full.len() - 1)] {
@@ -203,7 +203,7 @@ fn playlist_child(manifest: &[u8]) -> &str {
         .expect("playlist URI")
 }
 
-async fn follow_ranged_playlist(client: &mut Conn, path: &str, playlist: Reply) {
+async fn follow_ranged_playlist(client: &mut Connection, path: &str, playlist: Reply) {
     let manifest = std::str::from_utf8(&playlist.body).expect("ranged playlist");
     let segments = manifest
         .lines()

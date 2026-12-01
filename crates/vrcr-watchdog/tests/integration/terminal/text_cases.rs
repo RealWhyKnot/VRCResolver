@@ -47,21 +47,24 @@ fn widths_and_ages_match_the_original_formatting() {
     assert_eq!(console_width(Some(121)), 120);
     assert_eq!(usable_width(120), 118);
     assert_eq!(usable_width(5), 20);
-    assert_eq!(describe_age(None, t0()), "not yet");
+    assert_eq!(describe_age(None, start_time()), "not yet");
     assert_eq!(
-        describe_age(Some(t0() + Duration::from_secs(5)), t0()),
+        describe_age(Some(start_time() + Duration::from_secs(5)), start_time()),
         "now"
     );
     assert_eq!(
-        describe_age(Some(t0() - Duration::from_secs(59)), t0()),
+        describe_age(Some(start_time() - Duration::from_secs(59)), start_time()),
         "59s ago"
     );
     assert_eq!(
-        describe_age(Some(t0() - Duration::from_secs(61)), t0()),
+        describe_age(Some(start_time() - Duration::from_secs(61)), start_time()),
         "1m ago"
     );
     assert_eq!(
-        describe_age(Some(t0() - Duration::from_secs(500 * 3600)), t0()),
+        describe_age(
+            Some(start_time() - Duration::from_secs(500 * 3600)),
+            start_time()
+        ),
         "99h ago"
     );
 }

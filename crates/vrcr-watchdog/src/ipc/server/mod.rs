@@ -5,7 +5,7 @@ use tokio::time::Instant;
 
 use tokio::io::{AsyncRead, AsyncWrite};
 use vrcr_shared::budget::retry;
-use vrcr_shared::console::{Component, Outcome, ResolveStatus, Ux};
+use vrcr_shared::console::{Component, Console, Outcome, ResolveStatus};
 use vrcr_shared::first_party::FirstPartyPolicy;
 use vrcr_shared::log::Log;
 use vrcr_shared::logutil::{bare_host, sanitize_for_console};
@@ -17,7 +17,7 @@ use vrcr_shared::wire::{
     fallback, feedback, og_reason,
 };
 
-use super::framing::{self, cid_suffix};
+use super::framing::{self, correlation_id_suffix};
 use super::{Feedback, Mesh, MeshResult, caller_opted_into_v2};
 use crate::emitted::{EmittedUrls, Origin};
 use crate::health::{self, HealthGate, Transition};
@@ -152,7 +152,7 @@ impl<M: Mesh> IpcBuilder<M> {
 
 pub struct Ipc<M: Mesh> {
     mesh: Arc<M>,
-    ux: Ux,
+    console: Console,
     log: Log,
     cache: Option<Arc<ResolveCache>>,
     hint: Option<Arc<OgFallbackHint>>,
@@ -181,11 +181,11 @@ impl Failure {
 }
 
 impl<M: Mesh> Ipc<M> {
-    pub fn builder(mesh: Arc<M>, ux: Ux, log: Log) -> IpcBuilder<M> {
+    pub fn builder(mesh: Arc<M>, console: Console, log: Log) -> IpcBuilder<M> {
         IpcBuilder {
             ipc: Ipc {
                 mesh,
-                ux,
+                console,
                 log,
                 cache: None,
                 hint: None,
@@ -255,8 +255,8 @@ impl<M: Mesh> Ipc<M> {
         } else {
             serde_json::from_str::<Option<ResolveRequest>>(&text)
         };
-        let req = match parsed {
-            Ok(Some(req)) if !req.url.is_empty() => req,
+        let request = match parsed {
+            Ok(Some(request)) if !request.url.is_empty() => request,
             other => {
                 let reason = match other {
                     Err(_) => "request_parse_failed",
@@ -268,11 +268,11 @@ impl<M: Mesh> Ipc<M> {
                 return;
             }
         };
-        self.resolve(pipe, req, started).await;
+        self.resolve(pipe, request, started).await;
     }
 
     fn ingress_failure(&self, id: &str, started: Instant, bytes: usize, reason: &str, sent: &str) {
-        self.ux.log_write(Component::Ipc, &format!("resolve failed req={id} kind=resolve host=unknown status=unknown elapsed_ms={} bytes=0 read_bytes={bytes} retry=false sent={sent} reason={reason}", started.elapsed().as_millis()));
+        self.console.log_write(Component::Ipc, &format!("resolve failed req={id} kind=resolve host=unknown status=unknown elapsed_ms={} bytes=0 read_bytes={bytes} retry=false sent={sent} reason={reason}", started.elapsed().as_millis()));
     }
 
     pub fn handle_wrapper_event(&self, event_notify: &WrapperEventNotify) {
@@ -291,16 +291,16 @@ impl<M: Mesh> Ipc<M> {
             bare_host(url)
         };
         let reason = sanitize_for_console(event_notify.reason.as_deref().unwrap_or("?"), 32);
-        if let Some(msg) = event_notify
+        if let Some(message) = event_notify
             .public_message
             .as_deref()
             .filter(|message| !message.is_empty())
         {
-            self.ux.skipped(&host, &reason, Some(msg));
-            self.ux
-                .log_warn(Component::Wrapper, &sanitize_for_console(msg, 160));
+            self.console.skipped(&host, &reason, Some(message));
+            self.console
+                .log_warn(Component::Wrapper, &sanitize_for_console(message, 160));
         }
-        self.ux.wrapper_fallback(
+        self.console.wrapper_fallback(
             &host,
             &reason,
             u64::try_from(event_notify.elapsed_ms).unwrap_or(0),
@@ -379,7 +379,7 @@ impl<M: Mesh> Ipc<M> {
             } else {
                 "VRChat's own yt-dlp couldn't load it either."
             };
-            self.ux
+            self.console
                 .video(vrcr_shared::console::VideoStatus::Failed, &host, message);
         }
         let suffix = match reason.as_str() {
@@ -389,7 +389,7 @@ impl<M: Mesh> Ipc<M> {
             "sign_in_required" => " (auth gate)",
             _ => "",
         };
-        self.ux.log_warn(
+        self.console.log_warn(
             Component::Wrapper,
             &format!(
                 "!! og also failed {host} reason={reason} exit={}{suffix}",
@@ -397,7 +397,7 @@ impl<M: Mesh> Ipc<M> {
             ),
         );
         if newly_blocked {
-            self.ux.log_warn(
+            self.console.log_warn(
                 Component::Wrapper,
                 &format!(
                     "VRChat's own resolver is blocked on this {host} link for {} min",
@@ -434,8 +434,9 @@ impl<M: Mesh> Ipc<M> {
 
     #[cfg(windows)]
     async fn accept_loop(self: Arc<Self>, pipe_name: String) {
-        let Some(sddl) = startup::pipe_security(super::pipe::current_user_sid(), &self.ux) else {
-            self.ux.log_error(
+        let Some(sddl) = startup::pipe_security(super::pipe::current_user_sid(), &self.console)
+        else {
+            self.console.log_error(
                 Component::Ipc,
                 &format!(
                     "pipe {pipe_name} not started: no access rules for it, so VRChat's video player can't reach VRCResolver"
@@ -453,7 +454,7 @@ impl<M: Mesh> Ipc<M> {
                 Ok(pipe_server) => pipe_server,
                 Err(error) => {
                     if let Some(count) = create_failures.failed(Instant::now()) {
-                        self.ux
+                        self.console
                             .log_warn(Component::Ipc, &startup::create_failure_line(count, &error));
                     }
                     tokio::time::sleep(Duration::from_secs(1)).await;
@@ -468,7 +469,7 @@ impl<M: Mesh> Ipc<M> {
             }
             if let Err(error) = server.connect().await {
                 if let Some(count) = connect_failures.failed(Instant::now()) {
-                    self.ux.log_warn(
+                    self.console.log_warn(
                         Component::Ipc,
                         &startup::connect_failure_line(count, &error),
                     );

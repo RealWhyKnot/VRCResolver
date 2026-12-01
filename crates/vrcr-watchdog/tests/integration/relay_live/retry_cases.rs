@@ -78,8 +78,11 @@ fn origin(
     })
 }
 
-fn timed_deps(origin: &Arc<FailingOrigin>, output: &Capture) -> (RelayDeps, Arc<AtomicU64>) {
-    let (mut dependencies, _, _) = deps(Arc::<FailingOrigin>::clone(origin), output);
+fn timed_dependencies(
+    origin: &Arc<FailingOrigin>,
+    output: &Capture,
+) -> (RelayDependencies, Arc<AtomicU64>) {
+    let (mut dependencies, _, _) = dependencies(Arc::<FailingOrigin>::clone(origin), output);
     let clock = Arc::new(AtomicU64::new(0));
     let tick = Arc::clone(&clock);
     dependencies.now = Arc::new(move || {
@@ -93,7 +96,7 @@ fn timed_deps(origin: &Arc<FailingOrigin>, output: &Capture) -> (RelayDeps, Arc<
     dependencies.stats.playback.resolving(
         &request,
         SystemTime::UNIX_EPOCH - Duration::from_secs(1),
-        &dependencies.ux,
+        &dependencies.console,
     );
     dependencies
         .stats
@@ -114,7 +117,7 @@ fn timed_deps(origin: &Arc<FailingOrigin>, output: &Capture) -> (RelayDeps, Arc<
                 bytes: 100,
             },
             SystemTime::UNIX_EPOCH,
-            &dependencies.ux,
+            &dependencies.console,
         );
     }
     (dependencies, clock)
@@ -128,7 +131,7 @@ async fn retry_five_hundred_player_requests_use_one_upstream_call_per_window() {
     ] {
         let upstream = origin(status, after, reason, b"");
         let output = Capture::default();
-        let (dependencies, clock) = timed_deps(&upstream, &output);
+        let (dependencies, clock) = timed_dependencies(&upstream, &output);
         dependencies
             .stats
             .playback
@@ -143,7 +146,7 @@ async fn retry_five_hundred_player_requests_use_one_upstream_call_per_window() {
         };
         let target = upstream_url("dead", file);
         let path = play("cooldown", file, &target);
-        let mut client = Conn::open(server.port()).await;
+        let mut client = Connection::open(server.port()).await;
         for index in 0..500 {
             clock.store(index * (window / 500), Ordering::SeqCst);
             let reply = client.get(&path).await;
@@ -177,7 +180,7 @@ async fn retry_five_hundred_player_requests_use_one_upstream_call_per_window() {
 async fn retry_suppression_reports_exact_counts_in_existing_feedback_detail() {
     let upstream = origin(503, Some("30"), None, b"");
     let output = Capture::default();
-    let (mut dependencies, _) = timed_deps(&upstream, &output);
+    let (mut dependencies, _) = timed_dependencies(&upstream, &output);
     let stats = Arc::clone(&dependencies.stats);
     let reports = Arc::new(Mutex::new(Vec::<serde_json::Value>::new()));
     let messages = Arc::clone(&reports);
@@ -206,7 +209,7 @@ async fn retry_suppression_reports_exact_counts_in_existing_feedback_detail() {
         .await
         .expect("relay");
     let path = play("reports", "seg.ts", &upstream_url("dead", "seg.ts"));
-    let mut client = Conn::open(server.port()).await;
+    let mut client = Connection::open(server.port()).await;
     for _ in 0..500 {
         assert_eq!(client.get(&path).await.status, 503);
     }
@@ -230,12 +233,12 @@ async fn retry_suppression_reports_exact_counts_in_existing_feedback_detail() {
 async fn retry_generation_burst_success_and_ranges_remain_independent() {
     let upstream = origin(502, None, None, b"generation failed");
     let output = Capture::default();
-    let (dependencies, clock) = timed_deps(&upstream, &output);
+    let (dependencies, clock) = timed_dependencies(&upstream, &output);
     let server = RelayServer::start(RelayConfig::http(0), dependencies)
         .await
         .expect("relay");
     let path = play("burst", "seg.ts", &upstream_url("dead", "seg.ts"));
-    let mut client = Conn::open(server.port()).await;
+    let mut client = Connection::open(server.port()).await;
     for index in 0..132 {
         clock.store(index * 38, Ordering::SeqCst);
         let reply = client.get(&path).await;
@@ -286,7 +289,7 @@ async fn retry_concurrent_requests_share_the_failure_and_retirement_is_once_per_
     ] {
         let upstream = origin(503, Some("30"), header, body);
         let output = Capture::default();
-        let (mut dependencies, clock) = timed_deps(&upstream, &output);
+        let (mut dependencies, clock) = timed_dependencies(&upstream, &output);
         let invalidations = Arc::new(Mutex::new(Vec::<String>::new()));
         let removed = Arc::clone(&invalidations);
         dependencies.recovery.invalidate = Some(Arc::new(move |url| {
@@ -307,7 +310,7 @@ async fn retry_concurrent_requests_share_the_failure_and_retirement_is_once_per_
         };
         stats
             .playback
-            .resolving(&request, SystemTime::UNIX_EPOCH, &dependencies.ux);
+            .resolving(&request, SystemTime::UNIX_EPOCH, &dependencies.console);
         stats.playback.resolved(
             &request,
             &vrcr_shared::wire::ResolveResponse {
@@ -322,7 +325,7 @@ async fn retry_concurrent_requests_share_the_failure_and_retirement_is_once_per_
                 bytes: 100,
             },
             SystemTime::UNIX_EPOCH,
-            &dependencies.ux,
+            &dependencies.console,
         );
         dependencies
             .stats
@@ -335,7 +338,7 @@ async fn retry_concurrent_requests_share_the_failure_and_retirement_is_once_per_
         for _ in 0..20 {
             let path = play("retired", "index.m3u8", &target);
             let port = server.port();
-            tasks.spawn(async move { Conn::open(port).await.get(&path).await });
+            tasks.spawn(async move { Connection::open(port).await.get(&path).await });
         }
         while let Some(reply) = tasks.join_next().await {
             let reply = reply.expect("task");
@@ -358,7 +361,7 @@ async fn retry_concurrent_requests_share_the_failure_and_retirement_is_once_per_
         let before = upstream.hits.load(Ordering::SeqCst);
         clock.store(60_001, Ordering::SeqCst);
         assert_eq!(
-            Conn::open(server.port())
+            Connection::open(server.port())
                 .await
                 .get(&play(
                     "retired",
@@ -400,7 +403,7 @@ async fn retry_oversized_and_broken_errors_are_forwarded_without_caching_a_parti
             unique.body = Bytes::from(vec![b'x'; 16_384]);
         }
         let output = Capture::default();
-        let (dependencies, _) = timed_deps(&upstream, &output);
+        let (dependencies, _) = timed_dependencies(&upstream, &output);
         dependencies
             .stats
             .playback
@@ -410,7 +413,7 @@ async fn retry_oversized_and_broken_errors_are_forwarded_without_caching_a_parti
             .expect("relay");
         let path = play("large", "seg.ts", &upstream_url("dead", "seg.ts"));
         for _ in 0..2 {
-            let reply = Conn::open(server.port()).await.get(&path).await;
+            let reply = Connection::open(server.port()).await.get(&path).await;
             assert_eq!(reply.status, 503);
             assert_eq!(reply.complete, !broken);
             if !broken {
@@ -427,7 +430,7 @@ async fn retry_slow_healthy_headers_do_not_serialize_repeated_requests() {
     let mut upstream = origin(200, None, None, b"");
     Arc::get_mut(&mut upstream).expect("unique").pause = Duration::from_secs(3);
     let output = Capture::default();
-    let (dependencies, _) = timed_deps(&upstream, &output);
+    let (dependencies, _) = timed_dependencies(&upstream, &output);
     let mut config = RelayConfig::http(0);
     config.timeout = Some(Duration::from_secs(4));
     let server = RelayServer::start(config, dependencies)
@@ -436,7 +439,7 @@ async fn retry_slow_healthy_headers_do_not_serialize_repeated_requests() {
     let path = play("healthy", "seg.ts", &upstream_url("dead", "seg.ts"));
     let port = server.port();
     let first_path = path.clone();
-    let first = tokio::spawn(async move { Conn::open(port).await.get(&first_path).await });
+    let first = tokio::spawn(async move { Connection::open(port).await.get(&first_path).await });
     assert!(
         eventually(
             || upstream.hits.load(Ordering::SeqCst) == 1,
@@ -444,7 +447,7 @@ async fn retry_slow_healthy_headers_do_not_serialize_repeated_requests() {
         )
         .await
     );
-    let second = tokio::spawn(async move { Conn::open(port).await.get(&path).await });
+    let second = tokio::spawn(async move { Connection::open(port).await.get(&path).await });
     assert!(
         eventually(
             || upstream.hits.load(Ordering::SeqCst) == 2,
@@ -467,7 +470,7 @@ async fn retry_untrusted_recreation_empty_ids_and_fresh_playbacks() {
         let mut upstream = origin(503, Some("30"), Some("stream_recreate_required"), b"");
         Arc::get_mut(&mut upstream).expect("unique").direct = direct;
         let output = Capture::default();
-        let (dependencies, _) = timed_deps(&upstream, &output);
+        let (dependencies, _) = timed_dependencies(&upstream, &output);
         dependencies
             .stats
             .playback
@@ -476,10 +479,21 @@ async fn retry_untrusted_recreation_empty_ids_and_fresh_playbacks() {
             .await
             .expect("relay");
         let path = play("untrusted", "seg.ts", &upstream_url("dead", "seg.ts"));
-        assert_eq!(Conn::open(server.port()).await.get(&path).await.status, 503);
+        assert_eq!(
+            Connection::open(server.port())
+                .await
+                .get(&path)
+                .await
+                .status,
+            503
+        );
         assert!(!output.logs().contains("recovery=clean_failure"));
         assert_eq!(
-            Conn::open(server.port()).await.get("/play//x").await.status,
+            Connection::open(server.port())
+                .await
+                .get("/play//x")
+                .await
+                .status,
             404
         );
         assert_eq!(upstream.hits.load(Ordering::SeqCst), 1);
@@ -487,7 +501,7 @@ async fn retry_untrusted_recreation_empty_ids_and_fresh_playbacks() {
     }
     let upstream = origin(503, Some("30"), Some("stream_recreate_required"), b"");
     let output = Capture::default();
-    let (dependencies, clock) = timed_deps(&upstream, &output);
+    let (dependencies, clock) = timed_dependencies(&upstream, &output);
     let server = RelayServer::start(RelayConfig::http(0), dependencies)
         .await
         .expect("relay");
@@ -507,15 +521,27 @@ async fn retry_untrusted_recreation_empty_ids_and_fresh_playbacks() {
     );
     let old = format!("{}?{}", first.path(), first.query().expect("query"));
     let new = format!("{}?{}", second.path(), second.query().expect("query"));
-    assert_eq!(Conn::open(server.port()).await.get(&old).await.status, 410);
+    assert_eq!(
+        Connection::open(server.port()).await.get(&old).await.status,
+        410
+    );
     upstream.status.store(200, Ordering::SeqCst);
-    assert_eq!(Conn::open(server.port()).await.get(&new).await.status, 200);
+    assert_eq!(
+        Connection::open(server.port()).await.get(&new).await.status,
+        200
+    );
     for tick in [60_000, 120_000, 240_000, 299_999] {
         clock.store(tick, Ordering::SeqCst);
-        assert_eq!(Conn::open(server.port()).await.get(&old).await.status, 410);
+        assert_eq!(
+            Connection::open(server.port()).await.get(&old).await.status,
+            410
+        );
     }
     clock.store(300_000, Ordering::SeqCst);
-    assert_eq!(Conn::open(server.port()).await.get(&old).await.status, 200);
+    assert_eq!(
+        Connection::open(server.port()).await.get(&old).await.status,
+        200
+    );
     server.stop().await;
 }
 
@@ -523,12 +549,12 @@ async fn retry_untrusted_recreation_empty_ids_and_fresh_playbacks() {
 async fn retry_one_untyped_failure_does_not_delay_the_next_success() {
     let upstream = origin(503, None, None, b"");
     let output = Capture::default();
-    let (dependencies, _) = timed_deps(&upstream, &output);
+    let (dependencies, _) = timed_dependencies(&upstream, &output);
     let server = RelayServer::start(RelayConfig::http(0), dependencies)
         .await
         .expect("relay");
     let path = play("single", "seg.ts", &upstream_url("dead", "seg.ts"));
-    let mut client = Conn::open(server.port()).await;
+    let mut client = Connection::open(server.port()).await;
     assert_eq!(client.get(&path).await.status, 503);
     upstream.status.store(200, Ordering::SeqCst);
     assert_eq!(client.get(&path).await.status, 200);

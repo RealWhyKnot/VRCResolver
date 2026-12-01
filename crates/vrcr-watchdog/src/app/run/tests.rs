@@ -39,7 +39,7 @@ fn check_window_close(waiting_dialog: bool) {
             vrc_tools_dir: Some(tools_dir),
             tick_delay: patch::DEFAULT_TICK_DELAY,
         },
-        Ux::sink(),
+        Console::sink(),
         Log::disabled(),
     );
     let runtime = Runtime::new().unwrap_or_else(|error| panic!("{error}"));
@@ -62,11 +62,11 @@ fn check_window_close(waiting_dialog: bool) {
         let (entered, waiting) = std::sync::mpsc::channel();
         let dialog_closing = closing.clone();
         let worker = runtime.spawn_blocking(move || {
-            let ux = Ux::sink();
+            let console = Console::sink();
             let hosts = HostsManager::new(
                 Box::new(|| Ok(false)),
                 Box::new(|_| panic!("closing setup must skip elevation")),
-                ux.clone(),
+                console.clone(),
             );
             setup::run(
                 &hosts,
@@ -78,7 +78,7 @@ fn check_window_close(waiting_dialog: bool) {
                     Handle::current().block_on(dialog_closing.cancelled());
                     setup::Decision::Closed
                 },
-                &ux,
+                &console,
                 |_| {},
             )
         });

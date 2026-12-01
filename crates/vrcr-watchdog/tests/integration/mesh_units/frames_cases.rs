@@ -18,19 +18,19 @@ fn wire_deadline_keeps_a_half_second_margin() {
 #[test]
 fn msgpack_resolved_decodes_every_field() {
     let bytes = encode(vec![
-        mp_text("resolved"),
-        mp_text("x9k2pq8r4mzj7vn3"),
-        mp_text("https://rr1.googlevideo.com/foo"),
-        mp_text("yt-dlp"),
-        mp_text("youtube-tv-combo"),
-        mp_text("mp4"),
-        mp_text("h264"),
-        mp_text("aac"),
-        mp_text("http"),
-        Mp::from(2),
-        Mp::from(12_345_678i64),
-        mp_text("2026-05-04T21:00:00Z"),
-        Mp::from(1080),
+        message_pack_text("resolved"),
+        message_pack_text("x9k2pq8r4mzj7vn3"),
+        message_pack_text("https://rr1.googlevideo.com/foo"),
+        message_pack_text("yt-dlp"),
+        message_pack_text("youtube-tv-combo"),
+        message_pack_text("mp4"),
+        message_pack_text("h264"),
+        message_pack_text("aac"),
+        message_pack_text("http"),
+        MessagePack::from(2),
+        MessagePack::from(12_345_678i64),
+        message_pack_text("2026-05-04T21:00:00Z"),
+        MessagePack::from(1080),
     ]);
     let resolve_response = resolved(&bytes);
     assert_eq!(resolve_response.action, "resolved");
@@ -57,18 +57,18 @@ fn msgpack_resolved_decodes_every_field() {
 #[test]
 fn msgpack_resolved_reads_the_optional_seventeenth_field() {
     let mut items = vec![
-        mp_text("resolved"),
-        mp_text("id1"),
-        mp_text("https://example.com"),
+        message_pack_text("resolved"),
+        message_pack_text("id1"),
+        message_pack_text("https://example.com"),
     ];
-    items.extend(std::iter::repeat_n(Mp::Nil, 12));
-    items.push(Mp::Boolean(true));
+    items.extend(std::iter::repeat_n(MessagePack::Nil, 12));
+    items.push(MessagePack::Boolean(true));
     let old = resolved(&encode(items.clone()));
     assert_eq!(old.validated, Some(true));
     assert_eq!(old.public_message, None);
 
     let message = "Matched on YouTube: girlhouse - worth it";
-    items.push(mp_text(message));
+    items.push(message_pack_text(message));
     let extended = resolved(&encode(items));
     assert_eq!(extended.validated, old.validated);
     assert_eq!(extended.public_message.as_deref(), Some(message));
@@ -85,11 +85,11 @@ fn msgpack_resolved_with_trailing_nils_decodes() {
         other => panic!("{other:?}"),
     }
     let mut named = vec![
-        mp_text("resolved"),
-        mp_text("shortid"),
-        mp_text("https://x"),
+        message_pack_text("resolved"),
+        message_pack_text("shortid"),
+        message_pack_text("https://x"),
     ];
-    named.extend(std::iter::repeat_n(Mp::Nil, 10));
+    named.extend(std::iter::repeat_n(MessagePack::Nil, 10));
     let resolve_response = resolved(&encode(named));
     assert_eq!(resolve_response.id, "shortid");
     assert_eq!(resolve_response.engine, None);
@@ -100,14 +100,21 @@ fn msgpack_resolved_with_trailing_nils_decodes() {
 #[test]
 fn msgpack_resolved_tolerates_extra_trailing_fields() {
     let mut items = vec![
-        mp_text("resolved"),
-        mp_text("id1"),
-        mp_text("https://example.com"),
+        message_pack_text("resolved"),
+        message_pack_text("id1"),
+        message_pack_text("https://example.com"),
     ];
-    items.extend(std::iter::repeat_n(Mp::Nil, 10));
-    items.extend([Mp::Boolean(true), mp_text("proxy"), Mp::Boolean(false)]);
-    items.push(mp_text("Matched on YouTube"));
-    items.push(Mp::Map(vec![(mp_text("future"), Mp::Boolean(true))]));
+    items.extend(std::iter::repeat_n(MessagePack::Nil, 10));
+    items.extend([
+        MessagePack::Boolean(true),
+        message_pack_text("proxy"),
+        MessagePack::Boolean(false),
+    ]);
+    items.push(message_pack_text("Matched on YouTube"));
+    items.push(MessagePack::Map(vec![(
+        message_pack_text("future"),
+        MessagePack::Boolean(true),
+    )]));
     let resolve_response = resolved(&encode(items));
     assert_eq!(resolve_response.id, "id1");
     assert_eq!(resolve_response.url.as_deref(), Some("https://example.com"));
@@ -128,11 +135,11 @@ fn msgpack_resolved_tolerates_extra_trailing_fields() {
 #[test]
 fn msgpack_resolved_tolerates_a_short_array_from_an_older_server() {
     let mut items = vec![
-        mp_text("resolved"),
-        mp_text("id1"),
-        mp_text("https://example.com"),
+        message_pack_text("resolved"),
+        message_pack_text("id1"),
+        message_pack_text("https://example.com"),
     ];
-    items.extend(std::iter::repeat_n(Mp::Nil, 9));
+    items.extend(std::iter::repeat_n(MessagePack::Nil, 9));
     let resolve_response = resolved(&encode(items));
     assert_eq!(resolve_response.id, "id1");
     assert_eq!(resolve_response.resolved_height, None);
@@ -141,9 +148,9 @@ fn msgpack_resolved_tolerates_a_short_array_from_an_older_server() {
 #[test]
 fn msgpack_fallback_tolerates_short_and_four_element_frames() {
     let resolve_response = fallback_frame(&encode(vec![
-        mp_text("fallback_native"),
-        mp_text("id1"),
-        mp_text("warp_down"),
+        message_pack_text("fallback_native"),
+        message_pack_text("id1"),
+        message_pack_text("warp_down"),
     ]));
     assert_eq!(resolve_response.reason.as_deref(), Some("warp_down"));
     assert_eq!(resolve_response.public_message, None);
@@ -159,18 +166,18 @@ fn msgpack_fallback_tolerates_short_and_four_element_frames() {
 #[test]
 fn msgpack_fallback_carries_retry_after_and_public_message() {
     let resolve_response = fallback_frame(&encode(vec![
-        mp_text("fallback_native"),
-        mp_text("id1"),
-        mp_text("discovery_in_progress"),
-        Mp::Nil,
-        Mp::from(8500),
+        message_pack_text("fallback_native"),
+        message_pack_text("id1"),
+        message_pack_text("discovery_in_progress"),
+        MessagePack::Nil,
+        MessagePack::from(8500),
     ]));
     assert_eq!(resolve_response.retry_after_ms, Some(8500));
     let resolve_response = fallback_frame(&encode(vec![
-        mp_text("fallback_native"),
-        mp_text("id1"),
-        mp_text("drm_detected"),
-        mp_text("Content is DRM-protected and can't be played."),
+        message_pack_text("fallback_native"),
+        message_pack_text("id1"),
+        message_pack_text("drm_detected"),
+        message_pack_text("Content is DRM-protected and can't be played."),
     ]));
     assert_eq!(
         resolve_response.public_message.as_deref(),
@@ -181,18 +188,18 @@ fn msgpack_fallback_carries_retry_after_and_public_message() {
 #[test]
 fn msgpack_control_and_log_frames() {
     assert_eq!(
-        decode_binary(&encode(vec![mp_text("ping")])),
+        decode_binary(&encode(vec![message_pack_text("ping")])),
         Ok(BinaryFrame::Ping)
     );
     assert_eq!(
-        decode_binary(&encode(vec![mp_text("pong")])),
+        decode_binary(&encode(vec![message_pack_text("pong")])),
         Ok(BinaryFrame::Pong)
     );
     assert_eq!(
         decode_binary(&encode(vec![
-            mp_text("resolve_log"),
-            mp_text("id1"),
-            mp_text("trying youtube-tv-combo")
+            message_pack_text("resolve_log"),
+            message_pack_text("id1"),
+            message_pack_text("trying youtube-tv-combo")
         ])),
         Ok(BinaryFrame::ResolveLog {
             id: "id1".to_owned(),
@@ -206,20 +213,26 @@ fn msgpack_garbage_is_an_error() {
     assert!(decode_binary(&[]).is_err());
     assert!(decode_binary(&[0x90]).is_err());
     assert!(decode_binary(&[0xA1, b'x']).is_err());
-    assert!(decode_binary(&encode(vec![Mp::from(5)])).is_err());
-    assert!(decode_binary(&encode(vec![mp_text("resolved"), Mp::from(1)])).is_err());
+    assert!(decode_binary(&encode(vec![MessagePack::from(5)])).is_err());
     assert!(
         decode_binary(&encode(vec![
-            mp_text("resolved"),
-            mp_text("i"),
-            Mp::Nil,
-            Mp::Nil,
-            Mp::Nil,
-            Mp::Nil,
-            Mp::Nil,
-            Mp::Nil,
-            Mp::Nil,
-            Mp::from(i64::MAX)
+            message_pack_text("resolved"),
+            MessagePack::from(1)
+        ]))
+        .is_err()
+    );
+    assert!(
+        decode_binary(&encode(vec![
+            message_pack_text("resolved"),
+            message_pack_text("i"),
+            MessagePack::Nil,
+            MessagePack::Nil,
+            MessagePack::Nil,
+            MessagePack::Nil,
+            MessagePack::Nil,
+            MessagePack::Nil,
+            MessagePack::Nil,
+            MessagePack::from(i64::MAX)
         ]))
         .is_err()
     );
@@ -430,13 +443,13 @@ fn contract_msgpack_samples_match_the_json_samples() {
     assert_eq!(got.protocol, text(&want, "protocol"));
     assert_eq!(
         got.audio_channels.map(i64::from),
-        int(&want, "audio_channels")
+        integer(&want, "audio_channels")
     );
-    assert_eq!(got.bytes_estimate, int(&want, "bytes_estimate"));
+    assert_eq!(got.bytes_estimate, integer(&want, "bytes_estimate"));
     assert_eq!(got.expires_at, text(&want, "expires_at"));
     assert_eq!(
         got.resolved_height.map(i64::from),
-        int(&want, "resolved_height")
+        integer(&want, "resolved_height")
     );
     assert!(got.resolved_height.is_some());
 
@@ -448,7 +461,7 @@ fn contract_msgpack_samples_match_the_json_samples() {
     assert_eq!(got.public_message, text(&want, "public_message"));
     assert_eq!(
         got.retry_after_ms.map(i64::from),
-        int(&want, "retry_after_ms")
+        integer(&want, "retry_after_ms")
     );
     assert!(got.retry_after_ms.is_some());
 

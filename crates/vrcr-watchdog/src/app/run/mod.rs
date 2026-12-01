@@ -9,11 +9,11 @@ use std::time::{Duration, SystemTime};
 use tokio::runtime::{Handle, Runtime};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
-use vrcr_shared::console::{Banner, Component, Ux};
+use vrcr_shared::console::{Banner, Component, Console};
 use vrcr_shared::crash::Crash;
 use vrcr_shared::log::Log;
 use vrcr_shared::paths::AppPaths;
-use vrcr_shared::win::{self, HkcuKey, MutexError, NamedMutex, RegDword};
+use vrcr_shared::win::{self, HkcuKey, MutexError, NamedMutex, RegistryDword};
 use vrcr_shared::{legacy, tools, wininet, wire};
 
 use super::setup;
@@ -36,11 +36,13 @@ use crate::maintenance::{describe_parent_process, update, update_dialog};
 use crate::mesh::reporting::Reporter;
 use crate::mesh::{Config, MeshClient, connect};
 use crate::monitoring::heartbeat::{self, Heartbeat};
-use crate::monitoring::perf::{self, PerfReporter, Phases, SystemInfo};
+use crate::monitoring::performance::{self, PerformanceReporter, Phases, SystemInfo};
 use crate::monitoring::vrchat::{self, VrchatProcesses};
-use crate::monitoring::vrclog::{MonitorDeps, RelayWedge, SetupPass, SetupProbe, VrcLogMonitor};
+use crate::monitoring::vrclog::{
+    MonitorDependencies, RelayWedge, SetupPass, SetupProbe, VrcLogMonitor,
+};
 use crate::og_hint::OgFallbackHint;
-use crate::relay::server::RelayDeps;
+use crate::relay::server::RelayDependencies;
 use crate::relay::tls::{self, ChildPaths, RelayTls, WindowsTlsHost};
 use crate::relay::upstream::{self, ReqwestUpstream, Upstream};
 use crate::relay::{
@@ -86,7 +88,7 @@ pub fn run(build: BuildInfo, args: &[String]) -> i32 {
         "[console] quick_edit={}",
         win::disable_quick_edit()
     ));
-    let ux = Ux::new(
+    let console = Console::new(
         Box::new(io::stdout()),
         crate::diagnostics::startup::console_style(
             !io::stdout().is_terminal(),
@@ -95,18 +97,18 @@ pub fn run(build: BuildInfo, args: &[String]) -> i32 {
         vrcr_shared::console::local_clock,
     )
     .with_width(win::console_width);
-    ux.tee_to(log.clone());
+    console.tee_to(log.clone());
 
-    let reporter = Arc::new(Reporter::from_env(&build.version, ux.clone()));
+    let reporter = Arc::new(Reporter::from_env(&build.version, console.clone()));
     let crash = Crash::install(paths.crashes_dir(), COMPONENT, &build.version);
 
     if let Some(mode) = child_mode(args) {
-        return run_child(mode, args, &paths, &ux);
+        return run_child(mode, args, &paths, &console);
     }
 
     let (instance, local) = acquire_instance(create_mutex);
     if local {
-        ux.log_warn(
+        console.log_warn(
             Component::Terminal,
             "could not create global mutex; using session-local mutex.",
         );
@@ -114,28 +116,28 @@ pub fn run(build: BuildInfo, args: &[String]) -> i32 {
     let held = match instance {
         Instance::Acquired(held) => held,
         Instance::AlreadyRunning => {
-            ux.event(vrcr_shared::console::Notice::AlreadyRunning);
-            ux.log_warn(Component::Terminal, "VRCResolver is already running.");
+            console.event(vrcr_shared::console::Notice::AlreadyRunning);
+            console.log_warn(Component::Terminal, "VRCResolver is already running.");
             return 1;
         }
         Instance::Failed(text) => {
             log.line(&format!("Mutex creation failed: {text}"));
-            ux.event(vrcr_shared::console::Notice::InstanceCheckFailed);
+            console.event(vrcr_shared::console::Notice::InstanceCheckFailed);
             return 3;
         }
     };
 
     let install_dir = install_dir();
-    update::apply_staged_updater(&install_dir, &ux, &log);
+    update::apply_staged_updater(&install_dir, &console, &log);
 
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .enable_all()
         .build()
     {
-        Ok(rt) => rt,
+        Ok(runtime) => runtime,
         Err(error) => {
-            ux.event(vrcr_shared::console::Notice::StartupFailed);
-            ux.log_error(
+            console.event(vrcr_shared::console::Notice::StartupFailed);
+            console.log_error(
                 Component::Terminal,
                 &format!("could not start the async runtime: {error}"),
             );
@@ -149,7 +151,7 @@ pub fn run(build: BuildInfo, args: &[String]) -> i32 {
             build,
             paths,
             install_dir,
-            ux,
+            console,
             log,
             reporter,
             crash,
@@ -165,16 +167,16 @@ pub fn run(build: BuildInfo, args: &[String]) -> i32 {
     code
 }
 
-fn run_child(mode: ChildMode, args: &[String], paths: &AppPaths, ux: &Ux) -> i32 {
+fn run_child(mode: ChildMode, args: &[String], paths: &AppPaths, console: &Console) -> i32 {
     match mode {
-        ChildMode::AddHosts => hosts::run_add(&hosts::hosts_path(), ux),
-        ChildMode::RemoveHosts => hosts::run_remove(&hosts::hosts_path(), ux),
+        ChildMode::AddHosts => hosts::run_add(&hosts::hosts_path(), console),
+        ChildMode::RemoveHosts => hosts::run_remove(&hosts::hosts_path(), console),
         ChildMode::TlsBootstrap | ChildMode::TlsRemove | ChildMode::TlsCheck => {
             let host = match WindowsTlsHost::current() {
                 Ok(host) => host,
                 Err(error) => {
-                    ux.event(vrcr_shared::console::Notice::SecureSetupFailed);
-                    ux.log_error(Component::Relay, &format!("HTTPS setup failed: {error}"));
+                    console.event(vrcr_shared::console::Notice::SecureSetupFailed);
+                    console.log_error(Component::Relay, &format!("HTTPS setup failed: {error}"));
                     return 1;
                 }
             };
@@ -187,10 +189,10 @@ fn run_child(mode: ChildMode, args: &[String], paths: &AppPaths, ux: &Ux) -> i32
             match mode {
                 ChildMode::TlsBootstrap => {
                     let rest = args.get(1..).unwrap_or(&[]);
-                    tls::run_bootstrap(rest, &host, &child, ux, SystemTime::now())
+                    tls::run_bootstrap(rest, &host, &child, console, SystemTime::now())
                 }
                 ChildMode::TlsCheck => tls::run_check(&host, &child),
-                _ => tls::run_remove(&host, &child, ux),
+                _ => tls::run_remove(&host, &child, console),
             }
         }
     }
@@ -202,7 +204,7 @@ type Task = (CancellationToken, JoinHandle<()>);
 struct Parts {
     terminal: Mutex<Option<Arc<Terminal>>>,
     heartbeat: Mutex<Option<Task>>,
-    perf: Mutex<Option<Task>>,
+    performance: Mutex<Option<Task>>,
     hosts_ticker: Mutex<Option<TickerHandle>>,
     logmon: Mutex<Option<Task>>,
     ipc: Mutex<Option<Vec<JoinHandle<()>>>>,
@@ -263,7 +265,7 @@ impl Parts {
         if let Some(terminal) = peek(&self.terminal) {
             steps.push(step("terminal", move || blocking(move || terminal.stop())));
         }
-        let beats: Vec<Task> = take(&self.perf)
+        let beats: Vec<Task> = take(&self.performance)
             .into_iter()
             .chain(take(&self.heartbeat))
             .collect();
@@ -337,7 +339,7 @@ struct App {
     build: BuildInfo,
     paths: AppPaths,
     install_dir: PathBuf,
-    ux: Ux,
+    console: Console,
     log: Log,
     reporter: Arc<Reporter>,
     crash: Crash,
@@ -349,9 +351,9 @@ impl App {
     fn hook_console(&self) {
         let life = std::sync::Arc::clone(&self.life);
         if !win::install_ctrl_handler(Box::new(move |event| life.on_ctrl(event))) {
-            self.ux
+            self.console
                 .event(vrcr_shared::console::Notice::CloseHandlerFailed);
-            self.ux.log_warn(
+            self.console.log_warn(
                 Component::Shutdown,
                 "could not hook console close events; if this window is closed, VRChat's tools are put back on the next start.",
             );
@@ -374,7 +376,7 @@ impl App {
             || TOOLS_NOT_FOUND.to_owned(),
             |path| path.display().to_string(),
         );
-        self.ux.banner(&Banner {
+        self.console.banner(&Banner {
             version: &self.build.version,
             channel: self.build.channel_label(),
             sha: &self.build.sha,
@@ -392,16 +394,16 @@ impl App {
 
     fn install_shutdown(&self, patcher: Arc<PatchManager>) {
         let parts = std::sync::Arc::clone(&self.parts);
-        let ux = self.ux.clone();
+        let console = self.console.clone();
         let restore = Arc::new(move |trigger: &str| {
             let restored = patcher.restore_now(trigger);
             if let Some(ports) = peek(&parts.ports) {
                 ports.delete_port_file();
             }
             if restored {
-                ux.event(vrcr_shared::console::Notice::Closing);
+                console.event(vrcr_shared::console::Notice::Closing);
             } else {
-                ux.event(vrcr_shared::console::Notice::RestoreFailed);
+                console.event(vrcr_shared::console::Notice::RestoreFailed);
             }
             Ok::<bool, String>(restored)
         });
@@ -425,20 +427,20 @@ impl App {
     }
 
     fn raise_wininet(&self, state_root: &Path) {
-        let ux = self.ux.clone();
+        let console = self.console.clone();
         let raised = HkcuKey::create(wininet::KEY_PATH).and_then(|key| {
-            let mut store = RegDword {
+            let mut store = RegistryDword {
                 key: &key,
                 name: wininet::VALUE_NAME,
             };
             wininet::ensure(
                 &mut store,
                 &state_root.join(wininet::MARKER_FILE),
-                &mut |msg| ux.log_write(Component::Relay, &msg),
+                &mut |message| console.log_write(Component::Relay, &message),
             )
         });
         if let Err(error) = raised {
-            self.ux.log_warn(
+            self.console.log_warn(
                 Component::Relay,
                 &format!("could not raise WinINet connection limit: {error}"),
             );
@@ -449,7 +451,7 @@ impl App {
         let ticker = Arc::new(HostsTicker::new(
             manager,
             clock::system(),
-            self.ux.clone(),
+            self.console.clone(),
             self.log.clone(),
         ));
         put(&self.parts.hosts_ticker, ticker.start(hosts::TICK_INTERVAL));
@@ -466,7 +468,7 @@ impl App {
     ) {
         let stdin_tty = io::stdin().is_terminal();
         let services = Services {
-            ux: self.ux.clone(),
+            console: self.console.clone(),
             stats,
             settings,
             mesh_connected: Arc::new(move || mesh.is_connected()),
@@ -476,7 +478,7 @@ impl App {
             animations_available: animations_allowed(
                 crate::terminal::interactive::OutputSupport {
                     input_is_terminal: stdin_tty,
-                    output_supported: self.ux.style().color,
+                    output_supported: self.console.style().color,
                 },
                 legacy::env_with_fallback("NO_ANIMATIONS").as_deref(),
             ),
@@ -495,7 +497,7 @@ impl App {
         settings: &Arc<Store>,
         gate: &update::UpdateGate,
     ) -> update::Prompter {
-        let ux = self.ux.clone();
+        let console = self.console.clone();
         update::Prompter {
             settings: Arc::clone(settings),
             gate: gate.clone(),
@@ -505,9 +507,9 @@ impl App {
             current: self.build.version.clone(),
             interactive: terminal_interactive(),
             closing: self.life.closing.clone(),
-            ux: self.ux.clone(),
+            console: self.console.clone(),
             prompt: Arc::new(move |release, current, closing| {
-                update_dialog::ask(release, current, closing, &ux)
+                update_dialog::ask(release, current, closing, &console)
             }),
         }
     }

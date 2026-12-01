@@ -7,17 +7,19 @@ use std::thread;
 use std::time::Duration;
 
 use vrcr_shared::install_manifest::manifest_paths;
-pub use vrcr_shared::install_manifest::normalize_rel;
+pub use vrcr_shared::install_manifest::normalize_relative;
 
-use crate::{LEGACY_WATCHDOG_EXE, MANIFEST_REL, STAGED_UPDATER_EXE, UPDATER_EXE, WATCHDOG_EXE};
+use crate::{
+    LEGACY_WATCHDOG_EXE, MANIFEST_RELATIVE_PATH, STAGED_UPDATER_EXE, UPDATER_EXE, WATCHDOG_EXE,
+};
 
 const MOVE_RETRIES: u32 = 3;
 const MOVE_RETRY_DELAY: Duration = Duration::from_millis(200);
 
 pub fn safe_install_path(root: &Path, relative: &str) -> Result<PathBuf, String> {
-    let rel = normalize_rel(relative)
+    let relative_path = normalize_relative(relative)
         .ok_or_else(|| format!("Unsafe release manifest path: {relative}"))?;
-    if rel
+    if relative_path
         .components()
         .any(|component| !matches!(component, Component::Normal(_)))
     {
@@ -25,23 +27,29 @@ pub fn safe_install_path(root: &Path, relative: &str) -> Result<PathBuf, String>
             "Release path escapes install directory: {relative}"
         ));
     }
-    Ok(root.join(rel))
+    Ok(root.join(relative_path))
 }
 
-fn key(rel: &Path) -> String {
-    rel.to_string_lossy().replace('\\', "/").to_lowercase()
+fn key(relative_path: &Path) -> String {
+    relative_path
+        .to_string_lossy()
+        .replace('\\', "/")
+        .to_lowercase()
 }
 
 pub fn read_manifest_paths(root: &Path) -> BTreeMap<String, String> {
     let mut paths = BTreeMap::new();
-    let Ok(manifest) = safe_install_path(root, MANIFEST_REL) else {
+    let Ok(manifest) = safe_install_path(root, MANIFEST_RELATIVE_PATH) else {
         return paths;
     };
     let Ok(text) = fs::read_to_string(manifest) else {
         return paths;
     };
-    for rel in manifest_paths(&text) {
-        paths.insert(key(&rel), rel.to_string_lossy().replace('\\', "/"));
+    for relative_path in manifest_paths(&text) {
+        paths.insert(
+            key(&relative_path),
+            relative_path.to_string_lossy().replace('\\', "/"),
+        );
     }
     paths
 }
@@ -107,10 +115,10 @@ fn suffixed(path: &Path, tag: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
-pub fn move_with_retry(src: &Path, dst: &Path) -> io::Result<()> {
+pub fn move_with_retry(source: &Path, destination: &Path) -> io::Result<()> {
     let mut attempt = 1;
     loop {
-        match fs::rename(src, dst) {
+        match fs::rename(source, destination) {
             Ok(()) => return Ok(()),
             Err(error) if attempt >= MOVE_RETRIES => return Err(error),
             Err(_) => {
@@ -126,20 +134,20 @@ fn name_is(path: &Path, name: &str) -> bool {
         .is_some_and(|text| text.to_string_lossy().eq_ignore_ascii_case(name))
 }
 
-fn replace_error(dst: &Path, error: &io::Error) -> String {
-    if name_is(dst, "yt-dlp.exe") {
+fn replace_error(destination: &Path, error: &io::Error) -> String {
+    if name_is(destination, "yt-dlp.exe") {
         return format!(
             "Failed to replace {} -- file is locked. Close VRChat (it may be holding yt-dlp.exe) and re-run the updater. ({error})",
-            dst.display()
+            destination.display()
         );
     }
-    if name_is(dst, WATCHDOG_EXE) || name_is(dst, LEGACY_WATCHDOG_EXE) {
+    if name_is(destination, WATCHDOG_EXE) || name_is(destination, LEGACY_WATCHDOG_EXE) {
         return format!(
             "Failed to replace {} -- watchdog process may not have fully exited yet. Wait a few seconds and re-run the updater. ({error})",
-            dst.display()
+            destination.display()
         );
     }
-    format!("Failed to replace {}: {error}", dst.display())
+    format!("Failed to replace {}: {error}", destination.display())
 }
 
 fn stage(from: &Path, to: &Path) -> Result<Vec<(PathBuf, PathBuf)>, String> {
@@ -148,12 +156,12 @@ fn stage(from: &Path, to: &Path) -> Result<Vec<(PathBuf, PathBuf)>, String> {
         for file in files_under(from)
             .map_err(|error| format!("could not list {}: {error}", from.display()))?
         {
-            let rel = file
+            let relative_path = file
                 .strip_prefix(from)
                 .map_err(|error| format!("find payload relative path: {error}"))?
                 .to_string_lossy()
                 .into_owned();
-            let target = safe_install_path(to, &rel)?;
+            let target = safe_install_path(to, &relative_path)?;
             if let Some(parent) = target.parent() {
                 fs::create_dir_all(parent)
                     .map_err(|error| format!("could not create {}: {error}", parent.display()))?;
@@ -184,38 +192,40 @@ fn swap(
     deletes: &[PathBuf],
     renamed: &mut Vec<(PathBuf, PathBuf)>,
 ) -> Result<(), String> {
-    for (temp, dst) in staged {
-        if dst.is_file() {
-            let backup = suffixed(dst, "old");
-            move_with_retry(dst, &backup).map_err(|error| replace_error(dst, &error))?;
-            renamed.push((backup, dst.clone()));
+    for (temp, destination) in staged {
+        if destination.is_file() {
+            let backup = suffixed(destination, "old");
+            move_with_retry(destination, &backup)
+                .map_err(|error| replace_error(destination, &error))?;
+            renamed.push((backup, destination.clone()));
         }
-        move_with_retry(temp, dst).map_err(|error| replace_error(dst, &error))?;
+        move_with_retry(temp, destination).map_err(|error| replace_error(destination, &error))?;
     }
-    for dst in deletes {
-        if !dst.is_file() {
+    for destination in deletes {
+        if !destination.is_file() {
             continue;
         }
-        let backup = suffixed(dst, "old");
-        move_with_retry(dst, &backup).map_err(|error| replace_error(dst, &error))?;
-        renamed.push((backup, dst.clone()));
+        let backup = suffixed(destination, "old");
+        move_with_retry(destination, &backup)
+            .map_err(|error| replace_error(destination, &error))?;
+        renamed.push((backup, destination.clone()));
     }
     Ok(())
 }
 
 fn rollback(renamed: &[(PathBuf, PathBuf)]) -> Vec<String> {
     let mut failures = Vec::new();
-    for (backup, dst) in renamed {
+    for (backup, destination) in renamed {
         let restored = (|| {
-            if dst.is_file() {
-                fs::remove_file(dst)?;
+            if destination.is_file() {
+                fs::remove_file(destination)?;
             }
-            fs::rename(backup, dst)
+            fs::rename(backup, destination)
         })();
         if let Err(error) = restored {
             failures.push(format!(
                 "{} (backup at {}): {error}",
-                dst.display(),
+                destination.display(),
                 backup.display()
             ));
         }
@@ -232,7 +242,7 @@ pub fn atomic_copy_over(from: &Path, to: &Path) -> Result<(), String> {
         old_paths
             .iter()
             .filter(|(key, _)| !new_paths.contains_key(*key))
-            .map(|(_, rel)| safe_install_path(to, rel))
+            .map(|(_, relative_path)| safe_install_path(to, relative_path))
             .collect::<Result<_, _>>()?
     };
 

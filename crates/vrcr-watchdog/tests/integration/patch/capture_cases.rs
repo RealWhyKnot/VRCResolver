@@ -51,12 +51,12 @@ fn tick_refreshes_the_backup_only_from_a_settled_complete_replacement() {
 #[test]
 fn atomic_copy_replaces_the_destination_and_leaves_no_temp() {
     let rig = Rig::new();
-    let src = rig.tools.join("source.bin");
-    let dst = rig.tools.join("dest.bin");
-    write(&src, b"NEW");
-    write(&dst, b"OLD");
-    atomic_copy(&src, &dst).unwrap_or_else(|error| panic!("{error}"));
-    assert_eq!(read(&dst), b"NEW");
+    let source = rig.tools.join("source.bin");
+    let destination = rig.tools.join("dest.bin");
+    write(&source, b"NEW");
+    write(&destination, b"OLD");
+    atomic_copy(&source, &destination).unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(read(&destination), b"NEW");
     assert!(
         !rig.entries()
             .iter()
@@ -67,10 +67,10 @@ fn atomic_copy_replaces_the_destination_and_leaves_no_temp() {
 #[test]
 fn atomic_copy_cleans_up_on_failure() {
     let rig = Rig::new();
-    let dst = rig.tools.join("dest.bin");
-    write(&dst, b"OLD");
-    assert!(atomic_copy(&rig.tools.join("missing.bin"), &dst).is_err());
-    assert_eq!(read(&dst), b"OLD");
+    let destination = rig.tools.join("dest.bin");
+    write(&destination, b"OLD");
+    assert!(atomic_copy(&rig.tools.join("missing.bin"), &destination).is_err());
+    assert_eq!(read(&destination), b"OLD");
     assert!(
         !rig.entries()
             .iter()

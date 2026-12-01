@@ -1,9 +1,9 @@
 use super::*;
 
 #[test]
-fn mf_decoder_present_short_circuits_with_no_spawns() {
+fn media_foundation_decoder_present_short_circuits_with_no_spawns() {
     let mut env = Env::new();
-    env.mf = Box::new(|_| true);
+    env.media_foundation = Box::new(|_| true);
     let mut state = CodecState::default();
     let (dirty, seen) = run_codecs(&env, &mut state);
     assert!(dirty);
@@ -13,7 +13,7 @@ fn mf_decoder_present_short_circuits_with_no_spawns() {
     assert!(lock(&env.winget_calls).is_empty());
     assert_eq!(state.codecs["paid-id"].status, "installed");
     assert_eq!(state.codecs["paid-id"].failure_class, None);
-    assert_eq!(state.codecs["paid-id"].last_attempt_utc, t0());
+    assert_eq!(state.codecs["paid-id"].last_attempt_utc, start_time());
     assert_eq!(
         state.codecs["paid-id"].package,
         "Microsoft.HEVCVideoExtension"
@@ -64,11 +64,11 @@ fn winget_success_verified_by_appx_probe_is_installed() {
 }
 
 #[test]
-fn winget_success_verified_by_mf_reports_winget_mf() {
+fn winget_success_verified_by_media_foundation_reports_winget_and_media_foundation() {
     let installed = Arc::new(AtomicBool::new(false));
     let mut env = Env::new();
     let seen_installed = std::sync::Arc::clone(&installed);
-    env.mf = Box::new(move |_| seen_installed.load(Ordering::SeqCst));
+    env.media_foundation = Box::new(move |_| seen_installed.load(Ordering::SeqCst));
     let flip = installed;
     env.winget = Box::new(move |_| {
         flip.store(true, Ordering::SeqCst);

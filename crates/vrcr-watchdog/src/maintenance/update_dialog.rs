@@ -3,7 +3,7 @@ use std::sync::LazyLock;
 
 use regex_lite::Regex;
 use tokio_util::sync::CancellationToken;
-use vrcr_shared::console::{Component, Ux};
+use vrcr_shared::console::{Component, Console};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, S_OK, WPARAM};
 use windows_sys::Win32::UI::Controls::{
     TASKDIALOG_BUTTON, TASKDIALOG_FLAGS, TASKDIALOGCONFIG, TASKDIALOGCONFIG_0, TD_INFORMATION_ICON,
@@ -288,14 +288,14 @@ fn wide(text: &str) -> Vec<u16> {
 
 struct CallbackContext<'a> {
     closing: &'a CancellationToken,
-    ux: &'a Ux,
+    console: &'a Console,
 }
 
 pub fn ask(
     release: &Release,
     current: &str,
     closing: &CancellationToken,
-    ux: &Ux,
+    console: &Console,
 ) -> UpdateDecision {
     if closing.is_cancelled() {
         return UpdateDecision::Later;
@@ -307,7 +307,7 @@ pub fn ask(
     let hide_notes = wide(HIDE_NOTES_TEXT);
     let optional =
         |text: &Option<Vec<u16>>| text.as_ref().map_or(ptr::null(), |text| text.as_ptr());
-    let context = CallbackContext { closing, ux };
+    let context = CallbackContext { closing, console };
     let title = wide(&copy.title);
     let instruction = wide(&copy.instruction);
     let content = wide(&copy.content);
@@ -358,7 +358,7 @@ pub fn ask(
     // SAFETY: The config, NUL-terminated strings, button array, callback context and button output live until this modal call returns.
     let result = unsafe { TaskDialogIndirect(&config, &mut button, null_mut(), null_mut()) };
     if result < 0 {
-        ux.log_warn(
+        console.log_warn(
             Component::Update,
             &format!(
                 "Could not open the update dialog: 0x{:08X}",
@@ -389,7 +389,7 @@ fn read_link(link: *const u16) -> Option<String> {
     None
 }
 
-fn open_link(window: HWND, link: *const u16, ux: &Ux) {
+fn open_link(window: HWND, link: *const u16, console: &Console) {
     let Some(url) = read_link(link).filter(|url| is_allowed_release_url(url)) else {
         return;
     };
@@ -407,7 +407,7 @@ fn open_link(window: HWND, link: *const u16, ux: &Ux) {
         )
     };
     if result.addr() <= SHELL_ERROR_LIMIT {
-        ux.log_warn(
+        console.log_warn(
             Component::Update,
             &format!("Could not open the release notes: code {}", result.addr()),
         );
@@ -428,7 +428,7 @@ unsafe extern "system" fn dialog_callback(
     match notification.cast_signed() {
         TDN_CREATED => {
             let owner = attach_to_console(window);
-            context.ux.log_write(
+            context.console.log_write(
                 Component::Update,
                 &format!("update dialog owner: {owner:?}"),
             );
@@ -442,7 +442,7 @@ unsafe extern "system" fn dialog_callback(
         TDN_HYPERLINK_CLICKED => open_link(
             window,
             ptr::with_exposed_provenance::<u16>(lparam.cast_unsigned()),
-            context.ux,
+            context.console,
         ),
         _ => {}
     }

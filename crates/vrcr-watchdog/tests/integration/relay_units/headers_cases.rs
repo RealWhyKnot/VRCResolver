@@ -46,7 +46,7 @@ fn response_header_drop_list_matches() {
 
 #[test]
 fn request_headers_forward_everything_but_credentials_and_framing() {
-    let mut src = HeaderMap::new();
+    let mut source = HeaderMap::new();
     for (key, value) in [
         ("host", "localhost.youtube.com:1"),
         ("cookie", "a=b"),
@@ -58,9 +58,9 @@ fn request_headers_forward_everything_but_credentials_and_framing() {
         ("range", "bytes=10-"),
         ("user-agent", "AVProMobileVideo"),
     ] {
-        src.insert(key, HeaderValue::from_static(value));
+        source.insert(key, HeaderValue::from_static(value));
     }
-    let out = forward_request_headers(&src);
+    let out = forward_request_headers(&source);
     let names: Vec<&str> = out.keys().map(http::HeaderName::as_str).collect();
     assert_eq!(names.len(), 3, "{names:?}");
     assert_eq!(out["range"], "bytes=10-");
@@ -70,28 +70,28 @@ fn request_headers_forward_everything_but_credentials_and_framing() {
 
 #[test]
 fn copied_response_headers_join_values_and_drop_rewritten_encoding() {
-    let mut src = HeaderMap::new();
-    src.append("set-thing", HeaderValue::from_static("a"));
-    src.append("set-thing", HeaderValue::from_static("b"));
-    src.insert("content-encoding", HeaderValue::from_static("gzip"));
-    src.insert("content-length", HeaderValue::from_static("10"));
-    src.insert("content-type", HeaderValue::from_static("video/mp2t"));
-    src.insert("cf-ray", HeaderValue::from_static("x"));
-    let kept = copy_response_headers(&src, false);
+    let mut source = HeaderMap::new();
+    source.append("set-thing", HeaderValue::from_static("a"));
+    source.append("set-thing", HeaderValue::from_static("b"));
+    source.insert("content-encoding", HeaderValue::from_static("gzip"));
+    source.insert("content-length", HeaderValue::from_static("10"));
+    source.insert("content-type", HeaderValue::from_static("video/mp2t"));
+    source.insert("cf-ray", HeaderValue::from_static("x"));
+    let kept = copy_response_headers(&source, false);
     assert_eq!(kept.headers["set-thing"], "a, b");
     assert_eq!(kept.headers["content-encoding"], "gzip");
     assert!(!kept.headers.contains_key("content-length"));
     assert!(!kept.headers.contains_key("content-type"));
     assert_eq!((kept.passed, kept.dropped), (2, 1));
-    let rewritten = copy_response_headers(&src, true);
+    let rewritten = copy_response_headers(&source, true);
     assert!(!rewritten.headers.contains_key("content-encoding"));
     assert_eq!((rewritten.passed, rewritten.dropped), (1, 2));
 }
 
 #[test]
 fn cf_ray_is_read_for_logs_but_never_forwarded_to_the_player() {
-    let mut src = HeaderMap::new();
-    assert_eq!(upstream::cf_ray(&src), None);
+    let mut source = HeaderMap::new();
+    assert_eq!(upstream::cf_ray(&source), None);
     for (raw, expected) in [
         ("8f2c1b3a4d5e6f70-IAD", Some("8f2c1b3a4d5e6f70-IAD")),
         ("  8f2c1b3a4d5e6f70-IAD  ", Some("8f2c1b3a4d5e6f70-IAD")),
@@ -99,23 +99,23 @@ fn cf_ray_is_read_for_logs_but_never_forwarded_to_the_player() {
         ("   ", None),
         ("ray?token=secret", None),
     ] {
-        src.insert("cf-ray", HeaderValue::from_str(raw).expect("valid header"));
-        assert_eq!(upstream::cf_ray(&src).as_deref(), expected, "{raw:?}");
+        source.insert("cf-ray", HeaderValue::from_str(raw).expect("valid header"));
+        assert_eq!(upstream::cf_ray(&source).as_deref(), expected, "{raw:?}");
     }
-    src.insert(
+    source.insert(
         "cf-ray",
         HeaderValue::from_str(&"a".repeat(65)).expect("valid header"),
     );
-    assert_eq!(upstream::cf_ray(&src), None);
-    src.insert("cf-ray", HeaderValue::from_static("8f2c1b3a4d5e6f70-IAD"));
+    assert_eq!(upstream::cf_ray(&source), None);
+    source.insert("cf-ray", HeaderValue::from_static("8f2c1b3a4d5e6f70-IAD"));
     assert!(should_drop_response_header("cf-ray"));
     assert!(
-        !copy_response_headers(&src, false)
+        !copy_response_headers(&source, false)
             .headers
             .contains_key("cf-ray")
     );
     assert!(
-        !copy_response_headers(&src, true)
+        !copy_response_headers(&source, true)
             .headers
             .contains_key("cf-ray")
     );

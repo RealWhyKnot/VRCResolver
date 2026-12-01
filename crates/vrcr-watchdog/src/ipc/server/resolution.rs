@@ -6,22 +6,25 @@ impl<M: Mesh> Ipc<M> {
     pub(super) async fn resolve<S: AsyncWrite + Unpin>(
         &self,
         pipe: &mut S,
-        mut req: ResolveRequest,
+        mut request: ResolveRequest,
         started: Instant,
     ) {
-        let id = req.id.clone();
-        let mut trace =
-            crate::diagnostics::resolve::ResolveTrace::new(&req, &self.stats.playback, &self.ux);
+        let id = request.id.clone();
+        let mut trace = crate::diagnostics::resolve::ResolveTrace::new(
+            &request,
+            &self.stats.playback,
+            &self.console,
+        );
         self.stats
             .playback
             .resolver_origin(&id, &self.mesh.current_node_host());
-        let mut cid = req.correlation_id.clone();
-        if req.action != action::RESOLVE {
-            self.ux.log_warn(
+        let mut correlation_id = request.correlation_id.clone();
+        if request.action != action::RESOLVE {
+            self.console.log_warn(
                 Component::Ipc,
                 &format!(
                     "rejecting request id={id} action={} -- only \"resolve\" is accepted on this pipe",
-                    sanitize_for_console(&req.action, 32)
+                    sanitize_for_console(&request.action, 32)
                 ),
             );
             trace.reason = "invalid_request";
@@ -29,13 +32,13 @@ impl<M: Mesh> Ipc<M> {
             framing::write_fallback(pipe, &id, fallback::INTERNAL_ERROR).await;
             return;
         }
-        if !matches!(req.player, Some(Player::AvPro | Player::Unity)) {
-            self.ux.log_warn(
+        if !matches!(request.player, Some(Player::AvPro | Player::Unity)) {
+            self.console.log_warn(
                 Component::Ipc,
                 &format!(
                     "rejecting request id={id}{} player={} -- must be \"avpro\" or \"unity\" (case-sensitive)",
-                    cid_suffix(cid.as_deref()),
-                    req.player.map(Player::as_str).unwrap_or("<null>")
+                    correlation_id_suffix(correlation_id.as_deref()),
+                    request.player.map(Player::as_str).unwrap_or("<null>")
                 ),
             );
             trace.reason = "invalid_request";
@@ -46,12 +49,12 @@ impl<M: Mesh> Ipc<M> {
 
         self.stats
             .playback
-            .record_resolve_request(&req.url, SystemTime::now());
+            .record_resolve_request(&request.url, SystemTime::now());
 
         let mut budget_ms = i32::try_from(PER_REQUEST_TIMEOUT.as_millis())
             .expect("request timeout fits milliseconds");
         let mut deadline = started + PER_REQUEST_TIMEOUT;
-        if let Some(wrapper_ms) = req.wrapper_deadline_ms {
+        if let Some(wrapper_ms) = request.wrapper_deadline_ms {
             budget_ms = effective_budget_ms(wrapper_ms);
             deadline = Instant::now()
                 + Duration::from_millis(
@@ -62,48 +65,48 @@ impl<M: Mesh> Ipc<M> {
             ));
         }
 
-        self.route_by_player_history(&mut req);
+        self.route_by_player_history(&mut request);
 
-        if req.player == Some(Player::AvPro) && req.accept_codecs.is_some() {
+        if request.player == Some(Player::AvPro) && request.accept_codecs.is_some() {
             let verified = (self.verified_codecs)();
-            req.accept_codecs = Some(
+            request.accept_codecs = Some(
                 wire::build_accept_codecs(verified.as_deref())
                     .into_iter()
                     .map(str::to_owned)
                     .collect(),
             );
         }
-        if profile::apply_default_quality_cap(&mut req) {
+        if profile::apply_default_quality_cap(&mut request) {
             self.log.line(&format!(
                 "[ipc] capped VRChat's height request to {DEFAULT_MAX_HEIGHT}p id={id}"
             ));
         }
 
-        let host = bare_host(&req.url);
-        let via_lh_yt = framing::is_localhost_youtube_url(&req.url);
-        let player_label = framing::player_label(&req);
+        let host = bare_host(&request.url);
+        let via_lh_yt = framing::is_localhost_youtube_url(&request.url);
+        let player_label = framing::player_label(&request);
         self.stats.record_resolve(via_lh_yt);
         let node_host = self.mesh.current_node_host();
         let hint = self.hint.as_deref();
 
-        let first_party = self.is_first_party_playback(&req.url);
-        if !first_party && self.is_native_fallback_host(&req.url) {
-            self.answer_native_fallback(pipe, &mut trace, &host, cid.as_deref())
+        let first_party = self.is_first_party_playback(&request.url);
+        if !first_party && self.is_native_fallback_host(&request.url) {
+            self.answer_native_fallback(pipe, &mut trace, &host, correlation_id.as_deref())
                 .await;
             return;
         }
 
-        if (!first_party || req.player == Some(Player::Unity))
-            && hint.is_some_and(|hint| hint.should_prefer_og(&req.url))
+        if (!first_party || request.player == Some(Player::Unity))
+            && hint.is_some_and(|hint| hint.should_prefer_og(&request.url))
         {
-            self.ux.skipped(&host, "prior_load_failure", None);
+            self.console.skipped(&host, "prior_load_failure", None);
             framing::write_fallback(pipe, &id, og_reason::PRIOR_LOAD_FAILURE).await;
             trace.fallback("prior_load_failure");
-            self.ux.log_write(
+            self.console.log_write(
                 Component::Ipc,
                 &format!(
                     "og-fallback (prior load_failure) id={id}{} host={host}",
-                    cid_suffix(cid.as_deref())
+                    correlation_id_suffix(correlation_id.as_deref())
                 ),
             );
             return;
@@ -113,28 +116,28 @@ impl<M: Mesh> Ipc<M> {
             let frame = ResolveResponse {
                 action: action::RESOLVED.to_owned(),
                 id: id.clone(),
-                url: Some(req.url.clone()),
+                url: Some(request.url.clone()),
                 ..ResolveResponse::default()
             };
             if let Ok(frame) = serde_json::to_vec(&frame)
                 && self
                     .deliver_frame(
                         pipe,
-                        &req,
+                        &request,
                         &frame,
                         &mut trace,
                         Delivery {
-                            correlation: cid.as_deref(),
+                            correlation: correlation_id.as_deref(),
                             ..Delivery::default()
                         },
                     )
                     .await
             {
-                self.ux.log_write(
+                self.console.log_write(
                     Component::Ipc,
                     &format!(
                         "first-party playback URL passed through id={id}{} host={host}",
-                        cid_suffix(cid.as_deref())
+                        correlation_id_suffix(correlation_id.as_deref())
                     ),
                 );
             }
@@ -144,27 +147,27 @@ impl<M: Mesh> Ipc<M> {
         let mut is_probe = false;
         let mut og_rescue = false;
         if let Some(gate) = self.health.as_deref() {
-            let (paused, shift) = gate.should_short_circuit(self.mesh.is_connected(), &req.url);
+            let (paused, shift) = gate.should_short_circuit(self.mesh.is_connected(), &request.url);
             if shift == Transition::Closed {
-                self.ux.resolver_restored();
-                self.ux.log_success(
+                self.console.resolver_restored();
+                self.console.log_success(
                     Component::Ipc,
                     "resolver restored -- mesh resolving re-enabled",
                 );
             }
-            og_rescue =
-                paused && hint.is_some_and(|fallback_hint| fallback_hint.is_og_blocked(&req.url));
+            og_rescue = paused
+                && hint.is_some_and(|fallback_hint| fallback_hint.is_og_blocked(&request.url));
             if og_rescue {
-                self.ux.log_write(
+                self.console.log_write(
                     Component::Ipc,
                     &format!(
                         "resolver paused, resolving anyway because VRChat's own resolver is blocked on this link id={id}{} host={host}",
-                        cid_suffix(cid.as_deref())
+                        correlation_id_suffix(correlation_id.as_deref())
                     ),
                 );
             } else if paused {
-                if let Some(frame) = self.local_frame(&req, &id, deadline).await {
-                    self.ux.resolve_outcome(&Outcome {
+                if let Some(frame) = self.local_frame(&request, &id, deadline).await {
+                    self.console.resolve_outcome(&Outcome {
                         host: &host,
                         player: &player_label,
                         height: response_height(&frame),
@@ -177,37 +180,37 @@ impl<M: Mesh> Ipc<M> {
                     });
                     self.deliver_frame(
                         pipe,
-                        &req,
+                        &request,
                         &frame,
                         &mut trace,
                         Delivery {
-                            correlation: cid.as_deref(),
+                            correlation: correlation_id.as_deref(),
                             ..Delivery::default()
                         },
                     )
                     .await;
-                    self.ux.log_write(
+                    self.console.log_write(
                         Component::Ipc,
                         &format!(
                             "local resolve (resolver paused) id={id}{} host={host}",
-                            cid_suffix(cid.as_deref())
+                            correlation_id_suffix(correlation_id.as_deref())
                         ),
                     );
                     return;
                 }
-                self.ux.skipped(&host, "resolver_paused", None);
+                self.console.skipped(&host, "resolver_paused", None);
                 framing::write_fallback(pipe, &id, og_reason::RESOLVER_UNHEALTHY).await;
                 trace.fallback("resolver_paused");
-                self.ux.log_write(
+                self.console.log_write(
                     Component::Ipc,
                     &format!(
                         "og-fallback (resolver paused) id={id}{} host={host}",
-                        cid_suffix(cid.as_deref())
+                        correlation_id_suffix(correlation_id.as_deref())
                     ),
                 );
                 return;
             }
-            is_probe = gate.awaiting_probe_verdict(&req.url);
+            is_probe = gate.awaiting_probe_verdict(&request.url);
         }
 
         let mut outcome = "?".to_owned();
@@ -222,7 +225,7 @@ impl<M: Mesh> Ipc<M> {
             None
         } else {
             self.cache.as_deref().and_then(|cache| {
-                cache.lookup_attributed(&Key::for_request(&node_host, &req), &req.id)
+                cache.lookup_attributed(&Key::for_request(&node_host, &request), &request.id)
             })
         };
 
@@ -231,11 +234,11 @@ impl<M: Mesh> Ipc<M> {
             let delivered = self
                 .deliver_frame(
                     pipe,
-                    &req,
+                    &request,
                     &hit.frame,
                     &mut trace,
                     Delivery {
-                        correlation: hit.correlation_id.as_deref().or(cid.as_deref()),
+                        correlation: hit.correlation_id.as_deref().or(correlation_id.as_deref()),
                         candidate: Some(candidate),
                         cached: true,
                     },
@@ -252,32 +255,37 @@ impl<M: Mesh> Ipc<M> {
             ));
             if delivered {
                 self.mesh.send_playback_feedback(Feedback {
-                    url: req.url.clone(),
+                    url: request.url.clone(),
                     kind: feedback::CACHE_PLAY,
                     ms_since_open: 0,
                     delivered_height: None,
                     detail: None,
                     correlation_id: Some(
-                        cid.clone()
+                        correlation_id
+                            .clone()
                             .filter(|correlation| !correlation.is_empty())
                             .unwrap_or_else(|| id.clone()),
                     ),
-                    source_url: Some(req.url.clone()),
+                    source_url: Some(request.url.clone()),
                 });
             }
         } else {
-            if req.correlation_id.as_deref().unwrap_or_default().is_empty()
-                && caller_opted_into_v2(&req)
+            if request
+                .correlation_id
+                .as_deref()
+                .unwrap_or_default()
+                .is_empty()
+                && caller_opted_into_v2(&request)
             {
-                req.correlation_id = Some(req.id.clone());
-                cid = req.correlation_id.clone();
+                request.correlation_id = Some(request.id.clone());
+                correlation_id = request.correlation_id.clone();
             }
             match self
-                .resolve_with_retries(&mut req, deadline, cid.as_deref())
+                .resolve_with_retries(&mut request, deadline, correlation_id.as_deref())
                 .await
             {
                 Ok(result) if native_fallback::is_native_fallback_reply(&result) => {
-                    self.answer_native_fallback(pipe, &mut trace, &host, cid.as_deref())
+                    self.answer_native_fallback(pipe, &mut trace, &host, correlation_id.as_deref())
                         .await;
                     return;
                 }
@@ -288,7 +296,7 @@ impl<M: Mesh> Ipc<M> {
                         super::delivery::caller_frame(response, &id, &mut public_message)
                     });
                     let local = if result.action == action::FALLBACK_NATIVE {
-                        self.local_frame(&req, &id, deadline).await
+                        self.local_frame(&request, &id, deadline).await
                     } else {
                         None
                     };
@@ -297,7 +305,7 @@ impl<M: Mesh> Ipc<M> {
                         .as_deref()
                         .or(shim_frame.as_deref())
                         .unwrap_or(&result.frame);
-                    trace.retried = req.id != trace.request.id;
+                    trace.retried = request.id != trace.request.id;
                     height = local.as_deref().map_or_else(
                         || i32_field(response.as_ref()?, "resolved_height"),
                         response_height,
@@ -305,15 +313,17 @@ impl<M: Mesh> Ipc<M> {
                     outcome = result.action;
                     server_reason = result.reason;
                     let candidate = (outcome == action::RESOLVED && !node_host.is_empty())
-                        .then(|| self.store_in_cache(&req, &node_host, &result.frame, &id, &host))
+                        .then(|| {
+                            self.store_in_cache(&request, &node_host, &result.frame, &id, &host)
+                        })
                         .flatten();
                     self.deliver_frame(
                         pipe,
-                        &req,
+                        &request,
                         frame,
                         &mut trace,
                         Delivery {
-                            correlation: cid.as_deref(),
+                            correlation: correlation_id.as_deref(),
                             candidate,
                             cached: false,
                         },
@@ -328,10 +338,10 @@ impl<M: Mesh> Ipc<M> {
         if let Some(reason) = fail_reason {
             trace.reason = reason;
             trace.sent = "fallback_native";
-            trace.retried = req.id != trace.request.id;
+            trace.retried = request.id != trace.request.id;
             outcome = format!("{}/{reason}", action::FALLBACK_NATIVE);
             let local = if matches!(failure, Some(Failure::Internal)) {
-                self.local_frame(&req, &id, deadline).await
+                self.local_frame(&request, &id, deadline).await
             } else {
                 None
             };
@@ -341,11 +351,11 @@ impl<M: Mesh> Ipc<M> {
                     height = response_height(&frame);
                     self.deliver_frame(
                         pipe,
-                        &req,
+                        &request,
                         &frame,
                         &mut trace,
                         Delivery {
-                            correlation: cid.as_deref(),
+                            correlation: correlation_id.as_deref(),
                             ..Delivery::default()
                         },
                     )
@@ -353,12 +363,12 @@ impl<M: Mesh> Ipc<M> {
                 }
                 None => framing::write_fallback(pipe, &id, reason).await,
             }
-            (self.report_fallback)(&req, reason);
+            (self.report_fallback)(&request, reason);
         } else if !via_local
             && outcome == action::FALLBACK_NATIVE
             && let Some(reason) = server_reason.as_deref().filter(|reason| !reason.is_empty())
         {
-            (self.report_fallback)(&req, reason);
+            (self.report_fallback)(&request, reason);
         }
 
         let (status, reason_for_line) = if via_local {
@@ -386,8 +396,10 @@ impl<M: Mesh> Ipc<M> {
             (ResolveStatus::Unexpected, Some(outcome.clone()))
         };
         let elapsed = started.elapsed();
-        self.stats.perf.record_resolve(status, via_cache, elapsed);
-        self.ux.resolve_outcome(&Outcome {
+        self.stats
+            .performance
+            .record_resolve(status, via_cache, elapsed);
+        self.console.resolve_outcome(&Outcome {
             host: &host,
             height,
             player: &player_label,
@@ -406,15 +418,15 @@ impl<M: Mesh> Ipc<M> {
             let healthy =
                 is_healthy_outcome(fail_reason, &outcome, server_reason.as_deref(), budget_ms);
             match gate.record_resolve_outcome(
-                &req.url,
+                &request.url,
                 crate::health::ResolveOutcome {
                     healthy,
                     resolved: outcome == action::RESOLVED,
                 },
             ) {
                 Transition::Opened => {
-                    self.ux.resolver_paused();
-                    self.ux.log_warn(
+                    self.console.resolver_paused();
+                    self.console.log_warn(
                     Component::Ipc,
                     &format!(
                         "resolver paused -- {} resolves failed in a row; VRChat's own resolver takes over while the connection recovers",
@@ -423,8 +435,8 @@ impl<M: Mesh> Ipc<M> {
                 )
                 }
                 Transition::Closed => {
-                    self.ux.resolver_restored();
-                    self.ux.log_success(
+                    self.console.resolver_restored();
+                    self.console.log_success(
                         Component::Ipc,
                         "resolver restored -- mesh resolving re-enabled",
                     )
@@ -436,12 +448,12 @@ impl<M: Mesh> Ipc<M> {
 
     async fn local_frame(
         &self,
-        req: &ResolveRequest,
+        request: &ResolveRequest,
         id: &str,
         deadline: Instant,
     ) -> Option<Vec<u8>> {
         let step = self.local.as_deref()?;
-        if req.player != Some(Player::AvPro) || !step.covers(&req.url) {
+        if request.player != Some(Player::AvPro) || !step.covers(&request.url) {
             return None;
         }
         let remaining = deadline.saturating_duration_since(Instant::now());
@@ -453,8 +465,8 @@ impl<M: Mesh> Ipc<M> {
         let budget = (remaining - local::BUDGET_RESERVE).min(local::MAX_BUDGET);
         let started = Instant::now();
         let ask = Ask {
-            url: &req.url,
-            max_height: req.max_height,
+            url: &request.url,
+            max_height: request.max_height,
         };
         let attempt = tokio::time::timeout(budget, step.play(ask)).await;
         let elapsed_ms = started.elapsed().as_millis();
@@ -493,12 +505,12 @@ impl<M: Mesh> Ipc<M> {
 
     pub(super) async fn resolve_with_retries(
         &self,
-        req: &mut ResolveRequest,
+        request: &mut ResolveRequest,
         deadline: Instant,
-        cid: Option<&str>,
+        correlation_id: Option<&str>,
     ) -> Result<MeshResult, Failure> {
-        let id = req.id.clone();
-        let mut result = self.ask_mesh(req, deadline).await?;
+        let id = request.id.clone();
+        let mut result = self.ask_mesh(request, deadline).await?;
         let mut retries = 0u32;
         loop {
             let remaining = remaining_ms(deadline);
@@ -515,7 +527,7 @@ impl<M: Mesh> Ipc<M> {
             ) else {
                 self.log.line(&format!(
                     "[ipc] retry skipped id={id}{} retry_after_ms={} -- forwarding fallback",
-                    cid_suffix(cid),
+                    correlation_id_suffix(correlation_id),
                     result
                         .retry_after_ms
                         .map(|number| number.to_string())
@@ -525,7 +537,7 @@ impl<M: Mesh> Ipc<M> {
             };
             self.log.line(&format!(
                 "[ipc] retry id={id}{} reason={} attempt={} delay_ms={delay_ms}",
-                cid_suffix(cid),
+                correlation_id_suffix(correlation_id),
                 sanitize_for_console(result.reason.as_deref().unwrap_or("?"), 32),
                 retries + 2
             ));
@@ -535,18 +547,18 @@ impl<M: Mesh> Ipc<M> {
                 return Ok(result);
             }
             tokio::time::sleep_until(wake).await;
-            req.id = uuid::Uuid::new_v4().simple().to_string();
+            request.id = uuid::Uuid::new_v4().simple().to_string();
             retries += 1;
-            result = self.ask_mesh(req, deadline).await?;
+            result = self.ask_mesh(request, deadline).await?;
         }
     }
 
     pub(super) async fn ask_mesh(
         &self,
-        req: &ResolveRequest,
+        request: &ResolveRequest,
         deadline: Instant,
     ) -> Result<MeshResult, Failure> {
-        match tokio::time::timeout_at(deadline, self.mesh.resolve(req, deadline)).await {
+        match tokio::time::timeout_at(deadline, self.mesh.resolve(request, deadline)).await {
             Ok(Ok(mesh_result)) => Ok(mesh_result),
             Ok(Err(_)) => Err(Failure::Internal),
             Err(_) => Err(Failure::Deadline),

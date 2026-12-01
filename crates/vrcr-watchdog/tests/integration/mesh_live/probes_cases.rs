@@ -66,10 +66,10 @@ async fn dropping_a_silent_connection_prints_one_console_warning() {
 #[tokio::test]
 async fn slow_but_alive_server_keeps_its_connection() {
     let server = Server::start(Options::new(policy(|_| Mode::Accept)).on_resolve(handler(
-        |conn: Conn, id: String| async move {
+        |connection: Connection, id: String| async move {
             tokio::spawn(async move {
                 tokio::time::sleep(Duration::from_millis(1_500)).await;
-                conn.resolved(&id);
+                connection.resolved(&id);
             });
         },
     )))

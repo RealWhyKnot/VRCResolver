@@ -54,7 +54,7 @@ async fn completed_media_revalidation_without_content_type_keeps_304() {
             let (addr, hits) = validator_origin(include_type).await;
             let upstream = ReqwestUpstream::with_overrides(tls(), &[("us1.vrcresolver.com", addr)])
                 .expect("upstream");
-            let (dependencies, _, _) = deps(Arc::new(upstream), &Capture::default());
+            let (dependencies, _, _) = dependencies(Arc::new(upstream), &Capture::default());
             let mut config = RelayConfig::http(0);
             config.timeout = Some(Duration::from_millis(250));
             let server = RelayServer::start(config, dependencies)
@@ -68,7 +68,7 @@ async fn completed_media_revalidation_without_content_type_keeps_304() {
                     addr.port()
                 ),
             );
-            let mut player = Conn::open(server.port()).await;
+            let mut player = Connection::open(server.port()).await;
             let original = player.get(&path).await;
             assert_eq!(
                 (original.status, original.complete, original.body.as_slice()),
@@ -124,7 +124,7 @@ async fn completed_play_suppresses_an_older_timeout_notice() {
     let upstream =
         ReqwestUpstream::with_overrides(tls(), &[("us1.vrcresolver.com", addr)]).expect("upstream");
     let output = Capture::default();
-    let (dependencies, _, _) = deps(Arc::new(upstream), &output);
+    let (dependencies, _, _) = dependencies(Arc::new(upstream), &output);
     let mut config = RelayConfig::http(0);
     config.timeout = Some(Duration::from_millis(500));
     let server = RelayServer::start(config, dependencies)
@@ -137,9 +137,9 @@ async fn completed_play_suppresses_an_older_timeout_notice() {
         &format!("{base}/pending.m3u8"),
     );
     let port = server.port();
-    let failed = tokio::spawn(async move { Conn::open(port).await.get(&pending).await });
+    let failed = tokio::spawn(async move { Connection::open(port).await.get(&pending).await });
     assert!(eventually(|| hits.load(Ordering::SeqCst) == 1, WITHIN).await);
-    let mut player = Conn::open(port).await;
+    let mut player = Connection::open(port).await;
     let media = player
         .get(&play("recovering", "seg.ts", &format!("{base}/seg.ts")))
         .await;

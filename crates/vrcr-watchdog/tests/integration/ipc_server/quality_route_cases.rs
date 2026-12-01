@@ -4,7 +4,7 @@ use std::sync::RwLock;
 use proptest::prelude::*;
 use vrcr_shared::first_party::FirstPartyPolicy;
 use vrcr_watchdog::emitted::EmittedUrls;
-use vrcr_watchdog::monitoring::vrclog::{MonitorDeps, VrcLogMonitor};
+use vrcr_watchdog::monitoring::vrclog::{MonitorDependencies, VrcLogMonitor};
 use vrcr_watchdog::og_hint::UNITY_ROUTE_TTL;
 use vrcr_watchdog::stats::Stats;
 
@@ -59,7 +59,7 @@ impl Rig {
         let capture = crate::common::mesh::Capture::default();
         let mesh = FakeMesh::always(resolved_step());
         let emitted = remember_emitted.then(|| Arc::new(EmittedUrls::new(clock.now())));
-        let mut builder = Ipc::builder(Arc::clone(&mesh), capture.ux(), Log::disabled())
+        let mut builder = Ipc::builder(Arc::clone(&mesh), capture.console(), Log::disabled())
             .og_hint(Arc::clone(&hint))
             .stats(Arc::clone(&stats));
         if let Some(emitted) = &emitted {
@@ -67,16 +67,16 @@ impl Rig {
         }
         let ipc = builder.build();
         let dir = TempDir::new().expect("VRChat log directory");
-        let mut deps = MonitorDeps::new(
+        let mut dependencies = MonitorDependencies::new(
             Arc::<FakeMesh>::clone(&mesh),
             Arc::new(RwLock::new(FirstPartyPolicy::default())),
-            capture.ux(),
+            capture.console(),
             Log::disabled(),
         );
-        deps.og_hint = Some(Arc::clone(&hint));
-        deps.stats = Some(stats);
-        deps.emitted = emitted;
-        let monitor = VrcLogMonitor::new(deps, dir.path().join("VRChat"));
+        dependencies.og_hint = Some(Arc::clone(&hint));
+        dependencies.stats = Some(stats);
+        dependencies.emitted = emitted;
+        let monitor = VrcLogMonitor::new(dependencies, dir.path().join("VRChat"));
         Rig {
             clock,
             hint,
@@ -192,7 +192,7 @@ fn replay(events: &[Event]) -> (Vec<ResolveRequest>, HashMap<String, Expected>) 
     runtime.block_on(async {
         let hint = Arc::new(OgFallbackHint::default());
         let mesh = FakeMesh::always(resolved_step());
-        let ipc = Ipc::builder(Arc::clone(&mesh), Ux::sink(), Log::disabled())
+        let ipc = Ipc::builder(Arc::clone(&mesh), Console::sink(), Log::disabled())
             .og_hint(Arc::clone(&hint))
             .build();
         let mut rejected = HashSet::new();

@@ -15,7 +15,7 @@ use vrcr_uninstaller::{
     match_watchdog, rmdir_log_name, self_delete_args, state_roots,
 };
 
-fn tmp() -> tempfile::TempDir {
+fn temporary_directory() -> tempfile::TempDir {
     tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"))
 }
 
@@ -51,7 +51,7 @@ struct Fake {
     locked: HashSet<PathBuf>,
     spawn_ok: bool,
     out: RefCell<Vec<String>>,
-    errs: RefCell<Vec<String>>,
+    errors: RefCell<Vec<String>>,
     events: RefCell<Vec<String>>,
 }
 
@@ -74,7 +74,7 @@ impl Fake {
             locked: HashSet::new(),
             spawn_ok: true,
             out: RefCell::new(Vec::new()),
-            errs: RefCell::new(Vec::new()),
+            errors: RefCell::new(Vec::new()),
             events: RefCell::new(Vec::new()),
         }
     }
@@ -87,8 +87,8 @@ impl Fake {
         self.out.borrow().join("\n")
     }
 
-    fn errs(&self) -> String {
-        self.errs.borrow().join("\n")
+    fn errors(&self) -> String {
+        self.errors.borrow().join("\n")
     }
 
     fn events(&self) -> Vec<String> {
@@ -102,7 +102,7 @@ impl Host for Fake {
     }
 
     fn err(&self, line: &str) {
-        self.errs.borrow_mut().push(line.to_owned());
+        self.errors.borrow_mut().push(line.to_owned());
     }
 
     fn watchdog_pids(&self) -> Vec<u32> {
@@ -197,7 +197,7 @@ impl Host for Fake {
         stamp()
     }
 
-    fn spawn_hidden_cmd(&self, args: &str, cwd: &Path) -> Result<(), String> {
+    fn spawn_hidden_command(&self, args: &str, cwd: &Path) -> Result<(), String> {
         self.event(format!("cmd {} in {}", args, cwd.display()));
         if self.spawn_ok {
             Ok(())
@@ -221,7 +221,7 @@ fn put(path: &Path, text: &str) {
 }
 
 fn install(with_watchdog: bool) -> Install {
-    let dir = tmp();
+    let dir = temporary_directory();
     let path = dir.path().join("vrcresolver");
     let exe = path.join("vrcresolver.Uninstaller.exe");
     put(&exe, "uninstaller");
@@ -236,26 +236,26 @@ fn install(with_watchdog: bool) -> Install {
 }
 
 fn full_install(extra_manifest_rows: &[&str]) -> Install {
-    let inst = install(true);
+    let installation = install(true);
     let mut rows = Vec::new();
     for name in SHIPPED_FILES.iter().chain(extra_manifest_rows) {
         if *name != "data/release-manifest.tsv" {
-            put(&inst.path.join(name), name);
+            put(&installation.path.join(name), name);
             rows.push(format!("AAAA\t1\t{name}"));
         }
     }
     put(
-        &inst.path.join("data/release-manifest.tsv"),
+        &installation.path.join("data/release-manifest.tsv"),
         &rows.join("\n"),
     );
-    inst
+    installation
 }
 
-fn self_delete_cmd(inst: &Install) -> String {
+fn self_delete_command(installation: &Install) -> String {
     format!(
         r#"cmd /c (ping 127.0.0.1 -n 4 > nul) & (del /f /q "{}" & rmdir "{}") > "C:\Temp\vrcresolver-uninstall-rmdir-20261004070509.log" 2>&1 in C:\Temp"#,
-        inst.exe.display(),
-        inst.path.display()
+        installation.exe.display(),
+        installation.path.display()
     )
 }
 

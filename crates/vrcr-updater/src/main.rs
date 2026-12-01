@@ -7,7 +7,7 @@ use std::time::{Instant, SystemTime};
 use vrcr_shared::crash::Crash;
 use vrcr_shared::log::Log;
 use vrcr_shared::paths::AppPaths;
-use vrcr_shared::stop::{self, SystemOps};
+use vrcr_shared::stop::{self, SystemOperations};
 use vrcr_shared::{legacy, win, wire, wrapper_identity};
 use vrcr_updater::flow::{self, Host, HttpText};
 use vrcr_updater::{
@@ -96,18 +96,18 @@ impl Host for RealHost {
     }
 
     fn get_text(&self, url: &str) -> Result<HttpText, String> {
-        let resp = agent(FETCH_TIMEOUT)
+        let response = agent(FETCH_TIMEOUT)
             .get(url)
             .header("Accept", "application/vnd.github+json")
             .call()
             .map_err(|error| format!("request release metadata: {error}"))?;
-        let status = resp.status().as_u16();
-        let content_type = resp
+        let status = response.status().as_u16();
+        let content_type = response
             .headers()
             .get("content-type")
             .and_then(|header| header.to_str().ok())
             .map(str::to_owned);
-        let body = resp
+        let body = response
             .into_body()
             .read_to_string()
             .map_err(|error| format!("read release metadata: {error}"))?;
@@ -118,33 +118,41 @@ impl Host for RealHost {
         })
     }
 
-    fn download(&self, url: &str, dest: &Path) -> Result<(), String> {
+    fn download(&self, url: &str, destination: &Path) -> Result<(), String> {
         self.say("Downloading\u{2026}");
         self.log(&format!(
             "[updater] download GET {url} dest={}",
-            dest.display()
+            destination.display()
         ));
-        let resp = agent(DOWNLOAD_CAP)
+        let response = agent(DOWNLOAD_CAP)
             .get(url)
             .call()
             .map_err(|error| format!("download release asset: {error}"))?;
-        let status = resp.status().as_u16();
+        let status = response.status().as_u16();
         if !(200..300).contains(&status) {
             return Err(format!("download returned HTTP {status}"));
         }
-        let total = resp
+        let total = response
             .headers()
             .get("content-length")
             .and_then(|header| header.to_str().ok())
             .and_then(|value| value.parse::<u64>().ok());
         if let Some(total) = total {
-            let tmp = std::env::temp_dir();
-            archive::check_free_space(total, win::free_disk_bytes(&tmp), &drive_of(&tmp))?;
+            let temporary_directory = std::env::temp_dir();
+            archive::check_free_space(
+                total,
+                win::free_disk_bytes(&temporary_directory),
+                &drive_of(&temporary_directory),
+            )?;
             self.log(&format!("[updater] download size={} KiB", total / 1024));
         }
-        let mut reader = resp.into_body().into_with_config().limit(u64::MAX).reader();
-        let mut file = File::create(dest)
-            .map_err(|error| format!("could not create {}: {error}", dest.display()))?;
+        let mut reader = response
+            .into_body()
+            .into_with_config()
+            .limit(u64::MAX)
+            .reader();
+        let mut file = File::create(destination)
+            .map_err(|error| format!("could not create {}: {error}", destination.display()))?;
         let bytes = io::copy(&mut reader, &mut file)
             .map_err(|error| format!("download failed: {error}"))?;
         file.flush()
@@ -153,8 +161,8 @@ impl Host for RealHost {
         Ok(())
     }
 
-    fn extract(&self, zip: &Path, dest: &Path) -> Result<(), String> {
-        archive::extract_zip(zip, dest)
+    fn extract(&self, zip: &Path, destination: &Path) -> Result<(), String> {
+        archive::extract_zip(zip, destination)
     }
 
     fn prompt(&self) -> bool {
@@ -186,7 +194,7 @@ impl Host for RealHost {
                 while let Some(left) = deadline.checked_duration_since(Instant::now()) {
                     match keys.read(left.min(std::time::Duration::from_millis(100))) {
                         Ok(Some(key)) => {
-                            let echo = char::from_u32(u32::from(key.ch))
+                            let echo = char::from_u32(u32::from(key.character))
                                 .filter(|character| !character.is_control());
                             drop(writeln!(
                                 out,
@@ -212,9 +220,9 @@ impl Host for RealHost {
         if found.is_empty() {
             return;
         }
-        let ops = SystemOps::new(self.helper.clone());
+        let operations = SystemOperations::new(self.helper.clone());
         for pid in &found {
-            if !stop::stop(&ops, *pid) {
+            if !stop::stop(&operations, *pid) {
                 self.log(&format!("[updater] watchdog pid={pid} did not exit"));
             }
         }
@@ -232,18 +240,20 @@ impl Host for RealHost {
 
     fn launch_watchdog(&self, exe: &Path, dir: &Path) -> Result<(), String> {
         win::ignore_ctrl_c(false);
-        let mut cmd = Command::new(exe);
-        cmd.current_dir(dir)
+        let mut command = Command::new(exe);
+        command
+            .current_dir(dir)
             .env_remove(format!("VRCRESOLVER_{ASSUME_YES_SUFFIX}"))
             .env_remove(format!("WKVRCPROXY_{ASSUME_YES_SUFFIX}"));
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
-            cmd.creation_flags(CREATE_NEW_CONSOLE);
+            command.creation_flags(CREATE_NEW_CONSOLE);
         }
         #[cfg(not(windows))]
         let _ = CREATE_NEW_CONSOLE;
-        cmd.spawn()
+        command
+            .spawn()
             .map(drop)
             .map_err(|error| format!("could not relaunch {}: {error}", exe.display()))
     }

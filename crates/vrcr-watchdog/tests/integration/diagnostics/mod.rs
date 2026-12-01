@@ -2,7 +2,7 @@ use std::sync::{Arc, RwLock};
 use std::time::{Duration, SystemTime};
 
 use tempfile::TempDir;
-use vrcr_shared::console::Ux;
+use vrcr_shared::console::Console;
 use vrcr_shared::first_party::FirstPartyPolicy;
 use vrcr_shared::log::Log;
 use vrcr_shared::wire::{Player, ResolveRequest, ResolveResponse};
@@ -19,19 +19,19 @@ fn now(seconds: u64) -> SystemTime {
     SystemTime::UNIX_EPOCH + Duration::from_secs(seconds)
 }
 
-fn output() -> (Ux, Capture) {
+fn output() -> (Console, Capture) {
     let capture = Capture::default();
-    (capture.ux(), capture)
+    (capture.console(), capture)
 }
 
-fn resolve(playback: &PlaybackLog, ux: &Ux) {
+fn resolve(playback: &PlaybackLog, console: &Console) {
     let request = ResolveRequest {
         id: "resolve-one".to_owned(),
         url: SOURCE.to_owned(),
         player: Some(Player::AvPro),
         ..Default::default()
     };
-    playback.resolving(&request, now(1), ux);
+    playback.resolving(&request, now(1), console);
     playback.resolved(
         &request,
         &ResolveResponse {
@@ -53,7 +53,7 @@ fn resolve(playback: &PlaybackLog, ux: &Ux) {
             bytes: 200,
         },
         now(2),
-        ux,
+        console,
     );
 }
 
@@ -94,23 +94,28 @@ fn private_text_is_absent(text: &str) {
 #[test]
 fn diagnostics_resolve_playlist_and_closing_session_share_one_playback() {
     let playback = PlaybackLog::default();
-    let (ux, capture) = output();
-    resolve(&playback, &ux);
+    let (console, capture) = output();
+    resolve(&playback, &console);
     let mut request = sample(200);
     request.playlist_shape = Some("kind=media mode=live segments=2880 target_ms=5000 bytes_in=5600000 bytes_out=31000 trimmed=true kept=12".to_owned());
     for _ in 0..50 {
-        playback.request(&request, "", now(3), &ux);
+        playback.request(&request, "", now(3), &console);
     }
     let mut segment = sample(503);
     segment.local_path = "/play/player-one/seg_000001.ts".to_owned();
     segment.target_url = TARGET.replace("index.m3u8", "seg_000001.ts");
     segment.total_ms = 3000;
-    playback.request(&segment, "segment-http-503,slow-segment-total", now(4), &ux);
+    playback.request(
+        &segment,
+        "segment-http-503,slow-segment-total",
+        now(4),
+        &console,
+    );
     let context = playback.context(SOURCE).expect("resolve context");
     assert_eq!(context.request_id, "relay-one");
     assert_eq!(context.stream_id, "wk_fixture");
     assert_eq!(context.source, "server");
-    playback.close(TARGET, "player_closed", now(5), &ux);
+    playback.close(TARGET, "player_closed", now(5), &console);
     let text = capture.logs();
     assert!(
         text.contains("resolve start req=resolve-one host=source.example player=avpro"),
@@ -127,13 +132,13 @@ fn diagnostics_resolve_playlist_and_closing_session_share_one_playback() {
 #[test]
 fn diagnostics_repeats_flush_exact_counts_and_preserve_active_playbacks() {
     let playback = PlaybackLog::default();
-    let (ux, capture) = output();
+    let (console, capture) = output();
     let mut request = sample(404);
     for index in 0..500 {
         request.request_id = format!("relay-{index}");
-        playback.request(&request, "manifest-http-404", now(index / 5), &ux);
+        playback.request(&request, "manifest-http-404", now(index / 5), &console);
     }
-    playback.close(TARGET, "error", now(101), &ux);
+    playback.close(TARGET, "error", now(101), &console);
     let text = capture.logs();
     assert_eq!(text.matches("request failed").count(), 3, "{text}");
     assert!(text.contains("count=301"));
@@ -142,20 +147,20 @@ fn diagnostics_repeats_flush_exact_counts_and_preserve_active_playbacks() {
         text.contains("hitches=manifest-http-404:500 retries=499 statuses=404:500 ended=error"),
         "{text}"
     );
-    let (ux, capture) = output();
+    let (console, capture) = output();
     playback.begin_request(
         "/play/active/file.mp4",
         TARGET,
         &request.request_id,
         now(1),
-        &ux,
+        &console,
     );
-    playback.expire(now(999), &ux);
+    playback.expire(now(999), &console);
     assert_eq!(capture.logs(), "");
-    playback.close(TARGET, "replaced", now(1000), &ux);
+    playback.close(TARGET, "replaced", now(1000), &console);
     assert_eq!(capture.logs(), "");
     request.local_path = "/play/active/file.mp4".to_owned();
-    playback.request(&request, "manifest-http-404", now(1001), &ux);
+    playback.request(&request, "manifest-http-404", now(1001), &console);
     assert!(capture.logs().contains("ended=replaced"));
 }
 
@@ -237,7 +242,7 @@ fn diagnostics_feedback_is_bounded_and_has_only_technical_fields() {
 #[test]
 fn diagnostics_monitor_closes_after_a_short_simulated_playback() {
     use std::sync::Mutex;
-    use vrcr_watchdog::monitoring::vrclog::{MonitorDeps, PlaybackSink, VrcLogMonitor};
+    use vrcr_watchdog::monitoring::vrclog::{MonitorDependencies, PlaybackSink, VrcLogMonitor};
     #[derive(Default)]
     struct Sink(Mutex<Vec<vrcr_watchdog::ipc::Feedback>>);
     impl PlaybackSink for Sink {
@@ -245,19 +250,19 @@ fn diagnostics_monitor_closes_after_a_short_simulated_playback() {
             self.0.lock().expect("feedback").push(feedback);
         }
     }
-    let (ux, capture) = output();
+    let (console, capture) = output();
     let stats = Arc::new(vrcr_watchdog::stats::Stats::new(now(1)));
-    resolve(&stats.playback, &ux);
+    resolve(&stats.playback, &console);
     let sink = Arc::new(Sink::default());
-    let mut deps = MonitorDeps::new(
+    let mut dependencies = MonitorDependencies::new(
         Arc::<Sink>::clone(&sink),
         Arc::new(RwLock::new(FirstPartyPolicy::default())),
-        ux,
+        console,
         Log::disabled(),
     );
-    deps.stats = Some(Arc::clone(&stats));
+    dependencies.stats = Some(Arc::clone(&stats));
     let directory = TempDir::new().expect("logs");
-    let mut monitor = VrcLogMonitor::new(deps, directory.path().to_path_buf());
+    let mut monitor = VrcLogMonitor::new(dependencies, directory.path().to_path_buf());
     monitor.process_text(&format!("[AVProVideo] Opening {TARGET}\n"), now(2));
     monitor.process_text(
         "[AVProVideo] Error: Loading failed ErrorCode: 0x80004005 private title\n",
@@ -282,18 +287,24 @@ fn diagnostics_monitor_closes_after_a_short_simulated_playback() {
 }
 
 #[test]
-fn diagnostics_perf_counts_hitches_before_repeat_suppression() {
+fn diagnostics_performance_counts_hitches_before_repeat_suppression() {
     let stats = vrcr_watchdog::stats::Stats::default();
-    stats.perf.enable();
+    stats.performance.enable();
     for _ in 0..500 {
+        stats.performance.record_relay(
+            vrcr_watchdog::stats::RelayKind::Manifest,
+            true,
+            10,
+            20,
+            100,
+        );
         stats
-            .perf
-            .record_relay(vrcr_watchdog::stats::RelayKind::Manifest, true, 10, 20, 100);
-        stats.perf.record_diagnostics("manifest-http-404", 404);
+            .performance
+            .record_diagnostics("manifest-http-404", 404);
     }
-    let line = vrcr_watchdog::monitoring::perf::perf_line(
+    let line = vrcr_watchdog::monitoring::performance::performance_line(
         Duration::from_secs(60),
-        &mut stats.perf.take(),
+        &mut stats.performance.take(),
         None,
         None,
     );
@@ -371,16 +382,16 @@ async fn diagnostics_playlist_shapes_cover_master_vod_and_invalid_bodies() {
 #[test]
 fn diagnostics_pending_repeats_flush_while_playback_is_still_open() {
     let playback = PlaybackLog::default();
-    let (ux, capture) = output();
+    let (console, capture) = output();
     let request = sample(502);
-    playback.request(&request, "manifest-http-502", now(1), &ux);
-    playback.request(&request, "manifest-http-502", now(2), &ux);
+    playback.request(&request, "manifest-http-502", now(1), &console);
+    playback.request(&request, "manifest-http-502", now(2), &console);
     assert_eq!(capture.logs().matches("request failed").count(), 1);
-    playback.expire(now(61), &ux);
+    playback.expire(now(61), &console);
     assert_eq!(capture.logs().matches("request failed").count(), 2);
     assert!(capture.logs().contains("count=2"));
     assert!(!capture.logs().contains("session playback="));
-    playback.close(TARGET, "player_closed", now(62), &ux);
+    playback.close(TARGET, "player_closed", now(62), &console);
     assert_eq!(capture.logs().matches("request failed").count(), 2);
     assert!(
         capture
@@ -392,7 +403,7 @@ fn diagnostics_pending_repeats_flush_while_playback_is_still_open() {
 #[test]
 fn diagnostics_resolve_failure_has_a_disposition_and_closes_only_its_playback() {
     let playback = PlaybackLog::default();
-    let (ux, capture) = output();
+    let (console, capture) = output();
     let request = ResolveRequest {
         id: "failed-one".to_owned(),
         url: SOURCE.to_owned(),
@@ -400,7 +411,7 @@ fn diagnostics_resolve_failure_has_a_disposition_and_closes_only_its_playback() 
     };
     {
         let mut trace =
-            vrcr_watchdog::diagnostics::resolve::ResolveTrace::new(&request, &playback, &ux);
+            vrcr_watchdog::diagnostics::resolve::ResolveTrace::new(&request, &playback, &console);
         trace.reason = "resolve_timeout";
         trace.sent = "fallback_native";
         trace.retried = true;
@@ -418,7 +429,7 @@ fn diagnostics_resolve_failure_has_a_disposition_and_closes_only_its_playback() 
 #[test]
 fn diagnostics_failure_source_does_not_blame_the_server_for_a_network_timeout() {
     let playback = PlaybackLog::default();
-    let (ux, _) = output();
+    let (console, _) = output();
     for (status, failure, source) in [
         (503, None, "server"),
         (0, Some("upstream_timeout"), "unknown"),
@@ -426,7 +437,7 @@ fn diagnostics_failure_source_does_not_blame_the_server_for_a_network_timeout() 
     ] {
         let mut request = sample(status);
         request.failure = failure.map(str::to_owned);
-        playback.request(&request, "", now(1), &ux);
+        playback.request(&request, "", now(1), &console);
         assert_eq!(playback.context(TARGET).expect("context").source, source);
     }
 }
@@ -434,9 +445,9 @@ fn diagnostics_failure_source_does_not_blame_the_server_for_a_network_timeout() 
 #[test]
 fn diagnostics_first_failure_is_visible_when_repeat_memory_is_full() {
     let playback = PlaybackLog::default();
-    let (ux, capture) = output();
+    let (console, capture) = output();
     for status in 400..465 {
-        playback.request(&sample(status), "", now(u64::from(status)), &ux);
+        playback.request(&sample(status), "", now(u64::from(status)), &console);
     }
     assert_eq!(capture.logs().matches("request failed").count(), 65);
     assert!(capture.logs().contains("status=464"));
@@ -475,7 +486,7 @@ fn diagnostics_feedback_rejects_paths_and_unrecognised_failure_sources() {
 #[test]
 fn diagnostics_deliberate_native_fallback_is_not_logged_as_a_failure() {
     let playback = PlaybackLog::default();
-    let (ux, capture) = output();
+    let (console, capture) = output();
     let request = ResolveRequest {
         id: "fallback-one".to_owned(),
         url: SOURCE.to_owned(),
@@ -483,7 +494,7 @@ fn diagnostics_deliberate_native_fallback_is_not_logged_as_a_failure() {
     };
     {
         let mut trace =
-            vrcr_watchdog::diagnostics::resolve::ResolveTrace::new(&request, &playback, &ux);
+            vrcr_watchdog::diagnostics::resolve::ResolveTrace::new(&request, &playback, &console);
         trace.fallback("prior_load_failure");
     }
     let text = capture.logs();

@@ -1,7 +1,7 @@
 use std::cell::Cell;
 
 use tokio_util::sync::CancellationToken;
-use vrcr_shared::console::{Component, Ux};
+use vrcr_shared::console::{Component, Console};
 
 use crate::hosts::HostsManager;
 use crate::maintenance::SetupError;
@@ -21,9 +21,9 @@ pub(super) enum Decision {
     TimedOut,
 }
 
-pub(super) fn approve(decision: Decision, ux: &Ux) -> bool {
+pub(super) fn approve(decision: Decision, console: &Console) -> bool {
     if decision == Decision::TimedOut {
-        ux.log_warn(
+        console.log_warn(
             Component::Terminal,
             "The Windows permission dialog timed out.",
         );
@@ -36,7 +36,7 @@ pub(super) fn run<T>(
     repair: bool,
     closing: &CancellationToken,
     dialog: &dyn Fn(Changes) -> Decision,
-    ux: &Ux,
+    console: &Console,
     certificate: impl FnOnce(&dyn Fn() -> bool) -> T,
 ) -> (T, Result<bool, SetupError>) {
     let answer = Cell::new(None);
@@ -47,7 +47,7 @@ pub(super) fn run<T>(
         if let Some((shown, agreed)) = answer.get() {
             return agreed && (shown == Changes::Both || shown == changes);
         }
-        let agreed = approve(dialog(changes), ux);
+        let agreed = approve(dialog(changes), console);
         answer.set(Some((changes, agreed)));
         agreed && !closing.is_cancelled()
     };

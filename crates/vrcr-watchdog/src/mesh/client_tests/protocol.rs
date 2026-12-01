@@ -18,13 +18,13 @@ async fn rate_limited_non_resolve_action_sets_no_cooldown() {
 #[tokio::test]
 async fn protocol_error_with_id_fails_that_pending() {
     let harness = Harness::new();
-    let mut rx = harness.pending("bad1");
+    let mut receiver = harness.pending("bad1");
 
     harness
         .json(r#"{"action":"protocol_error","reason":"oversize_field","field":"url","id":"bad1"}"#)
         .await;
 
-    let result = done(&mut rx).unwrap_or_else(|| panic!("still pending"));
+    let result = done(&mut receiver).unwrap_or_else(|| panic!("still pending"));
     assert_eq!(result.reason.as_deref(), Some(fallback::PROTOCOL_ERROR));
     assert!(
         harness
@@ -36,13 +36,13 @@ async fn protocol_error_with_id_fails_that_pending() {
 #[tokio::test]
 async fn protocol_error_without_id_never_touches_pending() {
     let harness = Harness::new();
-    let mut rx = harness.pending("r1");
+    let mut receiver = harness.pending("r1");
 
     harness
         .json(r#"{"action":"protocol_error","reason":"invalid_field","field":"kind"}"#)
         .await;
 
-    assert!(done(&mut rx).is_none());
+    assert!(done(&mut receiver).is_none());
 }
 
 #[tokio::test]
@@ -53,12 +53,12 @@ async fn resolved_frame_resets_the_backoff_and_completes_its_request() {
         .inner
         .reconnect_attempt
         .store(4, std::sync::atomic::Ordering::SeqCst);
-    let mut rx = harness.pending("r1");
+    let mut receiver = harness.pending("r1");
 
     harness.json(r#"{"action":"resolved","id":"r1","url":"https://media.example/v.mp4","bytes_estimate":1234}"#)
         .await;
 
-    let result = done(&mut rx).unwrap_or_else(|| panic!("still pending"));
+    let result = done(&mut receiver).unwrap_or_else(|| panic!("still pending"));
     assert_eq!(result.action, action::RESOLVED);
     assert_eq!(harness.client.reconnect_attempt(), 0);
     let frame: Value =
@@ -69,12 +69,12 @@ async fn resolved_frame_resets_the_backoff_and_completes_its_request() {
 #[tokio::test]
 async fn fallback_frame_carries_reason_and_retry_hint_and_is_logged() {
     let harness = Harness::new();
-    let mut rx = harness.pending("r1");
+    let mut receiver = harness.pending("r1");
 
     harness.json(r#"{"action":"fallback_native","id":"r1","reason":"discovery_in_progress","retry_after_ms":800}"#)
         .await;
 
-    let result = done(&mut rx).unwrap_or_else(|| panic!("still pending"));
+    let result = done(&mut receiver).unwrap_or_else(|| panic!("still pending"));
     assert_eq!(
         result.reason.as_deref(),
         Some(fallback::DISCOVERY_IN_PROGRESS)
@@ -176,7 +176,9 @@ async fn binary_pong_advances_the_last_pong() {
     let harness = Harness::new();
     let before = Instant::now();
 
-    harness.binary(&mp_frame(vec![mp_str(action::PONG)])).await;
+    harness
+        .binary(&message_pack_frame(vec![message_pack_string(action::PONG)]))
+        .await;
 
     assert!(
         super::super::lock(&harness.client.inner.last_pong)
@@ -189,7 +191,9 @@ async fn binary_pong_advances_the_last_pong() {
 async fn binary_ping_without_a_link_is_harmless() {
     let harness = Harness::new();
 
-    harness.binary(&mp_frame(vec![mp_str(action::PING)])).await;
+    harness
+        .binary(&message_pack_frame(vec![message_pack_string(action::PING)]))
+        .await;
 
     assert!(harness.log().contains("ping received via binary path"));
 }
@@ -199,7 +203,9 @@ async fn binary_unknown_action_falls_through_to_the_default() {
     let harness = Harness::new();
 
     harness
-        .binary(&mp_frame(vec![mp_str("frobnicate_widget")]))
+        .binary(&message_pack_frame(vec![message_pack_string(
+            "frobnicate_widget",
+        )]))
         .await;
 
     assert!(
@@ -214,7 +220,9 @@ async fn binary_control_frames_that_belong_on_text_are_flagged() {
     let harness = Harness::new();
 
     harness
-        .binary(&mp_frame(vec![mp_str(action::RATE_LIMITED)]))
+        .binary(&message_pack_frame(vec![message_pack_string(
+            action::RATE_LIMITED,
+        )]))
         .await;
 
     assert!(
@@ -227,20 +235,20 @@ async fn binary_control_frames_that_belong_on_text_are_flagged() {
 #[tokio::test]
 async fn binary_resolved_completes_its_request_with_a_json_frame() {
     let harness = Harness::new();
-    let mut rx = harness.pending("r1");
+    let mut receiver = harness.pending("r1");
     let nil = rmpv::Value::Nil;
 
     harness
-        .binary(&mp_frame(vec![
-            mp_str(action::RESOLVED),
-            mp_str("r1"),
-            mp_str("https://media.example/v.mp4"),
-            mp_str("yt-dlp"),
+        .binary(&message_pack_frame(vec![
+            message_pack_string(action::RESOLVED),
+            message_pack_string("r1"),
+            message_pack_string("https://media.example/v.mp4"),
+            message_pack_string("yt-dlp"),
             nil.clone(),
-            mp_str("mp4"),
+            message_pack_string("mp4"),
             nil.clone(),
             nil.clone(),
-            mp_str("http"),
+            message_pack_string("http"),
             rmpv::Value::from(2),
             rmpv::Value::from(99),
             nil,
@@ -248,7 +256,7 @@ async fn binary_resolved_completes_its_request_with_a_json_frame() {
         ]))
         .await;
 
-    let result = done(&mut rx).unwrap_or_else(|| panic!("still pending"));
+    let result = done(&mut receiver).unwrap_or_else(|| panic!("still pending"));
     assert_eq!(result.action, action::RESOLVED);
     let frame: ResolveResponse =
         serde_json::from_slice(&result.frame).unwrap_or_else(|error| panic!("{error}"));
@@ -261,19 +269,19 @@ async fn binary_resolved_completes_its_request_with_a_json_frame() {
 #[tokio::test]
 async fn binary_fallback_completes_its_request_with_the_reason() {
     let harness = Harness::new();
-    let mut rx = harness.pending("r1");
+    let mut receiver = harness.pending("r1");
 
     harness
-        .binary(&mp_frame(vec![
-            mp_str(action::FALLBACK_NATIVE),
-            mp_str("r1"),
-            mp_str(fallback::WARP_DOWN),
+        .binary(&message_pack_frame(vec![
+            message_pack_string(action::FALLBACK_NATIVE),
+            message_pack_string("r1"),
+            message_pack_string(fallback::WARP_DOWN),
             rmpv::Value::Nil,
             rmpv::Value::from(500),
         ]))
         .await;
 
-    let result = done(&mut rx).unwrap_or_else(|| panic!("still pending"));
+    let result = done(&mut receiver).unwrap_or_else(|| panic!("still pending"));
     assert_eq!(result.reason.as_deref(), Some(fallback::WARP_DOWN));
     assert_eq!(result.retry_after_ms, Some(500));
     assert!(
@@ -289,7 +297,7 @@ async fn broken_binary_frames_warn_once_per_kind_a_minute() {
 
     harness.binary(&[0xC1]).await;
     harness.binary(&[0xC1]).await;
-    harness.binary(&mp_frame(vec![])).await;
+    harness.binary(&message_pack_frame(vec![])).await;
 
     let text = harness.log();
     assert_eq!(
@@ -417,11 +425,11 @@ async fn an_unsolicited_fallback_frame_revokes_the_earlier_answer() {
 async fn a_fallback_for_a_pending_request_is_not_a_revocation() {
     let harness = Harness::new();
     let seen = revocations(&harness);
-    let mut rx = harness.pending("r1");
+    let mut receiver = harness.pending("r1");
     harness
         .json(r#"{"action":"fallback_native","id":"r1","reason":"discovery_in_progress"}"#)
         .await;
-    assert!(done(&mut rx).is_some());
+    assert!(done(&mut receiver).is_some());
     assert_eq!(
         seen.lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -450,14 +458,14 @@ async fn a_server_revocation_frame_in_msgpack_carries_ids_and_source() {
     let harness = Harness::new();
     let seen = revocations(&harness);
     harness
-        .binary(&mp_frame(vec![
-            mp_str(action::FALLBACK_NATIVE),
-            mp_str("req-1"),
-            mp_str("playback_failed"),
+        .binary(&message_pack_frame(vec![
+            message_pack_string(action::FALLBACK_NATIVE),
+            message_pack_string("req-1"),
+            message_pack_string("playback_failed"),
             rmpv::Value::Nil,
             rmpv::Value::Nil,
-            mp_str("cid-1"),
-            mp_str("https://www.youtube.com/watch?v=abc"),
+            message_pack_string("cid-1"),
+            message_pack_string("https://www.youtube.com/watch?v=abc"),
         ]))
         .await;
     let got = seen
@@ -480,10 +488,10 @@ async fn an_unsolicited_binary_fallback_frame_revokes_by_request_id() {
     let harness = Harness::new();
     let seen = revocations(&harness);
     harness
-        .binary(&mp_frame(vec![
-            mp_str(action::FALLBACK_NATIVE),
-            mp_str("srv-8"),
-            mp_str(fallback::PLAYBACK_FAILED),
+        .binary(&message_pack_frame(vec![
+            message_pack_string(action::FALLBACK_NATIVE),
+            message_pack_string("srv-8"),
+            message_pack_string(fallback::PLAYBACK_FAILED),
         ]))
         .await;
     let got = seen
@@ -506,10 +514,10 @@ async fn late_fallback_answers_to_timed_out_requests_are_not_revocations() {
         .json(r#"{"action":"fallback_native","id":"late-2"}"#)
         .await;
     harness
-        .binary(&mp_frame(vec![
-            mp_str(action::FALLBACK_NATIVE),
-            mp_str("late-3"),
-            mp_str(fallback::CLIENT_DEADLINE_EXCEEDED),
+        .binary(&message_pack_frame(vec![
+            message_pack_string(action::FALLBACK_NATIVE),
+            message_pack_string("late-3"),
+            message_pack_string(fallback::CLIENT_DEADLINE_EXCEEDED),
         ]))
         .await;
     assert_eq!(
@@ -526,16 +534,19 @@ async fn late_fallback_answers_to_timed_out_requests_are_not_revocations() {
 }
 
 fn resolved_with_delivery(tail: Vec<rmpv::Value>) -> Vec<u8> {
-    let mut items = vec![mp_str(action::RESOLVED), mp_str("r1")];
+    let mut items = vec![
+        message_pack_string(action::RESOLVED),
+        message_pack_string("r1"),
+    ];
     items.extend(std::iter::repeat_n(rmpv::Value::Nil, 11));
     items.extend(tail);
-    mp_frame(items)
+    message_pack_frame(items)
 }
 
 async fn binary_resolved(harness: &Harness, frame: &[u8]) -> ResolveResponse {
-    let mut rx = harness.pending("r1");
+    let mut receiver = harness.pending("r1");
     harness.binary(frame).await;
-    let result = done(&mut rx).unwrap_or_else(|| panic!("still pending"));
+    let result = done(&mut receiver).unwrap_or_else(|| panic!("still pending"));
     serde_json::from_slice(&result.frame).unwrap_or_else(|error| panic!("{error}"))
 }
 
@@ -544,7 +555,7 @@ async fn binary_resolved_decodes_live_delivery_and_validated() {
     let harness = Harness::new();
     let present = resolved_with_delivery(vec![
         rmpv::Value::Boolean(true),
-        mp_str("relay"),
+        message_pack_string("relay"),
         rmpv::Value::Boolean(false),
     ]);
     let frame = binary_resolved(&harness, &present).await;
@@ -573,9 +584,9 @@ async fn binary_resolved_decodes_live_delivery_and_validated() {
 #[tokio::test]
 async fn binary_resolved_rejects_a_non_boolean_live_flag() {
     let harness = Harness::new();
-    let mut rx = harness.pending("r1");
+    let mut receiver = harness.pending("r1");
     harness
-        .binary(&resolved_with_delivery(vec![mp_str("yes")]))
+        .binary(&resolved_with_delivery(vec![message_pack_string("yes")]))
         .await;
-    assert!(done(&mut rx).is_none());
+    assert!(done(&mut receiver).is_none());
 }

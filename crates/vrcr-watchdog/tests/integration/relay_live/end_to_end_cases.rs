@@ -9,7 +9,7 @@ use vrcr_shared::wire::{
 use vrcr_watchdog::emitted::EmittedUrls;
 use vrcr_watchdog::ipc::Ipc;
 use vrcr_watchdog::mesh::MeshClient;
-use vrcr_watchdog::monitoring::vrclog::{MonitorDeps, VrcLogMonitor};
+use vrcr_watchdog::monitoring::vrclog::{MonitorDependencies, VrcLogMonitor};
 use vrcr_watchdog::og_hint::OgFallbackHint;
 use vrcr_watchdog::resolve_cache::ResolveCache;
 
@@ -107,7 +107,7 @@ async fn playback_contract_shim_mesh_and_relay_keep_recovery_on_the_failed_play(
     });
     let broken = failing_target.clone();
     let working = healthy_target.clone();
-    options.on_resolve = handler(move |conn, id| {
+    options.on_resolve = handler(move |connection, id| {
         let response = match id.as_str() {
             "startup-caller" => {
                 json!({"action": action::FALLBACK_NATIVE, "id": id, "reason": fallback::DISCOVERY_IN_PROGRESS, "retry_after_ms": 400})
@@ -118,7 +118,7 @@ async fn playback_contract_shim_mesh_and_relay_keep_recovery_on_the_failed_play(
             }
             _ => json!({"action": action::RESOLVED, "id": id, "url": broken}),
         };
-        async move { conn.text(response.to_string()) }
+        async move { connection.text(response.to_string()) }
     });
     let mesh_server = Server::start(options).await;
     let fixture = client_for(&mesh_server, |_| {});
@@ -140,13 +140,13 @@ async fn playback_contract_shim_mesh_and_relay_keep_recovery_on_the_failed_play(
     let emitted = Arc::new(EmittedUrls::default());
     let upstream = ReqwestUpstream::with_overrides(tls(), &[("us1.vrcresolver.com", origin.addr)])
         .expect("TCP upstream");
-    let (mut dependencies, stats, activity) = deps(Arc::new(upstream), &fixture.out);
+    let (mut dependencies, stats, activity) = dependencies(Arc::new(upstream), &fixture.out);
     dependencies.policy = mesh.first_party();
     dependencies.recovery.failed = Some(vrcr_watchdog::relay::retry::route_failure_handler(
         Arc::clone(&cache),
         Arc::clone(&hint),
         Arc::clone(&emitted),
-        fixture.out.ux(),
+        fixture.out.console(),
     ));
     let relay = RelayServer::start(RelayConfig::http(0), dependencies)
         .await
@@ -157,7 +157,7 @@ async fn playback_contract_shim_mesh_and_relay_keep_recovery_on_the_failed_play(
     )
     .expect("published relay port");
     let ipc = Arc::new(
-        Ipc::builder(Arc::clone(&mesh), fixture.out.ux(), Log::disabled())
+        Ipc::builder(Arc::clone(&mesh), fixture.out.console(), Log::disabled())
             .cache(Arc::clone(&cache))
             .og_hint(Arc::clone(&hint))
             .emitted(Arc::clone(&emitted))
@@ -210,7 +210,7 @@ async fn playback_contract_shim_mesh_and_relay_keep_recovery_on_the_failed_play(
         vrcr_shared::trust_gateway::extract_target(&startup_url).as_deref(),
         Some(failing_target.as_str())
     );
-    let mut vrchat = Conn::open(relay.port()).await;
+    let mut vrchat = Connection::open(relay.port()).await;
     vrchat
         .send("GET", &targets[1], &[("Range", "bytes=0-99")])
         .await;
@@ -226,17 +226,17 @@ async fn playback_contract_shim_mesh_and_relay_keep_recovery_on_the_failed_play(
     assert_eq!(head.body, Vec::<u8>::new());
     assert!(!activity.get_since(&startup_url, SystemTime::UNIX_EPOCH));
 
-    let mut monitor_deps = MonitorDeps::new(
+    let mut monitor_dependencies = MonitorDependencies::new(
         Arc::<MeshClient>::clone(&mesh),
         mesh.first_party(),
-        fixture.out.ux(),
+        fixture.out.console(),
         Log::disabled(),
     );
-    monitor_deps.cache = Some(Arc::clone(&cache));
-    monitor_deps.og_hint = Some(Arc::clone(&hint));
-    monitor_deps.emitted = Some(Arc::clone(&emitted));
-    monitor_deps.stats = Some(stats);
-    let mut monitor = VrcLogMonitor::new(monitor_deps, fixture.dir.path().join("VRChat"));
+    monitor_dependencies.cache = Some(Arc::clone(&cache));
+    monitor_dependencies.og_hint = Some(Arc::clone(&hint));
+    monitor_dependencies.emitted = Some(Arc::clone(&emitted));
+    monitor_dependencies.stats = Some(stats);
+    let mut monitor = VrcLogMonitor::new(monitor_dependencies, fixture.dir.path().join("VRChat"));
     let now = SystemTime::now();
     monitor.process_text(
         &format!("[AVProVideo] Opening {}\n[AVProVideo] Using playback path: MF-MediaEngine-Hardware (1280x720@30.00)\n", healthy.url.as_deref().expect("healthy URL")),

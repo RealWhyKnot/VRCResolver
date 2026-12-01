@@ -17,11 +17,11 @@ pub enum ConnectError {
 }
 
 impl std::fmt::Display for ConnectError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::TimedOut => f.write_str("timed out"),
-            Self::NotFound => f.write_str("not found"),
-            Self::Other(error) => write!(f, "{:?}: {error}", error.kind()),
+            Self::TimedOut => formatter.write_str("timed out"),
+            Self::NotFound => formatter.write_str("not found"),
+            Self::Other(error) => write!(formatter, "{:?}: {error}", error.kind()),
         }
     }
 }
@@ -68,31 +68,31 @@ pub type PipeStream = tokio::net::UnixStream;
 pub async fn connect(pipe_name: &str, timeout: Duration) -> Result<PipeStream, ConnectError> {
     let path = std::env::temp_dir().join(pipe_name);
     match tokio::time::timeout(timeout, tokio::net::UnixStream::connect(&path)).await {
-        Ok(Ok(s)) => Ok(s),
-        Ok(Err(e))
+        Ok(Ok(stream)) => Ok(stream),
+        Ok(Err(error))
             if matches!(
-                e.kind(),
+                error.kind(),
                 io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
             ) =>
         {
             Err(ConnectError::NotFound)
         }
-        Ok(Err(e)) => Err(ConnectError::Other(e)),
+        Ok(Err(error)) => Err(ConnectError::Other(error)),
         Err(_) => Err(ConnectError::TimedOut),
     }
 }
 
 pub async fn read_line<R: AsyncRead + Unpin>(stream: &mut R) -> io::Result<Option<String>> {
     let mut out = Vec::new();
-    let mut buf = [0u8; 4096];
+    let mut buffer = [0u8; 4096];
     while out.len() < MAX_RESPONSE_BYTES {
-        let count = stream.read(&mut buf).await?;
+        let count = stream.read(&mut buffer).await?;
         if count == 0 {
             break;
         }
-        let newline = buf[..count].iter().position(|byte| *byte == b'\n');
+        let newline = buffer[..count].iter().position(|byte| *byte == b'\n');
         let take = newline.unwrap_or(count);
-        for &byte in &buf[..take] {
+        for &byte in &buffer[..take] {
             if out.len() >= MAX_RESPONSE_BYTES {
                 break;
             }

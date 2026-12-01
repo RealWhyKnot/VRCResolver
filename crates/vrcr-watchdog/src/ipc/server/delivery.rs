@@ -89,7 +89,7 @@ impl<M: Mesh> Ipc<M> {
             self.log.line(&format!(
                 "[ipc] resolved delivery id={}{} {summary}",
                 request.id,
-                cid_suffix(correlation_id),
+                correlation_id_suffix(correlation_id),
             ));
         }
         trace.reply(frame, cached);

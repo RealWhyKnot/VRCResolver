@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use vrcr_shared::install_manifest::{MANIFEST_REL, manifest_paths, normalize_rel};
+use vrcr_shared::install_manifest::{MANIFEST_RELATIVE_PATH, manifest_paths, normalize_relative};
 use vrcr_shared::legacy;
 use vrcr_shared::logutil::UtcStamp;
 use vrcr_shared::paths::AppPaths;
@@ -16,7 +16,7 @@ pub const SHIPPED_FILES: [&str; 7] = [
     "vrcresolver.Updater.next.exe",
     "vrcresolver.Uninstaller.exe",
     "data/wrapper_hashes.txt",
-    MANIFEST_REL,
+    MANIFEST_RELATIVE_PATH,
     "tools/yt-dlp.exe",
 ];
 pub const WATCHDOG_EXES: [&str; 2] = [WATCHDOG_EXE, "WKVRCProxy.exe"];
@@ -136,12 +136,12 @@ pub fn rmdir_log_name(stamp: &UtcStamp) -> String {
 pub fn install_files(manifest: Option<&str>) -> Vec<PathBuf> {
     let listed = manifest.map(manifest_paths).unwrap_or_default();
     let mut files = BTreeMap::new();
-    for rel in SHIPPED_FILES
+    for relative in SHIPPED_FILES
         .iter()
-        .filter_map(|part| normalize_rel(part))
+        .filter_map(|part| normalize_relative(part))
         .chain(listed)
     {
-        files.entry(comparable(&rel)).or_insert(rel);
+        files.entry(comparable(&relative)).or_insert(relative);
     }
     files.into_values().collect()
 }
@@ -162,7 +162,7 @@ pub fn install_subdirs(files: &[PathBuf]) -> Vec<PathBuf> {
     dirs
 }
 
-fn cmd_safe(path: &Path, what: &str) -> Result<String, String> {
+fn command_safe(path: &Path, what: &str) -> Result<String, String> {
     let text = path.to_string_lossy().into_owned();
     if text.contains('"') || text.contains('%') {
         return Err(format!(
@@ -173,9 +173,9 @@ fn cmd_safe(path: &Path, what: &str) -> Result<String, String> {
 }
 
 pub fn self_delete_args(install_dir: &Path, exe: &Path, log: &Path) -> Result<String, String> {
-    let dir = cmd_safe(install_dir, "install dir")?;
-    let exe = cmd_safe(exe, "uninstaller path")?;
-    let log = cmd_safe(log, "temp dir")?;
+    let dir = command_safe(install_dir, "install dir")?;
+    let exe = command_safe(exe, "uninstaller path")?;
+    let log = command_safe(log, "temp dir")?;
     Ok(format!(
         "/c (ping 127.0.0.1 -n 4 > nul) & (del /f /q \"{exe}\" & rmdir \"{dir}\") > \"{log}\" 2>&1"
     ))

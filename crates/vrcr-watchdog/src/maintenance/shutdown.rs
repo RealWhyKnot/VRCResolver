@@ -89,15 +89,15 @@ impl ShutdownCoordinator {
     }
 
     pub fn run(&self, trigger: &str, fast: bool) -> impl Future<Output = ()> + Send + 'static {
-        let mut rx = {
+        let mut receiver = {
             let mut guard = self
                 .done
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             match guard.as_ref() {
-                Some(rx) => rx.clone(),
+                Some(receiver) => receiver.clone(),
                 None => {
-                    let (tx, rx) = watch::channel(false);
+                    let (sender, receiver) = watch::channel(false);
                     let core = Core {
                         restore: std::sync::Arc::clone(&self.restore),
                         steps: std::sync::Arc::clone(&self.steps),
@@ -107,15 +107,15 @@ impl ShutdownCoordinator {
                     let trigger = trigger.to_owned();
                     tokio::spawn(async move {
                         core.run(&trigger, fast).await;
-                        let _ = tx.send(true);
+                        let _ = sender.send(true);
                     });
-                    *guard = Some(rx.clone());
-                    rx
+                    *guard = Some(receiver.clone());
+                    receiver
                 }
             }
         };
         async move {
-            let _ = rx.wait_for(|done| *done).await;
+            let _ = receiver.wait_for(|done| *done).await;
         }
     }
 }

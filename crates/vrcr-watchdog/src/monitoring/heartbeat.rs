@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
-use vrcr_shared::console::{Component, Ux};
+use vrcr_shared::console::{Component, Console};
 use vrcr_shared::log::Log;
 
 use crate::clock::Now;
@@ -67,7 +67,7 @@ pub struct Heartbeat {
     pub mesh_connected: Box<dyn Fn() -> bool + Send + Sync>,
     pub cache_size: Box<dyn Fn() -> usize + Send + Sync>,
     pub now: Now,
-    pub ux: Ux,
+    pub console: Console,
     pub log: Log,
 }
 
@@ -88,7 +88,7 @@ impl Heartbeat {
             &self.stats.activity(),
             (self.cache_size)(),
         );
-        self.ux.log_write(Component::Heartbeat, &text);
+        self.console.log_write(Component::Heartbeat, &text);
         Some(text)
     }
 

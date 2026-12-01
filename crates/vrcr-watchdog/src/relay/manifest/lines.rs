@@ -28,7 +28,7 @@ pub(super) fn read_lines(content: &str) -> impl Iterator<Item = &str> {
 
 #[derive(Default)]
 pub(super) struct LineSplitter {
-    buf: Vec<u8>,
+    buffer: Vec<u8>,
     started: bool,
     skip_lf: bool,
 }
@@ -37,13 +37,13 @@ impl LineSplitter {
     pub(super) fn push(&mut self, chunk: &[u8], lines: &mut Vec<Vec<u8>>) {
         let mut chunk = chunk;
         if !self.started {
-            let have = self.buf.len() + chunk.len();
-            if have < BOM.len() && BOM.starts_with(&[self.buf.as_slice(), chunk].concat()) {
-                self.buf.extend_from_slice(chunk);
+            let have = self.buffer.len() + chunk.len();
+            if have < BOM.len() && BOM.starts_with(&[self.buffer.as_slice(), chunk].concat()) {
+                self.buffer.extend_from_slice(chunk);
                 return;
             }
             self.started = true;
-            let mut head = std::mem::take(&mut self.buf);
+            let mut head = std::mem::take(&mut self.buffer);
             head.extend_from_slice(chunk);
             let body = head.strip_prefix(BOM).unwrap_or(&head).to_vec();
             self.scan(&body, lines);
@@ -63,7 +63,7 @@ impl LineSplitter {
             .iter()
             .position(|byte| *byte == b'\r' || *byte == b'\n')
         {
-            let mut line = std::mem::take(&mut self.buf);
+            let mut line = std::mem::take(&mut self.buffer);
             line.extend_from_slice(&chunk[..index]);
             lines.push(line);
             let was_cr = chunk[index] == b'\r';
@@ -76,19 +76,19 @@ impl LineSplitter {
                 }
             }
         }
-        self.buf.extend_from_slice(chunk);
+        self.buffer.extend_from_slice(chunk);
     }
 
     pub(super) fn finish(&mut self, lines: &mut Vec<Vec<u8>>) {
         if !self.started {
             self.started = true;
-            let head = std::mem::take(&mut self.buf);
+            let head = std::mem::take(&mut self.buffer);
             if head.as_slice() != BOM && !head.is_empty() {
                 self.scan(&head, lines);
             }
         }
-        if !self.buf.is_empty() {
-            lines.push(std::mem::take(&mut self.buf));
+        if !self.buffer.is_empty() {
+            lines.push(std::mem::take(&mut self.buffer));
         }
     }
 }

@@ -64,11 +64,11 @@ impl Frame {
     }
 
     pub fn width(&self) -> usize {
-        clen(&self.plain)
+        char_count(&self.plain)
     }
 }
 
-pub fn clen(text: &str) -> usize {
+pub fn char_count(text: &str) -> usize {
     text.chars().count()
 }
 
@@ -80,7 +80,7 @@ pub fn take_chars(text: &str, count: usize) -> &str {
 }
 
 pub fn last_chars(text: &str, count: usize) -> &str {
-    let len = clen(text);
+    let len = char_count(text);
     if count >= len {
         return text;
     }
@@ -91,7 +91,7 @@ pub fn last_chars(text: &str, count: usize) -> &str {
 }
 
 pub fn pad_right(text: &str, width: usize) -> String {
-    let len = clen(text);
+    let len = char_count(text);
     if len >= width {
         return text.to_owned();
     }
@@ -105,7 +105,7 @@ pub fn trim_right(value: &str, max: usize) -> String {
     if max == 0 {
         return String::new();
     }
-    if clen(value) <= max {
+    if char_count(value) <= max {
         return value.to_owned();
     }
     if max <= 2 {
@@ -118,7 +118,7 @@ pub fn trim_left(value: &str, max: usize) -> String {
     if max == 0 {
         return String::new();
     }
-    if clen(value) <= max {
+    if char_count(value) <= max {
         return value.to_owned();
     }
     if max <= 3 {

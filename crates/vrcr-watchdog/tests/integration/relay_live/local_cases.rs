@@ -15,12 +15,12 @@ struct LocalHarness {
 async fn local_harness() -> LocalHarness {
     let script = Arc::new(Script::default());
     let out = Capture::default();
-    let (deps, _, activity) = deps(Arc::<Script>::clone(&script), &out);
-    let token = deps.manifests.insert(
+    let (dependencies, _, activity) = dependencies(Arc::<Script>::clone(&script), &out);
+    let token = dependencies.manifests.insert(
         BODY.to_owned(),
         "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
     );
-    let server = RelayServer::start(RelayConfig::http(0), deps)
+    let server = RelayServer::start(RelayConfig::http(0), dependencies)
         .await
         .unwrap_or_else(|error| panic!("{error}"));
     LocalHarness {
@@ -35,16 +35,16 @@ async fn local_harness() -> LocalHarness {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_stored_manifest_is_served_without_going_upstream() {
     let local_harness = local_harness().await;
-    let mut conn = Conn::open(local_harness.server.port()).await;
+    let mut connection = Connection::open(local_harness.server.port()).await;
     for _ in 0..2 {
-        let reply = conn.get(&local_harness.path).await;
+        let reply = connection.get(&local_harness.path).await;
         assert_eq!(reply.status, 200);
         assert_eq!(reply.header("content-type"), Some(local::MANIFEST_TYPE));
         assert_eq!(reply.header("cache-control"), Some("no-store"));
         assert_eq!(String::from_utf8_lossy(&reply.body), BODY);
     }
-    conn.send("HEAD", &local_harness.path, &[]).await;
-    let reply = conn.reply(true).await;
+    connection.send("HEAD", &local_harness.path, &[]).await;
+    let reply = connection.reply(true).await;
     assert_eq!(reply.status, 200);
     assert_eq!(
         reply.header("content-length"),
@@ -74,18 +74,20 @@ async fn a_stored_manifest_is_served_without_going_upstream() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn unknown_and_cross_site_manifest_requests_are_turned_away() {
     let local_harness = local_harness().await;
-    let mut conn = Conn::open(local_harness.server.port()).await;
+    let mut connection = Connection::open(local_harness.server.port()).await;
     let unknown = format!("{}nope/{}", local::PATH_PREFIX, local::MANIFEST_NAME);
-    assert_eq!(conn.get(&unknown).await.status, 404);
-    conn.send(
-        "GET",
-        &local_harness.path,
-        &[("Origin", "https://evil.example")],
-    )
-    .await;
-    assert_eq!(conn.reply(false).await.status, 403);
-    conn.send("POST", &local_harness.path, &[("Content-Length", "0")])
+    assert_eq!(connection.get(&unknown).await.status, 404);
+    connection
+        .send(
+            "GET",
+            &local_harness.path,
+            &[("Origin", "https://evil.example")],
+        )
         .await;
-    assert_eq!(conn.reply(false).await.status, 405);
+    assert_eq!(connection.reply(false).await.status, 403);
+    connection
+        .send("POST", &local_harness.path, &[("Content-Length", "0")])
+        .await;
+    assert_eq!(connection.reply(false).await.status, 405);
     assert_eq!(local_harness.script.seen_urls(), Vec::<String>::new());
 }

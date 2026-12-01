@@ -1,4 +1,4 @@
-pub mod b64;
+pub mod base64_url;
 pub mod budget;
 pub mod console;
 pub mod crash;

@@ -70,18 +70,18 @@ pub fn current_user_sid() -> io::Result<String> {
             return Err(io::Error::last_os_error());
         }
         let size = usize::try_from(needed).map_err(io::Error::other)?;
-        let mut buf = vec![0u64; size.div_ceil(8)];
+        let mut buffer = vec![0u64; size.div_ceil(8)];
         if GetTokenInformation(
             token.0,
             TokenUser,
-            buf.as_mut_ptr().cast(),
+            buffer.as_mut_ptr().cast(),
             needed,
             &mut needed,
         ) == 0
         {
             return Err(io::Error::last_os_error());
         }
-        let user = &*(buf.as_ptr().cast::<TOKEN_USER>());
+        let user = &*(buffer.as_ptr().cast::<TOKEN_USER>());
         let mut text: *mut u16 = std::ptr::null_mut();
         if ConvertSidToStringSidW(user.User.Sid, &mut text) == 0 {
             return Err(io::Error::last_os_error());
@@ -106,12 +106,12 @@ pub fn create(path: &str, sddl: &str) -> io::Result<NamedPipeServer> {
             return Err(io::Error::last_os_error());
         }
         let descriptor = Local(descriptor);
-        let mut attrs = SECURITY_ATTRIBUTES {
+        let mut attributes = SECURITY_ATTRIBUTES {
             nLength: u32::try_from(std::mem::size_of::<SECURITY_ATTRIBUTES>())
                 .map_err(io::Error::other)?,
             lpSecurityDescriptor: descriptor.0,
             bInheritHandle: 0,
         };
-        ServerOptions::new().create_with_security_attributes_raw(path, (&raw mut attrs).cast())
+        ServerOptions::new().create_with_security_attributes_raw(path, (&raw mut attributes).cast())
     }
 }

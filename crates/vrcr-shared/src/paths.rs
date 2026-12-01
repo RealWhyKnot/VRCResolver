@@ -123,12 +123,12 @@ pub fn copy_legacy_root(
     fs::create_dir_all(new_root)?;
     let mut copied = 0usize;
     let mut stack = vec![PathBuf::new()];
-    while let Some(rel) = stack.pop() {
-        let Ok(entries) = fs::read_dir(legacy_root.join(&rel)) else {
+    while let Some(relative) = stack.pop() {
+        let Ok(entries) = fs::read_dir(legacy_root.join(&relative)) else {
             continue;
         };
         for entry in entries.flatten() {
-            let child = rel.join(entry.file_name());
+            let child = relative.join(entry.file_name());
             if child
                 .components()
                 .next()
@@ -139,11 +139,11 @@ pub fn copy_legacy_root(
             let Ok(kind) = entry.file_type() else {
                 continue;
             };
-            let dst = new_root.join(&child);
+            let destination = new_root.join(&child);
             if kind.is_dir() {
-                let _ = fs::create_dir_all(&dst);
+                let _ = fs::create_dir_all(&destination);
                 stack.push(child);
-            } else if !dst.exists() && fs::copy(entry.path(), &dst).is_ok() {
+            } else if !destination.exists() && fs::copy(entry.path(), &destination).is_ok() {
                 copied += 1;
             }
         }
@@ -173,8 +173,8 @@ pub fn migrate_program_data(
         if !entry.file_type().is_ok_and(|file_type| file_type.is_file()) {
             continue;
         }
-        let dst = new_root.join(entry.file_name());
-        if !dst.exists() && fs::copy(entry.path(), &dst).is_ok() {
+        let destination = new_root.join(entry.file_name());
+        if !destination.exists() && fs::copy(entry.path(), &destination).is_ok() {
             copied += 1;
         }
     }
@@ -220,10 +220,10 @@ fn try_migrate_local_app_state(
                 let _ = fs::remove_dir_all(&path);
                 continue;
             }
-            let dst = legacy_low.join(&name);
-            if dst.is_dir() {
+            let destination = legacy_low.join(&name);
+            if destination.is_dir() {
                 for entry in fs::read_dir(&path).into_iter().flatten().flatten() {
-                    let target = dst.join(entry.file_name());
+                    let target = destination.join(entry.file_name());
                     if entry.file_type().is_ok_and(|file_type| file_type.is_file())
                         && !target.exists()
                         && fs::rename(entry.path(), &target).is_ok()
@@ -232,7 +232,7 @@ fn try_migrate_local_app_state(
                     }
                 }
                 let _ = fs::remove_dir_all(&path);
-            } else if fs::rename(&path, &dst).is_ok() {
+            } else if fs::rename(&path, &destination).is_ok() {
                 moved_dirs += 1;
             }
         }
@@ -241,8 +241,8 @@ fn try_migrate_local_app_state(
         if !entry.file_type().is_ok_and(|file_type| file_type.is_file()) {
             continue;
         }
-        let dst = legacy_low.join(entry.file_name());
-        if !dst.exists() && fs::rename(entry.path(), &dst).is_ok() {
+        let destination = legacy_low.join(entry.file_name());
+        if !destination.exists() && fs::rename(entry.path(), &destination).is_ok() {
             moved_files += 1;
         }
     }

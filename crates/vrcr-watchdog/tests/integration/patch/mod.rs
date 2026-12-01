@@ -8,7 +8,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use crate::common::mesh::Capture;
 use tempfile::TempDir;
-use vrcr_shared::console::Ux;
+use vrcr_shared::console::Console;
 use vrcr_shared::log::Log;
 use vrcr_shared::wrapper_identity;
 use vrcr_watchdog::maintenance::patch::{
@@ -118,8 +118,8 @@ impl Rig {
         }
     }
 
-    fn ux(&self) -> Ux {
-        self.out.ux()
+    fn console(&self) -> Console {
+        self.out.console()
     }
 
     fn log_path(&self) -> PathBuf {
@@ -134,7 +134,7 @@ impl Rig {
                 state_dir: self.state.clone(),
                 tick_delay: tick,
             },
-            self.ux(),
+            self.console(),
             Log::to_file(&self.log_path()),
         ))
     }
