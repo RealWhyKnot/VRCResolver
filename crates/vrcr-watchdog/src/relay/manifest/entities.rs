@@ -6,17 +6,18 @@ pub fn html_decode(text: &str) -> Cow<'_, str> {
     }
     let mut output = String::with_capacity(text.len());
     let mut rest = text;
-    while let Some(amp) = rest.find('&') {
-        output.push_str(&rest[..amp]);
-        let tail = &rest[amp..];
+    while let Some(ampersand) = rest.find('&') {
+        output.push_str(&rest[..ampersand]);
+        let tail = &rest[ampersand..];
         match tail
             .find(';')
-            .filter(|semi| *semi <= 12)
-            .and_then(|semi| decode_entity(&tail[1..semi]).map(|character| (character, semi)))
-        {
-            Some((character, semi)) => {
+            .filter(|semicolon| *semicolon <= 12)
+            .and_then(|semicolon| {
+                decode_entity(&tail[1..semicolon]).map(|character| (character, semicolon))
+            }) {
+            Some((character, semicolon)) => {
                 output.push(character);
-                rest = &tail[semi + 1..];
+                rest = &tail[semicolon + 1..];
             }
             None => {
                 output.push('&');

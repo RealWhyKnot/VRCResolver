@@ -11,6 +11,7 @@ from pathlib import Path
 ABBREVIATIONS = frozenset(
     {
         "acc",
+        "amp",
         "anim",
         "arr",
         "attr",
@@ -135,6 +136,7 @@ ABBREVIATIONS = frozenset(
         "sec",
         "seg",
         "sel",
+        "semi",
         "sig",
         "snap",
         "sp",
