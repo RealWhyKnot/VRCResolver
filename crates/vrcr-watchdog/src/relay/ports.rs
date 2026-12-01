@@ -3,7 +3,7 @@ use std::net::{Ipv4Addr, TcpListener};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU16, Ordering};
 
-use vrcr_shared::console::{Component, Ux};
+use vrcr_shared::console::{Component, Console};
 use vrcr_shared::trust_gateway;
 
 pub const PORT_FILE: &str = "relay_port.txt";
@@ -13,15 +13,15 @@ pub const SCHEME_FILE: &str = "relay_scheme.txt";
 pub struct RelayPortManager {
     state_root: PathBuf,
     current: AtomicU16,
-    ux: Ux,
+    console: Console,
 }
 
 impl RelayPortManager {
-    pub fn new(state_root: &Path, ux: Ux) -> RelayPortManager {
+    pub fn new(state_root: &Path, console: Console) -> RelayPortManager {
         RelayPortManager {
             state_root: state_root.to_path_buf(),
             current: AtomicU16::new(0),
-            ux,
+            console,
         }
     }
 
@@ -31,22 +31,22 @@ impl RelayPortManager {
 
     pub fn initialize(&self) -> bool {
         if let Err(error) = fs::create_dir_all(&self.state_root) {
-            self.ux.log_warn(
+            self.console.log_warn(
                 Component::Relay,
                 &format!("could not create {}: {error}", self.state_root.display()),
             );
         }
         let previous = self.read_previous_port();
-        if let Some(prev) = previous.filter(|position| claim_specific(*position)) {
-            self.publish(prev);
-            self.ux.log_write(
+        if let Some(previous_position) = previous.filter(|position| claim_specific(*position)) {
+            self.publish(previous_position);
+            self.console.log_write(
                 Component::Relay,
-                &format!("reserved local video port {prev} (reused)"),
+                &format!("reserved local video port {previous_position} (reused)"),
             );
             return true;
         }
         let Some(fresh) = claim_ephemeral() else {
-            self.ux
+            self.console
                 .log_error(Component::Relay, "could not reserve a local video port");
             return false;
         };
@@ -56,7 +56,7 @@ impl RelayPortManager {
         } else {
             ""
         };
-        self.ux.log_write(
+        self.console.log_write(
             Component::Relay,
             &format!("reserved local video port {fresh}{suffix}"),
         );
@@ -65,7 +65,7 @@ impl RelayPortManager {
 
     pub fn try_reserve_fresh_port(&self, reason: &str) -> bool {
         let Some(fresh) = claim_ephemeral() else {
-            self.ux.log_error(
+            self.console.log_error(
                 Component::Relay,
                 "could not reserve a replacement local video port",
             );
@@ -83,7 +83,7 @@ impl RelayPortManager {
         } else {
             String::new()
         };
-        self.ux.log_write(
+        self.console.log_write(
             Component::Relay,
             &format!("reserved local video port {fresh}{detail}"),
         );
@@ -125,10 +125,11 @@ impl RelayPortManager {
 
     fn write_atomic(&self, name: &str, content: &str) {
         let path = self.state_root.join(name);
-        let tmp = self.state_root.join(format!("{name}.tmp"));
-        let result = fs::write(&tmp, content).and_then(|()| fs::rename(&tmp, &path));
+        let temporary_directory = self.state_root.join(format!("{name}.tmp"));
+        let result = fs::write(&temporary_directory, content)
+            .and_then(|()| fs::rename(&temporary_directory, &path));
         if let Err(error) = result {
-            self.ux.log_warn(
+            self.console.log_warn(
                 Component::Relay,
                 &format!("could not write {name}: {error}"),
             );

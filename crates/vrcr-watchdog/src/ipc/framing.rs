@@ -17,14 +17,14 @@ pub struct Line {
 
 pub async fn read_line<S: AsyncRead + Unpin>(text: &mut S) -> std::io::Result<Line> {
     let mut out = Vec::new();
-    let mut buf = [0u8; 4096];
+    let mut buffer = [0u8; 4096];
     let mut saw_newline = false;
     while out.len() < MAX_REQUEST_BYTES {
-        let count = text.read(&mut buf).await?;
+        let count = text.read(&mut buffer).await?;
         if count == 0 {
             break;
         }
-        let chunk = &buf[..count];
+        let chunk = &buffer[..count];
         let consume = match chunk.iter().position(|byte| *byte == b'\n') {
             Some(index) => {
                 saw_newline = true;
@@ -95,16 +95,20 @@ pub fn is_localhost_youtube_url(url: &str) -> bool {
         .unwrap_or(false)
 }
 
-pub fn player_label(req: &ResolveRequest) -> String {
-    let player = if req.player == Some(Player::Unity) {
+pub fn player_label(request: &ResolveRequest) -> String {
+    let player = if request.player == Some(Player::Unity) {
         "Unity"
     } else {
         "AVPro"
     };
-    if let Some(height) = req.max_height.filter(|height| *height > 0) {
+    if let Some(height) = request.max_height.filter(|height| *height > 0) {
         return format!("{player} {height}p");
     }
-    if let Some(cap) = req.vrchat_format_arg.as_deref().and_then(first_height_cap) {
+    if let Some(cap) = request
+        .vrchat_format_arg
+        .as_deref()
+        .and_then(first_height_cap)
+    {
         return format!("{player} {cap}p");
     }
     format!("{player} max")
@@ -123,7 +127,7 @@ fn first_height_cap(format_arg: &str) -> Option<&str> {
     None
 }
 
-pub fn cid_suffix(correlation_id: Option<&str>) -> String {
+pub fn correlation_id_suffix(correlation_id: Option<&str>) -> String {
     match correlation_id {
         Some(text) if !text.is_empty() => {
             format!(" cid={}", logutil::sanitize_for_console(text, 64))

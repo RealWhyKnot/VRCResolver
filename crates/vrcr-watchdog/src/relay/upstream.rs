@@ -68,13 +68,13 @@ impl UpstreamError {
 }
 
 impl std::fmt::Display for UpstreamError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}: {}", self.kind, self.message)
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{}: {}", self.kind, self.message)
     }
 }
 
 pub trait Upstream: Send + Sync {
-    fn send(&self, req: UpstreamRequest) -> Sending<'_>;
+    fn send(&self, request: UpstreamRequest) -> Sending<'_>;
 }
 
 pub fn blocked_message(addr: std::net::IpAddr) -> String {
@@ -130,19 +130,19 @@ impl ReqwestUpstream {
 }
 
 impl Upstream for ReqwestUpstream {
-    fn send(&self, req: UpstreamRequest) -> Sending<'_> {
+    fn send(&self, request: UpstreamRequest) -> Sending<'_> {
         Box::pin(async move {
-            let mut url = req.url;
-            let mut headers = req.headers;
+            let mut url = request.url;
+            let mut headers = request.headers;
             let mut redirected = false;
             let mut count = 0;
-            let resp = loop {
+            let response = loop {
                 if let Some(ip) = blocked_literal(&url) {
                     return Err(UpstreamError::new("blocked_address", blocked_message(ip)));
                 }
                 let response = self
                     .client
-                    .request(req.method.clone(), url.clone())
+                    .request(request.method.clone(), url.clone())
                     .headers(headers.clone())
                     .send()
                     .await
@@ -167,9 +167,9 @@ impl Upstream for ReqwestUpstream {
                 }
                 break response;
             };
-            let status = resp.status();
-            let headers = resp.headers().clone();
-            let body: BodyStream = Box::pin(resp.bytes_stream().map_err(io::Error::other));
+            let status = response.status();
+            let headers = response.headers().clone();
+            let body: BodyStream = Box::pin(response.bytes_stream().map_err(io::Error::other));
             Ok(UpstreamResponse {
                 direct: !redirected,
                 final_url: Some(url),

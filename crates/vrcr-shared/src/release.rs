@@ -42,14 +42,14 @@ impl Version {
 }
 
 impl std::fmt::Display for Version {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let parts: Vec<String> = self
             .0
             .iter()
             .take_while(|count| **count >= 0)
             .map(i64::to_string)
             .collect();
-        f.write_str(&parts.join("."))
+        formatter.write_str(&parts.join("."))
     }
 }
 

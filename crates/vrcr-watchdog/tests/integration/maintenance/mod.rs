@@ -9,7 +9,7 @@ use crate::common::mesh::Capture;
 use serde_json::json;
 use tempfile::TempDir;
 use tokio_util::sync::CancellationToken;
-use vrcr_shared::console::Ux;
+use vrcr_shared::console::Console;
 use vrcr_shared::log::Log;
 use vrcr_shared::wire;
 use vrcr_watchdog::maintenance::codec::{
@@ -27,9 +27,9 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-fn capture_ux() -> (Ux, Capture) {
+fn capture_console() -> (Console, Capture) {
     let out = Capture::default();
-    (out.ux(), out)
+    (out.console(), out)
 }
 
 fn block_on<F: std::future::Future>(file: F) -> F::Output {
@@ -47,14 +47,14 @@ const HEVC: Codec = Codec {
     store_ids: &["paid-id", "free-id"],
 };
 
-fn t0() -> SystemTime {
+fn start_time() -> SystemTime {
     UNIX_EPOCH + Duration::from_secs(crate::common::T_2026_08_21)
 }
 
 type Winget = Box<dyn Fn(&str) -> WingetResult + Send + Sync>;
 
 struct Env {
-    mf: Box<dyn Fn(&str) -> bool + Send + Sync>,
+    media_foundation: Box<dyn Fn(&str) -> bool + Send + Sync>,
     appx: Box<dyn Fn(&str) -> bool + Send + Sync>,
     winget: Winget,
     now: SystemTime,
@@ -65,10 +65,10 @@ struct Env {
 impl Env {
     fn new() -> Env {
         Env {
-            mf: Box::new(|_| false),
+            media_foundation: Box::new(|_| false),
             appx: Box::new(|_| false),
             winget: Box::new(|_| WingetResult::exited(1, "")),
-            now: t0(),
+            now: start_time(),
             appx_calls: AtomicUsize::new(0),
             winget_calls: Mutex::new(Vec::new()),
         }
@@ -76,8 +76,8 @@ impl Env {
 }
 
 impl CodecEnv for &Env {
-    fn mf_probe(&self, codec: &str) -> bool {
-        (self.mf)(codec)
+    fn media_foundation_probe(&self, codec: &str) -> bool {
+        (self.media_foundation)(codec)
     }
 
     async fn appx_probe(&self, package: &str) -> bool {
@@ -108,7 +108,7 @@ fn failed(class: Option<&str>, ago: Duration) -> CodecEntry {
     CodecEntry {
         status: "failed".to_owned(),
         failure_class: class.map(str::to_owned),
-        last_attempt_utc: t0() - ago,
+        last_attempt_utc: start_time() - ago,
         package: String::new(),
     }
 }
@@ -146,7 +146,7 @@ impl ShutdownRig {
     }
 }
 
-fn rt() -> tokio::runtime::Runtime {
+fn runtime() -> tokio::runtime::Runtime {
     tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .enable_all()

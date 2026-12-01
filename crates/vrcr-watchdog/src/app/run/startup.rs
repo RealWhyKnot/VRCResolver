@@ -15,19 +15,21 @@ impl App {
         let previous = crate::diagnostics::startup::begin(&state_root);
         self.hook_console();
         let settings = Arc::new(Store::new(state_root.join("settings.json"), {
-            let ux = self.ux.clone();
-            Box::new(move |msg: &str| ux.log_warn(Component::Terminal, msg))
+            let console = self.console.clone();
+            Box::new(move |message: &str| console.log_warn(Component::Terminal, message))
         }));
         let include_prereleases = settings.include_prereleases();
         self.banner(&state_root);
         if self.build.dev {
             let json = serde_json::json!({ "maintenance": { "include_prereleases": include_prereleases } }).to_string();
-            self.log
-                .line(&perf::system_line(&SystemInfo::probe(&state_root, json)));
+            self.log.line(&performance::system_line(&SystemInfo::probe(
+                &state_root,
+                json,
+            )));
         }
         phases.mark("settings");
 
-        patch::log_vrc_process_state(&self.ux);
+        patch::log_vrc_process_state(&self.console);
         let patcher = Arc::new(PatchManager::new(
             PatchConfig {
                 install_dir: self.install_dir.clone(),
@@ -35,23 +37,23 @@ impl App {
                 state_dir: state_root.clone(),
                 tick_delay: patch::DEFAULT_TICK_DELAY,
             },
-            self.ux.clone(),
+            self.console.clone(),
             self.log.clone(),
         ));
         put(&self.parts.patch, std::sync::Arc::clone(&patcher));
         self.install_shutdown(std::sync::Arc::clone(&patcher));
-        session_end::listen(&self.life, &self.ux);
+        session_end::listen(&self.life, &self.console);
         patcher.recover_from_unclean_shutdown();
         phases.mark("recover");
 
         let started = SystemTime::now();
         let stats = Arc::new(Stats::new(started));
         if self.build.dev {
-            stats.perf.enable();
+            stats.performance.enable();
         }
         let mesh = MeshClient::new(
             Config::new(&state_root, &self.build.version),
-            self.ux.clone(),
+            self.console.clone(),
             self.log.clone(),
             std::sync::Arc::clone(&stats),
         );
@@ -79,29 +81,33 @@ impl App {
             std::sync::Arc::clone(&is_relay_up),
         );
 
-        let ipc = Ipc::builder(Arc::new(mesh.clone()), self.ux.clone(), self.log.clone())
-            .cache(std::sync::Arc::clone(&cache))
-            .og_hint(std::sync::Arc::clone(&og_hint))
-            .health(std::sync::Arc::clone(&health))
-            .stats(std::sync::Arc::clone(&stats))
-            .verified_codecs({
-                let codecs = std::sync::Arc::clone(&codecs);
-                move || codecs.verified()
-            })
-            .report_fallback({
-                let reporter = std::sync::Arc::clone(&self.reporter);
-                move |req, reason| reporter.report_fallback(req, reason, None)
-            })
-            .local(local_step)
-            .emitted(std::sync::Arc::clone(&emitted))
-            .first_party(mesh.first_party())
-            .native_fallback(mesh.native_fallback())
-            .build();
+        let ipc = Ipc::builder(
+            Arc::new(mesh.clone()),
+            self.console.clone(),
+            self.log.clone(),
+        )
+        .cache(std::sync::Arc::clone(&cache))
+        .og_hint(std::sync::Arc::clone(&og_hint))
+        .health(std::sync::Arc::clone(&health))
+        .stats(std::sync::Arc::clone(&stats))
+        .verified_codecs({
+            let codecs = std::sync::Arc::clone(&codecs);
+            move || codecs.verified()
+        })
+        .report_fallback({
+            let reporter = std::sync::Arc::clone(&self.reporter);
+            move |request, reason| reporter.report_fallback(request, reason, None)
+        })
+        .local(local_step)
+        .emitted(std::sync::Arc::clone(&emitted))
+        .first_party(mesh.first_party())
+        .native_fallback(mesh.native_fallback())
+        .build();
         mesh.on_revocation(crate::mesh::revocation::handler(
             std::sync::Arc::clone(&cache),
             std::sync::Arc::clone(&og_hint),
             std::sync::Arc::clone(&emitted),
-            self.ux.clone(),
+            self.console.clone(),
         ));
         put(
             &self.parts.ipc,
@@ -113,41 +119,46 @@ impl App {
         self.raise_wininet(&state_root);
         phases.mark("wininet");
 
-        let ports = Arc::new(RelayPortManager::new(&state_root, self.ux.clone()));
+        let ports = Arc::new(RelayPortManager::new(&state_root, self.console.clone()));
         put(&self.parts.ports, std::sync::Arc::clone(&ports));
         let activity = Arc::new(RelayActivity::new());
         let port_ready = ports.initialize();
         let hosts = Arc::new(HostsManager::system(
-            self.ux.clone(),
+            self.console.clone(),
             Box::new({
-                let ux = self.ux.clone();
+                let console = self.console.clone();
                 let closing = self.life.closing.clone();
-                move || setup::approve(permission::ask(setup::Changes::Hosts, &closing, &ux), &ux)
+                move || {
+                    setup::approve(
+                        permission::ask(setup::Changes::Hosts, &closing, &console),
+                        &console,
+                    )
+                }
             }),
         ));
         let setup_state = Arc::new(repair::SetupState::starting(self.life.closing.clone()));
         let bypass = Arc::new(OnceLock::<RelayBypass>::new());
 
-        let mut deps = MonitorDeps::new(
+        let mut dependencies = MonitorDependencies::new(
             Arc::new(mesh.clone()),
             mesh.first_party(),
-            self.ux.clone(),
+            self.console.clone(),
             self.log.clone(),
         );
-        deps.cache = Some(Arc::clone(&cache));
-        deps.stats = Some(Arc::clone(&stats));
-        deps.og_hint = Some(std::sync::Arc::clone(&og_hint));
-        deps.emitted = Some(std::sync::Arc::clone(&emitted));
-        deps.health = Some(health);
-        deps.local = Some(Arc::clone(&manifests));
-        deps.relay_wedge = Some(RelayWedge {
+        dependencies.cache = Some(Arc::clone(&cache));
+        dependencies.stats = Some(Arc::clone(&stats));
+        dependencies.og_hint = Some(std::sync::Arc::clone(&og_hint));
+        dependencies.emitted = Some(std::sync::Arc::clone(&emitted));
+        dependencies.health = Some(health);
+        dependencies.local = Some(Arc::clone(&manifests));
+        dependencies.relay_wedge = Some(RelayWedge {
             activity: Arc::clone(&activity),
             on_wedged: Box::new({
                 let bypass = Arc::clone(&bypass);
                 move |port| bypass.get().is_some_and(|bypass| bypass.engage(port))
             }),
         });
-        deps.on_new_session = Some(Box::new({
+        dependencies.on_new_session = Some(Box::new({
             let bypass = Arc::clone(&bypass);
             move || {
                 if let Some(bypass) = bypass.get() {
@@ -164,38 +175,38 @@ impl App {
             Arc::new(patch::PatchSession::new(
                 Arc::clone(&patcher),
                 &state_root,
-                self.ux.clone(),
+                self.console.clone(),
             )),
             vrchat::Timing::LIVE,
         ) {
             Some(watch) => put(&self.parts.vrchat, watch),
-            None => self.ux.log_warn(
+            None => self.console.log_warn(
                 Component::Patch,
                 "could not start the VRChat exit watcher; yt-dlp.exe stays patched until VRCResolver closes",
             ),
         }
         phases.mark("patch");
 
-        self.ux.event(vrcr_shared::console::Notice::Ready);
-        self.ux.log_success(
+        self.console.event(vrcr_shared::console::Notice::Ready);
+        self.console.log_success(
             Component::Patch,
             "VRChat video hook ready; watching for game updates.",
         );
-        self.ux
+        self.console
             .log_write(Component::Terminal, "Type help for commands.");
-        self.ux.log_write(
+        self.console.log_write(
             Component::Terminal,
             "to uninstall, run vrcresolver.Uninstaller.exe from this folder.",
         );
 
-        deps.setup = Some(SetupProbe {
+        dependencies.setup = Some(SetupProbe {
             pass: Box::new({
                 let setup_state = Arc::clone(&setup_state);
                 move || setup_state.pass()
             }),
             incomplete: Box::new({
                 let hosts = Arc::clone(&hosts);
-                let ux = self.ux.clone();
+                let console = self.console.clone();
                 let state_root = state_root.clone();
                 move || {
                     let hosts_missing = hosts.read_state().ok().map(|present| !present);
@@ -203,7 +214,7 @@ impl App {
                         return hosts_missing;
                     }
                     let host = WindowsTlsHost::current().ok()?;
-                    match RelayTls::new(&host, &state_root, ux.clone(), clock::system())
+                    match RelayTls::new(&host, &state_root, console.clone(), clock::system())
                         .trust_missing()
                         .ok()?
                     {
@@ -213,13 +224,14 @@ impl App {
                 }
             }),
         });
-        deps.wrapper_missing = Some(Box::new({
+        dependencies.wrapper_missing = Some(Box::new({
             let patcher = Arc::clone(&patcher);
             move || patcher.wrapper_missing()
         }));
         let vrchat_dir = self.paths.local_low().join("VRChat").join("VRChat");
         let cancel = CancellationToken::new();
-        let handle = VrcLogMonitor::new(deps, vrchat_dir).spawn(clock::system(), cancel.clone());
+        let handle =
+            VrcLogMonitor::new(dependencies, vrchat_dir).spawn(clock::system(), cancel.clone());
         put(&self.parts.logmon, (cancel, handle));
         phases.mark("logmon");
 
@@ -235,7 +247,7 @@ impl App {
                 move || cache.count()
             }),
             now: clock::system(),
-            ux: self.ux.clone(),
+            console: self.console.clone(),
             log: self.log.clone(),
         });
         put(
@@ -244,15 +256,18 @@ impl App {
         );
         if self.build.dev {
             let cancel = CancellationToken::new();
-            let reporter = Arc::new(PerfReporter {
+            let reporter = Arc::new(PerformanceReporter {
                 stats: std::sync::Arc::clone(&stats),
-                cores: perf::logical_cores(),
+                cores: performance::logical_cores(),
                 now: clock::system(),
                 log: self.log.clone(),
             });
             put(
-                &self.parts.perf,
-                (cancel.clone(), reporter.spawn(perf::INTERVAL, cancel)),
+                &self.parts.performance,
+                (
+                    cancel.clone(),
+                    reporter.spawn(performance::INTERVAL, cancel),
+                ),
             );
         }
 
@@ -270,7 +285,7 @@ impl App {
         drop(codec::start_background_check(
             &state_root,
             codecs,
-            self.ux.clone(),
+            self.console.clone(),
             self.log.clone(),
         ));
         tools::sweep_legacy_install_tools(&self.install_dir);
@@ -283,7 +298,7 @@ impl App {
         phases.mark("background");
 
         let repair = repair::command(
-            self.ux.clone(),
+            self.console.clone(),
             Arc::clone(&hosts),
             Arc::clone(&ports),
             &state_root,
@@ -302,7 +317,7 @@ impl App {
 
         let permission_worker = runtime.spawn_blocking({
             let hosts = Arc::clone(&hosts);
-            let ux = self.ux.clone();
+            let console = self.console.clone();
             let state_root = state_root.clone();
             let closing = self.life.closing.clone();
             let port = ports.current_port();
@@ -311,15 +326,15 @@ impl App {
                     &hosts,
                     false,
                     &closing,
-                    &|changes| permission::ask(changes, &closing, &ux),
-                    &ux,
+                    &|changes| permission::ask(changes, &closing, &console),
+                    &console,
                     |approve| {
                         let host = WindowsTlsHost::current().map_err(|error| {
-                            ux.event(vrcr_shared::console::Notice::SecureSetupIncomplete);
-                            ux.log_warn(Component::Relay, &error.to_string());
+                            console.event(vrcr_shared::console::Notice::SecureSetupIncomplete);
+                            console.log_warn(Component::Relay, &error.to_string());
                             crate::maintenance::SetupError::Failed
                         })?;
-                        RelayTls::new(&host, &state_root, ux.clone(), clock::system())
+                        RelayTls::new(&host, &state_root, console.clone(), clock::system())
                             .with_permission(approve)
                             .setup_ready(port)
                     },
@@ -335,8 +350,8 @@ impl App {
                 result = permission_worker => match result {
                     Ok(result) => result,
                     Err(error) => {
-                        self.ux.event(vrcr_shared::console::Notice::SecureSetupIncomplete);
-                        self.ux.log_warn(
+                        self.console.event(vrcr_shared::console::Notice::SecureSetupIncomplete);
+                        self.console.log_warn(
                             Component::Terminal,
                             &format!("Video setup stopped: {}", panic_text(&error)),
                         );
@@ -345,9 +360,9 @@ impl App {
                 }
             };
             if !port_ready {
-                self.ux
+                self.console
                     .event(vrcr_shared::console::Notice::LocalPortUnavailable);
-                self.ux.log_warn(
+                self.console.log_warn(
                     Component::Relay,
                     "could not reserve a local video port -- public-instance local video disabled.",
                 );
@@ -364,7 +379,7 @@ impl App {
                                 Arc::clone(&cache),
                                 og_hint,
                                 emitted,
-                                self.ux.clone(),
+                                self.console.clone(),
                             )),
                             invalidate: Some(Arc::new(move |url| {
                                 cache.evict_by_url(url);
@@ -390,7 +405,7 @@ impl App {
                 let _ = bypass.set(RelayBypass::new(
                     Arc::clone(&ports),
                     scheme,
-                    self.ux.clone(),
+                    self.console.clone(),
                 ));
                 setup_state
                     .relay_https
@@ -398,9 +413,9 @@ impl App {
                 put(&self.parts.relay, Arc::new(server));
                 is_relay_up.store(true, Ordering::SeqCst);
             } else if port_ready {
-                self.ux
+                self.console
                     .event(vrcr_shared::console::Notice::RelayStartFailed);
-                self.ux.log_warn(
+                self.console.log_warn(
                     Component::Relay,
                     "local video relay could not start -- public-instance local video disabled.",
                 );
@@ -414,7 +429,7 @@ impl App {
         }
 
         self.life.wait_for_close();
-        self.ux.log_write(
+        self.console.log_write(
             Component::Shutdown,
             "shutting down; restoring VRChat tools and closing local services.",
         );
@@ -440,7 +455,7 @@ impl App {
             Ok(false) => "missing",
             Err(_) => "unknown",
         };
-        self.ux.log_write(
+        self.console.log_write(
             Component::Relay,
             &crate::diagnostics::startup::line(&crate::diagnostics::startup::Environment {
                 version: &self.build.version,
@@ -515,7 +530,7 @@ impl App {
             let recovery = recovery.clone();
             let upstream = upstream.clone();
             let scheme = if tls.is_some() { "https" } else { "http" };
-            let cfg = RelayConfig {
+            let config = RelayConfig {
                 port,
                 scheme: scheme.to_owned(),
                 timeout: None,
@@ -527,11 +542,11 @@ impl App {
             let hitch = std::sync::Arc::clone(&hitch);
             let stats = std::sync::Arc::clone(&stats);
             let manifests = std::sync::Arc::clone(&manifests);
-            let ux = self.ux.clone();
+            let console = self.console.clone();
             let log = self.log.clone();
             async move {
                 let upstream = upstream.map_err(io::Error::other)?;
-                let deps = RelayDeps {
+                let dependencies = RelayDependencies {
                     recovery,
                     upstream,
                     policy,
@@ -540,12 +555,12 @@ impl App {
                     stats,
                     manifests,
                     now: clock::system(),
-                    ux,
+                    console,
                     log,
                 };
-                RelayServer::start(cfg, deps).await
+                RelayServer::start(config, dependencies).await
             }
         };
-        start_relay(ports, tls.is_some(), |_| tls.clone(), start, &self.ux).await
+        start_relay(ports, tls.is_some(), |_| tls.clone(), start, &self.console).await
     }
 }

@@ -2,7 +2,7 @@ use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use url::{Position, Url, form_urlencoded};
-use vrcr_shared::b64;
+use vrcr_shared::base64_url;
 
 const ROUTE: &str = "/proxy/hls/";
 const QUERY_ARCHIVE: &str = "!vrcr-query";
@@ -18,7 +18,7 @@ pub(super) fn encode_variables(variables: &Variables) -> String {
     serde_json::to_string(variables)
         .ok()
         .filter(|encoded| encoded.len() <= MAX_VARIABLE_CONTEXT_BYTES)
-        .map_or_else(String::new, |encoded| b64::encode(&encoded))
+        .map_or_else(String::new, |encoded| base64_url::encode(&encoded))
 }
 
 pub(super) fn inherited_variables(path: &str) -> Variables {
@@ -29,7 +29,7 @@ pub(super) fn inherited_variables(path: &str) -> Variables {
             if context.len() > MAX_VARIABLE_CONTEXT_BYTES.div_ceil(3) * 4 {
                 return None;
             }
-            let decoded = b64::decode(context)?;
+            let decoded = base64_url::decode(context)?;
             if decoded.len() > MAX_VARIABLE_CONTEXT_BYTES {
                 return None;
             }
@@ -46,7 +46,7 @@ pub(super) fn bound_path(play: &str, url: &Url, variables: &str) -> String {
     let signed = target
         .split_once('?')
         .filter(|(_, query)| needs_archive(query));
-    let mut binding = b64::encode(&url.origin().ascii_serialization());
+    let mut binding = base64_url::encode(&url.origin().ascii_serialization());
     if let Some((_, query)) = signed {
         binding.push('.');
         binding.push_str(&super::manifest::target_namespace(query));
@@ -58,7 +58,7 @@ pub(super) fn bound_path(play: &str, url: &Url, variables: &str) -> String {
     let Some((path, query)) = signed else {
         return format!("/play/{play}{ROUTE}{binding}{resource}");
     };
-    let archive = b64::encode(query);
+    let archive = base64_url::encode(query);
     let fragment = &resource[target.len()..];
     format!("/play/{play}{ROUTE}{binding}{path}?{query}&{QUERY_ARCHIVE}={archive}{fragment}")
 }
@@ -83,7 +83,7 @@ pub(super) fn bound_target(route: &str, query: &str) -> Option<Url> {
     let (origin, digest) = binding
         .split_once('.')
         .map_or((binding, None), |(origin, digest)| (origin, Some(digest)));
-    let mut url = Url::parse(&b64::decode(origin)?).ok()?;
+    let mut url = Url::parse(&base64_url::decode(origin)?).ok()?;
     url.set_path(&format!("/{path}"));
     let query = query.strip_prefix('?');
     let query = query.map(|query| {
@@ -102,7 +102,7 @@ fn restore_archive<'a>(query: &'a str, digest: &str) -> Cow<'a, str> {
         if name != QUERY_ARCHIVE {
             return None;
         }
-        let original = b64::decode(&value)?;
+        let original = base64_url::decode(&value)?;
         (super::manifest::target_namespace(&original) == digest).then_some((index, original))
     });
     let Some((index, original)) = archived else {

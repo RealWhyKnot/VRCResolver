@@ -3,7 +3,7 @@ use super::*;
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn live_playlist_client_abort_releases_a_pending_manifest() {
     let harness = harness(None).await;
-    let mut connection = Conn::open(harness.server.port()).await;
+    let mut connection = Connection::open(harness.server.port()).await;
     connection
         .send(
             "GET",
@@ -104,13 +104,13 @@ impl Upstream for LivePlaylist {
 async fn large_live_playlist_is_trimmed_before_localizing_and_segments_still_relay() {
     let origin = Arc::new(LivePlaylist::new());
     let output = Capture::default();
-    let (dependencies, stats, _) = deps(Arc::<LivePlaylist>::clone(&origin), &output);
+    let (dependencies, stats, _) = dependencies(Arc::<LivePlaylist>::clone(&origin), &output);
     dependencies.log.set_dev_console(true);
-    stats.perf.enable();
+    stats.performance.enable();
     let server = RelayServer::start(RelayConfig::http(0), dependencies)
         .await
         .expect("relay");
-    let mut connection = Conn::open(server.port()).await;
+    let mut connection = Connection::open(server.port()).await;
     let reply = connection
         .get(&play(
             "live",
@@ -159,9 +159,9 @@ async fn large_live_playlist_is_trimmed_before_localizing_and_segments_still_rel
         )),
         "{diagnostics}"
     );
-    let perf = stats.perf.take();
-    assert_eq!(perf.relay_requests, 2);
-    assert_eq!(perf.relay_errors, 0);
+    let performance = stats.performance.take();
+    assert_eq!(performance.relay_requests, 2);
+    assert_eq!(performance.relay_errors, 0);
     server.stop().await;
 }
 
@@ -169,12 +169,12 @@ async fn large_live_playlist_is_trimmed_before_localizing_and_segments_still_rel
 async fn live_fifty_reloads_log_one_quiet_trim_and_old_segments_survive_window_advance() {
     let origin = Arc::new(LivePlaylist::new());
     let output = Capture::default();
-    let (dependencies, _, _) = deps(Arc::<LivePlaylist>::clone(&origin), &output);
+    let (dependencies, _, _) = dependencies(Arc::<LivePlaylist>::clone(&origin), &output);
     dependencies.log.set_dev_console(true);
     let server = RelayServer::start(RelayConfig::http(0), dependencies)
         .await
         .expect("relay");
-    let mut connection = Conn::open(server.port()).await;
+    let mut connection = Connection::open(server.port()).await;
     let path = play(
         "reloads",
         "index.m3u8",

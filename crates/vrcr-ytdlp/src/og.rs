@@ -58,16 +58,17 @@ pub async fn run(
     working_dir: &Path,
     budget: Duration,
 ) -> std::io::Result<OgRun> {
-    let mut cmd = Command::new(og_path);
-    cmd.args(args)
+    let mut command = Command::new(og_path);
+    command
+        .args(args)
         .current_dir(working_dir)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .kill_on_drop(true);
     #[cfg(windows)]
-    cmd.creation_flags(CREATE_NO_WINDOW);
-    let mut child = cmd.spawn()?;
+    command.creation_flags(CREATE_NO_WINDOW);
+    let mut child = command.spawn()?;
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
     let result = collect_output(stdout, stderr, child.wait(), budget).await;

@@ -91,18 +91,18 @@ fn a_live_watchdog_we_cannot_inspect_blocks_the_uninstall() {
 
 #[test]
 fn unclosable_watchdog_stops_before_touching_anything() {
-    let inst = install(true);
+    let installation = install(true);
     let mut fake = Fake::new();
     fake.pids = vec![11];
-    fake.images = HashMap::from([(11, Some(inst.path.join("vrcresolver.exe")))]);
+    fake.images = HashMap::from([(11, Some(installation.path.join("vrcresolver.exe")))]);
     fake.stop_ok = false;
-    assert_eq!(flow::run(&fake, &inst.exe, &roots()), EXIT_ERRORS);
+    assert_eq!(flow::run(&fake, &installation.exe, &roots()), EXIT_ERRORS);
     assert_eq!(fake.events(), vec!["stop 11".to_owned()]);
     assert!(
-        fake.errs()
+        fake.errors()
             .starts_with("[uninstall] close-watchdog ERROR 1 VRCResolver watchdog"),
         "{}",
-        fake.errs()
+        fake.errors()
     );
     assert_eq!(
         fake.out.borrow().last().map(String::as_str),
@@ -112,11 +112,11 @@ fn unclosable_watchdog_stops_before_touching_anything() {
 
 #[test]
 fn other_installs_are_left_running() {
-    let inst = install(true);
+    let installation = install(true);
     let mut fake = Fake::new();
     fake.pids = vec![5];
     fake.images = HashMap::from([(5, Some(PathBuf::from(r"Z:\elsewhere\vrcresolver.exe")))]);
-    assert_eq!(flow::run(&fake, &inst.exe, &roots()), EXIT_OK);
+    assert_eq!(flow::run(&fake, &installation.exe, &roots()), EXIT_OK);
     assert!(
         !fake
             .events()
@@ -128,10 +128,10 @@ fn other_installs_are_left_running() {
 
 #[test]
 fn missing_watchdog_exe_skips_both_elevated_steps() {
-    let inst = install(false);
+    let installation = install(false);
     let mut fake = Fake::new();
     fake.hosts_entry = true;
-    assert_eq!(flow::run(&fake, &inst.exe, &roots()), EXIT_OK);
+    assert_eq!(flow::run(&fake, &installation.exe, &roots()), EXIT_OK);
     assert!(
         !fake
             .events()

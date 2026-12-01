@@ -11,7 +11,7 @@ use rcgen::{
 };
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use sha1::{Digest, Sha1};
-use vrcr_shared::console::{Component, Ux};
+use vrcr_shared::console::{Component, Console};
 use vrcr_shared::legacy;
 use vrcr_shared::logutil::UtcStamp;
 use vrcr_shared::trust_gateway::GATEWAY_HOST;
@@ -81,18 +81,23 @@ pub fn disabled_value(value: Option<&str>) -> bool {
 pub struct RelayTls<'a> {
     host: &'a dyn TlsHost,
     state_dir: PathBuf,
-    ux: Ux,
+    console: Console,
     now: Now,
     disabled: bool,
     approve: &'a dyn Fn() -> bool,
 }
 
 impl<'a> RelayTls<'a> {
-    pub fn new(host: &'a dyn TlsHost, state_dir: &Path, ux: Ux, now: Now) -> RelayTls<'a> {
+    pub fn new(
+        host: &'a dyn TlsHost,
+        state_dir: &Path,
+        console: Console,
+        now: Now,
+    ) -> RelayTls<'a> {
         RelayTls {
             host,
             state_dir: state_dir.to_path_buf(),
-            ux,
+            console,
             now,
             disabled: disabled_by_env(),
             approve: &|| true,
@@ -158,7 +163,7 @@ impl<'a> RelayTls<'a> {
             Ok(true) => return Ok((material, false)),
             Ok(false) => {}
             Err(error) => {
-                self.ux.log_warn(
+                self.console.log_warn(
                     Component::Relay,
                     &format!("HTTPS readiness check failed: {error}"),
                 );
@@ -180,17 +185,17 @@ impl<'a> RelayTls<'a> {
             Elevated::Exited(0) => {}
             Elevated::Exited(_) => {
                 if !repair {
-                    self.ux
+                    self.console
                         .event(vrcr_shared::console::Notice::SecureSetupIncomplete);
                 }
                 return Err(SetupError::Failed);
             }
             Elevated::Declined => {
                 if !repair {
-                    self.ux
+                    self.console
                         .event(vrcr_shared::console::Notice::SecurePermissionDeclined);
                 }
-                self.ux.log_write(
+                self.console.log_write(
                     Component::Relay,
                     "Permission declined. Secure video was left off.",
                 );
@@ -198,9 +203,10 @@ impl<'a> RelayTls<'a> {
             }
             Elevated::TimedOut => {
                 if !repair {
-                    self.ux.event(vrcr_shared::console::Notice::SecureSetupSlow);
+                    self.console
+                        .event(vrcr_shared::console::Notice::SecureSetupSlow);
                 }
-                self.ux.log_warn(
+                self.console.log_warn(
                     Component::Relay,
                     "HTTPS elevation child still running after 60s -- falling back to HTTP.",
                 );
@@ -208,33 +214,33 @@ impl<'a> RelayTls<'a> {
             }
             Elevated::Failed(text) => {
                 if !repair {
-                    self.ux
+                    self.console
                         .event(vrcr_shared::console::Notice::SecureSetupLaunchFailed);
                 }
-                self.ux
+                self.console
                     .log_warn(Component::Relay, &format!("HTTPS elevation error: {text}"));
                 return Err(SetupError::Failed);
             }
         }
         match self.trusted(&thumb) {
             Ok(true) => {
-                self.ux.log_write(
+                self.console.log_write(
                     Component::Relay,
                     &format!("HTTPS ready for localhost.youtube.com:{port}"),
                 );
                 return Ok((material, true));
             }
             Ok(false) => {}
-            Err(error) => self.ux.log_warn(
+            Err(error) => self.console.log_warn(
                 Component::Relay,
                 &format!("HTTPS verification failed after elevation: {error}"),
             ),
         }
         if !repair {
-            self.ux
+            self.console
                 .event(vrcr_shared::console::Notice::SecureSetupIncomplete);
         }
-        self.ux.log_warn(
+        self.console.log_warn(
             Component::Relay,
             "HTTPS setup did not complete; falling back to HTTP relay.",
         );
@@ -245,9 +251,9 @@ impl<'a> RelayTls<'a> {
         match server_config(material) {
             Ok(server_config) => Some(server_config),
             Err(text) => {
-                self.ux
+                self.console
                     .event(vrcr_shared::console::Notice::CertificateReadFailed);
-                self.ux.log_warn(
+                self.console.log_warn(
                     Component::Relay,
                     &format!("HTTPS certificate could not be loaded: {text}"),
                 );
@@ -285,10 +291,10 @@ impl<'a> RelayTls<'a> {
             Ok(cert_material) => cert_material,
             Err(text) => {
                 if !require_saved {
-                    self.ux
+                    self.console
                         .event(vrcr_shared::console::Notice::CertificateCreateFailed);
                 }
-                self.ux.log_warn(
+                self.console.log_warn(
                     Component::Relay,
                     &format!("HTTPS certificate could not be created: {text}"),
                 );
@@ -297,10 +303,10 @@ impl<'a> RelayTls<'a> {
         };
         if let Err(error) = self.save(&material) {
             if !require_saved {
-                self.ux
+                self.console
                     .event(vrcr_shared::console::Notice::CertificateSaveFailed);
             }
-            self.ux.log_warn(
+            self.console.log_warn(
                 Component::Relay,
                 &format!("HTTPS certificate could not be saved: {error}"),
             );
@@ -320,11 +326,11 @@ impl<'a> RelayTls<'a> {
 }
 
 fn write_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
-    let tmp = PathBuf::from(tmp);
-    fs::write(&tmp, data)?;
-    fs::rename(&tmp, path)
+    let mut temporary_directory = path.as_os_str().to_owned();
+    temporary_directory.push(".tmp");
+    let temporary_directory = PathBuf::from(temporary_directory);
+    fs::write(&temporary_directory, data)?;
+    fs::rename(&temporary_directory, path)
 }
 
 pub struct ChildPaths {
@@ -337,7 +343,7 @@ pub fn run_bootstrap(
     args: &[String],
     host: &dyn TlsHost,
     paths: &ChildPaths,
-    ux: &Ux,
+    console: &Console,
     now: SystemTime,
 ) -> i32 {
     let port_ok = args
@@ -345,21 +351,21 @@ pub fn run_bootstrap(
         .and_then(|part| part.trim().parse::<u16>().ok())
         .is_some_and(valid_port);
     if !port_ok {
-        ux.event(vrcr_shared::console::Notice::SecurePortInvalid);
-        ux.log_error(Component::Relay, "HTTPS setup failed: invalid port.");
+        console.event(vrcr_shared::console::Notice::SecurePortInvalid);
+        console.log_error(Component::Relay, "HTTPS setup failed: invalid port.");
         return 2;
     }
     let der = match args.get(1).map(|host| hex::decode(host.trim())) {
         Some(Ok(der)) => der,
         _ => {
-            ux.event(vrcr_shared::console::Notice::CertificateInvalid);
-            ux.log_error(Component::Relay, "HTTPS setup failed: invalid certificate.");
+            console.event(vrcr_shared::console::Notice::CertificateInvalid);
+            console.log_error(Component::Relay, "HTTPS setup failed: invalid certificate.");
             return 2;
         }
     };
     if let Err(text) = validate_for_trust(&der, now) {
-        ux.event(vrcr_shared::console::Notice::SecureSetupFailed);
-        ux.log_error(Component::Relay, &format!("HTTPS setup failed: {text}"));
+        console.event(vrcr_shared::console::Notice::SecureSetupFailed);
+        console.log_error(Component::Relay, &format!("HTTPS setup failed: {text}"));
         return 2;
     }
     let keep = thumbprint(&der);
@@ -369,13 +375,13 @@ pub fn run_bootstrap(
         })
     });
     if let Err(error) = trusted {
-        ux.event(vrcr_shared::console::Notice::SecureSetupFailed);
-        ux.log_error(Component::Relay, &format!("HTTPS setup failed: {error}"));
+        console.event(vrcr_shared::console::Notice::SecureSetupFailed);
+        console.log_error(Component::Relay, &format!("HTTPS setup failed: {error}"));
         return 1;
     }
     if let Err(error) = host.store_remove(MachineStore::My, &is_ours) {
-        ux.event(vrcr_shared::console::Notice::OldCertificateRemoveFailed);
-        ux.log_warn(
+        console.event(vrcr_shared::console::Notice::OldCertificateRemoveFailed);
+        console.log_warn(
             Component::Relay,
             &format!("HTTPS setup could not remove the old personal certificate: {error}"),
         );
@@ -411,13 +417,13 @@ pub fn run_check(host: &dyn TlsHost, paths: &ChildPaths) -> i32 {
     }
 }
 
-pub fn run_remove(host: &dyn TlsHost, paths: &ChildPaths, ux: &Ux) -> i32 {
+pub fn run_remove(host: &dyn TlsHost, paths: &ChildPaths, console: &Console) -> i32 {
     let mut errors = 0;
     for port in legacy_ports(paths) {
         if let Err(error) = host.delete_legacy_binding(port) {
             errors += 1;
-            ux.event(vrcr_shared::console::Notice::OldConnectionRemoveFailed);
-            ux.log_warn(
+            console.event(vrcr_shared::console::Notice::OldConnectionRemoveFailed);
+            console.log_warn(
                 Component::Relay,
                 &format!("HTTPS cleanup could not remove sslcert for port {port}: {error}"),
             );
@@ -426,8 +432,8 @@ pub fn run_remove(host: &dyn TlsHost, paths: &ChildPaths, ux: &Ux) -> i32 {
     let mut step = |result: io::Result<()>, what: &str| {
         if let Err(error) = result {
             errors += 1;
-            ux.event(vrcr_shared::console::Notice::SecureCleanupFailed);
-            ux.log_warn(
+            console.event(vrcr_shared::console::Notice::SecureCleanupFailed);
+            console.log_warn(
                 Component::Relay,
                 &format!("HTTPS cleanup could not {what}: {error}"),
             );

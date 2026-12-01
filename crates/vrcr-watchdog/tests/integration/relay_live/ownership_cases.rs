@@ -101,7 +101,7 @@ async fn overlap(scenario: Scenario) {
         observation,
     });
     let output = Capture::default();
-    let (mut dependencies, stats, _) = deps(Arc::<Racing>::clone(&upstream), &output);
+    let (mut dependencies, stats, _) = dependencies(Arc::<Racing>::clone(&upstream), &output);
     let failures = Arc::new(Mutex::new(Vec::new()));
     let recorded = Arc::clone(&failures);
     dependencies.recovery.failed = Some(Arc::new(move |failure| {
@@ -119,7 +119,9 @@ async fn overlap(scenario: Scenario) {
         ..Default::default()
     };
     let now = (dependencies.now)();
-    stats.playback.resolving(&request, now, &dependencies.ux);
+    stats
+        .playback
+        .resolving(&request, now, &dependencies.console);
     stats.playback.resolved(
         &request,
         &vrcr_shared::wire::ResolveResponse {
@@ -134,7 +136,7 @@ async fn overlap(scenario: Scenario) {
             bytes: 100,
         },
         now,
-        &dependencies.ux,
+        &dependencies.console,
     );
     stats
         .playback
@@ -145,7 +147,7 @@ async fn overlap(scenario: Scenario) {
     let path = play("ownership", "video.mp4", &target);
     let first_path = path.clone();
     let port = server.port();
-    let older = tokio::spawn(async move { Conn::open(port).await.get(&first_path).await });
+    let older = tokio::spawn(async move { Connection::open(port).await.get(&first_path).await });
     assert!(eventually(|| upstream.hits.load(Ordering::SeqCst) == 1, WITHIN).await);
     let newer_path = if matches!(
         scenario,
@@ -158,7 +160,7 @@ async fn overlap(scenario: Scenario) {
     } else {
         path.clone()
     };
-    let mut newer = Conn::open(port).await;
+    let mut newer = Connection::open(port).await;
     match observation {
         Observation::Cancelled => {
             newer.send("GET", &newer_path, &[]).await;
@@ -217,7 +219,7 @@ async fn overlap(scenario: Scenario) {
     );
     assert!(older.complete);
     assert!(eventually(|| server.in_flight() == 0, WITHIN).await);
-    let next = Conn::open(port).await.get(&path).await;
+    let next = Connection::open(port).await.get(&path).await;
     assert_eq!(
         next.status,
         if retires {

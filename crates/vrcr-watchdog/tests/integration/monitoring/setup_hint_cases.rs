@@ -11,16 +11,16 @@ fn external_load_failure_points_to_repair_once_until_setup_recovers() {
     let state = Arc::clone(&incomplete);
     let probes = Arc::new(AtomicU32::new(0));
     let count = Arc::clone(&probes);
-    let mut deps = rig.deps(AudioCheck::new(AudioState::Ok, Some("Speakers")));
-    deps.stats = Some(Arc::new(Stats::new(rig.now())));
-    deps.setup = Some(SetupProbe {
+    let mut dependencies = rig.dependencies(AudioCheck::new(AudioState::Ok, Some("Speakers")));
+    dependencies.stats = Some(Arc::new(Stats::new(rig.now())));
+    dependencies.setup = Some(SetupProbe {
         pass: Box::new(SetupPass::default),
         incomplete: Box::new(move || {
             count.fetch_add(1, Ordering::Relaxed);
             *state.lock().unwrap_or_else(|error| error.into_inner())
         }),
     });
-    let mut monitor = rig.monitor_with(deps);
+    let mut monitor = rig.monitor_with(dependencies);
     let local = "[AVProVideo] Opening https://localhost.youtube.com:57321/play/test/manifest.mp4\n[AVProVideo] Error: Loading failed\n";
 
     rig.feed(&mut monitor, local);
@@ -77,15 +77,15 @@ fn running_and_reported_setup_passes_suppress_playback_hints() {
     let current = Arc::clone(&pass);
     let probes = Arc::new(AtomicU32::new(0));
     let count = Arc::clone(&probes);
-    let mut deps = rig.deps(AudioCheck::new(AudioState::Ok, Some("Speakers")));
-    deps.setup = Some(SetupProbe {
+    let mut dependencies = rig.dependencies(AudioCheck::new(AudioState::Ok, Some("Speakers")));
+    dependencies.setup = Some(SetupProbe {
         pass: Box::new(move || *current.lock().unwrap_or_else(|error| error.into_inner())),
         incomplete: Box::new(move || {
             count.fetch_add(1, Ordering::Relaxed);
             Some(true)
         }),
     });
-    let mut monitor = rig.monitor_with(deps);
+    let mut monitor = rig.monitor_with(dependencies);
     rig.feed(&mut monitor, EXTERNAL_FAILURE);
     assert_eq!(probes.load(Ordering::Relaxed), 0);
     assert!(!rig.out.text().contains(SETUP_HINT));

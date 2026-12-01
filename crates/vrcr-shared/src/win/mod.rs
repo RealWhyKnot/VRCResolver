@@ -2,7 +2,7 @@
 mod registry;
 
 #[cfg(windows)]
-pub use registry::{HkcuKey, local_hms, process_alive};
+pub use registry::{HkcuKey, local_hour_minute_second, process_alive};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MachineStore {
@@ -169,20 +169,20 @@ impl MediaFoundation {
 }
 
 #[cfg(not(windows))]
-pub fn local_hms() -> (u16, u16, u16) {
-    let s = crate::logutil::UtcStamp::at(std::time::SystemTime::now());
-    let part = |v: u64| u16::try_from(v).unwrap_or(0);
-    (part(s.hour), part(s.minute), part(s.second))
+pub fn local_hour_minute_second() -> (u16, u16, u16) {
+    let stamp = crate::logutil::UtcStamp::at(std::time::SystemTime::now());
+    let part = |value: u64| u16::try_from(value).unwrap_or(0);
+    (part(stamp.hour), part(stamp.minute), part(stamp.second))
 }
 
 #[cfg(windows)]
-pub struct RegDword<'a> {
+pub struct RegistryDword<'a> {
     pub key: &'a HkcuKey,
     pub name: &'a str,
 }
 
 #[cfg(windows)]
-impl crate::wininet::DwordStore for RegDword<'_> {
+impl crate::wininet::DwordStore for RegistryDword<'_> {
     fn get(&self) -> Option<u32> {
         self.key.get_dword(self.name)
     }
@@ -204,7 +204,7 @@ pub fn process_alive(pid: u32) -> bool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KeyEvent {
     pub vk: u16,
-    pub ch: u16,
+    pub character: u16,
     pub ctrl: bool,
 }
 

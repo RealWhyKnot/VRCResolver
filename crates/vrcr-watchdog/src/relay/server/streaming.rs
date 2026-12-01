@@ -3,60 +3,63 @@ use url::Url;
 
 pub(super) fn respond_manifest(
     inner: &Arc<Inner>,
-    ex: Exchange,
-    resp: UpstreamResponse,
+    exchange: Exchange,
+    response: UpstreamResponse,
     policy: FirstPartyPolicy,
     content_type: Option<String>,
     guard: InFlight,
     abort: CancellationToken,
 ) -> Response<Body> {
-    let copied = headers::copy_response_headers(&resp.headers, true);
+    let copied = headers::copy_response_headers(&response.headers, true);
     let mut out = Response::new(Empty::new().map_err(never).boxed());
-    *out.status_mut() = resp.status;
+    *out.status_mut() = response.status;
     *out.headers_mut() = copied.headers;
-    let ct = content_type.unwrap_or_else(|| manifest::DEFAULT_CONTENT_TYPE.to_owned());
-    if let Ok(header) = HeaderValue::from_str(&ct) {
+    let resolved_content_type =
+        content_type.unwrap_or_else(|| manifest::DEFAULT_CONTENT_TYPE.to_owned());
+    if let Ok(header) = HeaderValue::from_str(&resolved_content_type) {
         out.headers_mut().insert(CONTENT_TYPE, header);
     }
 
-    let (tx, body) = channel_body(&abort);
+    let (sender, body) = channel_body(&abort);
     *out.body_mut() = body;
     let task_inner = std::sync::Arc::clone(inner);
     inner.tasks.spawn(async move {
         let _guard = guard;
-        pump_manifest(task_inner, ex, resp, policy, tx, abort).await;
+        pump_manifest(task_inner, exchange, response, policy, sender, abort).await;
     });
     out
 }
 
 pub(super) async fn pump_manifest(
     inner: Arc<Inner>,
-    ex: Exchange,
+    exchange: Exchange,
     response: UpstreamResponse,
     policy: FirstPartyPolicy,
-    tx: mpsc::Sender<Bytes>,
+    sender: mpsc::Sender<Bytes>,
     abort: CancellationToken,
 ) {
-    let base = response.final_url.or_else(|| Url::parse(&ex.target).ok());
+    let base = response
+        .final_url
+        .or_else(|| Url::parse(&exchange.target).ok());
     let stream_directly =
         content_length(&response.headers).is_some_and(|length| length <= 256 * 1024);
     let upstream = response.body;
     let mut sink = ChannelSink {
-        tx,
+        sender,
         idle: inner.idle_timeout,
         written: 0,
     };
-    let client = sink.tx.clone();
-    let identity = super::super::live::history::identity(&ex.target);
+    let client = sink.sender.clone();
+    let identity = super::super::live::history::identity(&exchange.target);
     let known_live = inner.live_playlists.contains(&identity, Instant::now());
-    let parent_variables = hls::inherited_variables(&ex.path);
+    let parent_variables = hls::inherited_variables(&exchange.path);
     let binding = base
         .as_ref()
-        .zip(super::super::activity::play_id(&ex.path))
+        .zip(super::super::activity::play_id(&exchange.path))
         .map(|(base, play)| manifest::Binding {
             base,
             play,
-            player_query: &ex.player_query,
+            player_query: &exchange.player_query,
             parent_variables: &parent_variables,
         });
     let work = manifest::localize_relay_stream_with_budget(
@@ -100,14 +103,15 @@ pub(super) async fn pump_manifest(
             )
         }
     };
-    inner
-        .deps
-        .stats
-        .record_relay_bytes(ex.upstream_class, bytes_out, (inner.deps.now)());
-    let mut sample = ex.sample(bytes_out, failure.as_deref());
+    inner.dependencies.stats.record_relay_bytes(
+        exchange.upstream_class,
+        bytes_out,
+        (inner.dependencies.now)(),
+    );
+    let mut sample = exchange.sample(bytes_out, failure.as_deref());
     sample.media = media;
     sample.playlist_shape = shape;
-    inner.record_exchange(&ex, &sample);
+    inner.record_exchange(&exchange, &sample);
     if failure
         .as_deref()
         .is_some_and(|reason| reason != "manifest_size_limit")
@@ -127,29 +131,29 @@ pub(super) fn sink_failure(error: &io::Error) -> String {
 
 pub(super) fn respond_stream(
     inner: &Arc<Inner>,
-    ex: Exchange,
-    resp: UpstreamResponse,
+    exchange: Exchange,
+    response: UpstreamResponse,
     content_type: Option<String>,
     has_body: bool,
     guard: InFlight,
     abort: CancellationToken,
 ) -> Response<Body> {
-    let manifest_head = ex.method == Method::HEAD
-        && resp.status == StatusCode::OK
-        && ex.response_kind == Some(crate::stats::RelayKind::Manifest);
-    let copied = headers::copy_response_headers(&resp.headers, manifest_head);
+    let manifest_head = exchange.method == Method::HEAD
+        && response.status == StatusCode::OK
+        && exchange.response_kind == Some(crate::stats::RelayKind::Manifest);
+    let copied = headers::copy_response_headers(&response.headers, manifest_head);
     let declared = (!manifest_head)
-        .then(|| content_length(&resp.headers))
+        .then(|| content_length(&response.headers))
         .flatten();
-    let expected = if resp.status == StatusCode::PARTIAL_CONTENT {
-        super::range::body_length(&resp.headers).or(declared)
+    let expected = if response.status == StatusCode::PARTIAL_CONTENT {
+        super::range::body_length(&response.headers).or(declared)
     } else {
         declared
     };
     let mut out = Response::new(Empty::new().map_err(never).boxed());
-    *out.status_mut() = resp.status;
+    *out.status_mut() = response.status;
     *out.headers_mut() = copied.headers;
-    if ex.retry_reason.as_deref() == Some(crate::relay::retry::RECREATE) {
+    if exchange.retry_reason.as_deref() == Some(crate::relay::retry::RECREATE) {
         out.headers_mut()
             .insert(http::header::CONNECTION, HeaderValue::from_static("close"));
     }
@@ -165,17 +169,17 @@ pub(super) fn respond_stream(
     }
 
     if !has_body || declared == Some(0) {
-        inner.record_exchange(&ex, &ex.sample(0, None));
+        inner.record_exchange(&exchange, &exchange.sample(0, None));
         drop(guard);
         return out;
     }
-    let (tx, body) = channel_body(&abort);
+    let (sender, body) = channel_body(&abort);
     *out.body_mut() = body;
     let task_inner = std::sync::Arc::clone(inner);
     inner.tasks.spawn(async move {
         let _guard = guard;
         let length = BodyLength { declared, expected };
-        pump_body(task_inner, ex, resp.body, length, tx, abort).await;
+        pump_body(task_inner, exchange, response.body, length, sender, abort).await;
     });
     out
 }
@@ -187,10 +191,10 @@ struct BodyLength {
 
 async fn pump_body(
     inner: Arc<Inner>,
-    ex: Exchange,
+    exchange: Exchange,
     mut upstream: BodyStream,
     length: BodyLength,
-    tx: mpsc::Sender<Bytes>,
+    sender: mpsc::Sender<Bytes>,
     abort: CancellationToken,
 ) {
     let mut bytes_out: u64 = 0;
@@ -200,7 +204,7 @@ async fn pump_body(
         let read = tokio::select! {
             biased;
             () = inner.shutdown.cancelled() => { stopped = true; break; }
-            () = tx.closed() => { failure = Some("client_disconnect".to_owned()); break; }
+            () = sender.closed() => { failure = Some("client_disconnect".to_owned()); break; }
             result = tokio::time::timeout(inner.idle_timeout, upstream.next()) => result,
         };
         let chunk = match read {
@@ -225,7 +229,7 @@ async fn pump_body(
         }
         let sent = tokio::select! {
             () = inner.shutdown.cancelled() => { stopped = true; break; }
-            result = tokio::time::timeout(inner.idle_timeout, tx.send(chunk)) => result,
+            result = tokio::time::timeout(inner.idle_timeout, sender.send(chunk)) => result,
         };
         match sent {
             Err(_) => {
@@ -238,10 +242,11 @@ async fn pump_body(
             }
             Ok(Ok(())) => {
                 bytes_out += count;
-                inner
-                    .deps
-                    .stats
-                    .record_relay_bytes(ex.upstream_class, count, (inner.deps.now)());
+                inner.dependencies.stats.record_relay_bytes(
+                    exchange.upstream_class,
+                    count,
+                    (inner.dependencies.now)(),
+                );
                 if length.declared == length.expected && length.declared == Some(bytes_out) {
                     break;
                 }
@@ -259,7 +264,7 @@ async fn pump_body(
     if stopped && failure.is_none() {
         failure = Some("shutdown".to_owned());
     }
-    inner.record_exchange(&ex, &ex.sample(bytes_out, failure.as_deref()));
+    inner.record_exchange(&exchange, &exchange.sample(bytes_out, failure.as_deref()));
     drop(upstream);
     if failure.is_some() || stopped {
         abort.cancel();
@@ -267,9 +272,9 @@ async fn pump_body(
 }
 
 pub(super) fn channel_body(abort: &CancellationToken) -> (mpsc::Sender<Bytes>, Body) {
-    let (tx, mut rx) = mpsc::channel::<Bytes>(1);
+    let (sender, mut receiver) = mpsc::channel::<Bytes>(1);
     let abort = abort.clone();
-    let stream = futures_util::stream::poll_fn(move |cx| match rx.poll_recv(cx) {
+    let stream = futures_util::stream::poll_fn(move |cx| match receiver.poll_recv(cx) {
         Poll::Ready(Some(bytes)) => Poll::Ready(Some(Ok::<_, io::Error>(Frame::data(bytes)))),
         Poll::Ready(None) if abort.is_cancelled() => Poll::Ready(Some(Err(io::Error::new(
             io::ErrorKind::ConnectionAborted,
@@ -278,5 +283,5 @@ pub(super) fn channel_body(abort: &CancellationToken) -> (mpsc::Sender<Bytes>, B
         Poll::Ready(None) => Poll::Ready(None),
         Poll::Pending => Poll::Pending,
     });
-    (tx, BodyExt::boxed(StreamBody::new(stream)))
+    (sender, BodyExt::boxed(StreamBody::new(stream)))
 }

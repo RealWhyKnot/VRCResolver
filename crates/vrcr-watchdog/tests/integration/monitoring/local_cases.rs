@@ -14,9 +14,9 @@ impl LocalRig {
     fn new() -> LocalRig {
         let rig = Rig::new().with_cache().with_gate();
         let plays = Arc::new(Manifests::default());
-        let mut deps = rig.deps(AudioCheck::new(AudioState::Ok, Some("Speakers")));
-        deps.local = Some(Arc::clone(&plays));
-        let monitor = rig.monitor_with(deps);
+        let mut dependencies = rig.dependencies(AudioCheck::new(AudioState::Ok, Some("Speakers")));
+        dependencies.local = Some(Arc::clone(&plays));
+        let monitor = rig.monitor_with(dependencies);
         LocalRig {
             rig,
             plays,

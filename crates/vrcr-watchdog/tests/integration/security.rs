@@ -37,7 +37,7 @@ fn rewritten_manifest_urls_end_in_known_extensions() {
         assert_eq!(
             std::path::Path::new(segment)
                 .extension()
-                .and_then(|ext| ext.to_str()),
+                .and_then(|actual| actual.to_str()),
             Some(extension)
         );
         assert_eq!(parsed.fragment(), None);

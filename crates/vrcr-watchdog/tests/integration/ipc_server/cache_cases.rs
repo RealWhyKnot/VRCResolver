@@ -9,9 +9,13 @@ async fn resolved_mesh_answers_are_cached_for_the_next_ask() {
         Log::disabled(),
     ));
     let mesh = FakeMesh::connected(vec![resolved_step()]);
-    let ipc = Ipc::builder(std::sync::Arc::clone(&mesh), Ux::sink(), Log::disabled())
-        .cache(std::sync::Arc::clone(&cache))
-        .build();
+    let ipc = Ipc::builder(
+        std::sync::Arc::clone(&mesh),
+        Console::sink(),
+        Log::disabled(),
+    )
+    .cache(std::sync::Arc::clone(&cache))
+    .build();
     assert_eq!(ask(&ipc, UNITY_720).await["url"], MESH_MEDIA);
     assert_eq!(cache.count(), 1);
     let again = ask(&ipc, &UNITY_720.replace("probe1", "second")).await;
@@ -50,7 +54,7 @@ async fn cache_hits_require_the_same_media_selection_profile() {
             })
             .collect(),
     );
-    let ipc = Ipc::builder(Arc::clone(&mesh), Ux::sink(), Log::disabled())
+    let ipc = Ipc::builder(Arc::clone(&mesh), Console::sink(), Log::disabled())
         .cache(Arc::clone(&cache))
         .build();
     let profile = serde_json::json!({

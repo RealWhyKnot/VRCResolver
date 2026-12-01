@@ -2,18 +2,19 @@ use super::*;
 
 #[test]
 fn upgrade_request_offers_v3_and_no_extensions() {
-    let req = upgrade_request("/mesh", "vrcresolver.com", "VRCResolver/1.2.3", KEY);
-    assert!(req.starts_with("GET /mesh HTTP/1.1\r\n"));
-    assert!(req.contains("\r\nHost: vrcresolver.com\r\n"));
-    assert!(req.contains("\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"));
-    assert!(req.contains(&format!("\r\nSec-WebSocket-Protocol: {SUBPROTOCOL_V3}\r\n")));
-    assert!(req.contains("\r\nUser-Agent: VRCResolver/1.2.3\r\n"));
-    assert!(req.contains("\r\nSec-WebSocket-Version: 13\r\n"));
+    let request = upgrade_request("/mesh", "vrcresolver.com", "VRCResolver/1.2.3", KEY);
+    assert!(request.starts_with("GET /mesh HTTP/1.1\r\n"));
+    assert!(request.contains("\r\nHost: vrcresolver.com\r\n"));
+    assert!(request.contains("\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n"));
+    assert!(request.contains(&format!("\r\nSec-WebSocket-Protocol: {SUBPROTOCOL_V3}\r\n")));
+    assert!(request.contains("\r\nUser-Agent: VRCResolver/1.2.3\r\n"));
+    assert!(request.contains("\r\nSec-WebSocket-Version: 13\r\n"));
     assert!(
-        !req.to_ascii_lowercase()
+        !request
+            .to_ascii_lowercase()
             .contains("sec-websocket-extensions")
     );
-    assert!(req.ends_with("\r\n\r\n"));
+    assert!(request.ends_with("\r\n\r\n"));
 }
 
 #[test]

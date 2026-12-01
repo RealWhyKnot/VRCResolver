@@ -112,7 +112,7 @@ impl KeyReader {
         Ok(Some(KeyEvent {
             vk: key.wVirtualKeyCode,
             // SAFETY: ReadConsoleInputW filled a KEY_EVENT_RECORD with the Unicode member of uChar.
-            ch: unsafe { key.uChar.UnicodeChar },
+            character: unsafe { key.uChar.UnicodeChar },
             ctrl: key.dwControlKeyState & (LEFT_CTRL_PRESSED | RIGHT_CTRL_PRESSED) != 0,
         }))
     }

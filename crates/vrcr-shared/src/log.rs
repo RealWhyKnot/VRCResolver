@@ -39,13 +39,13 @@ impl Log {
     pub fn install(dir: &Path, component: &str) -> Log {
         let log = Log::default();
         {
-            let mut st = log.state();
-            st.component = component.to_owned();
+            let mut state = log.state();
+            state.component = component.to_owned();
             if fs::create_dir_all(dir).is_ok() {
-                st.dir = Some(dir.to_path_buf());
+                state.dir = Some(dir.to_path_buf());
                 prune(dir, component, SystemTime::now());
-                open_new(&mut st);
-                drop(st);
+                open_new(&mut state);
+                drop(state);
             }
         }
         log
@@ -54,10 +54,10 @@ impl Log {
     pub fn to_file(path: &Path) -> Log {
         let log = Log::default();
         if let Ok(file) = OpenOptions::new().create(true).append(true).open(path) {
-            let mut st = log.state();
-            st.written = file.metadata().map(|metadata| metadata.len()).unwrap_or(0);
-            st.writer = Some(file);
-            st.component = "test".to_owned();
+            let mut state = log.state();
+            state.written = file.metadata().map(|metadata| metadata.len()).unwrap_or(0);
+            state.writer = Some(file);
+            state.component = "test".to_owned();
         }
         log
     }
@@ -67,9 +67,9 @@ impl Log {
     }
 
     pub fn current_path(&self) -> Option<PathBuf> {
-        let st = self.state();
-        let dir = st.dir.as_ref()?;
-        newest(dir, &st.component)
+        let state = self.state();
+        let dir = state.dir.as_ref()?;
+        newest(dir, &state.component)
     }
 
     pub fn set_dev_console(&self, on: bool) {
@@ -95,8 +95,8 @@ impl Log {
         self.inner
             .last_write_ms
             .store(u64::try_from(ms).unwrap_or(u64::MAX), Ordering::Relaxed);
-        let mut st = self.state();
-        let Some(file) = st.writer.as_mut() else {
+        let mut state = self.state();
+        let Some(file) = state.writer.as_mut() else {
             return;
         };
         let text = crate::logutil::sanitize_for_console(text, usize::MAX);
@@ -104,18 +104,18 @@ impl Log {
         if file.write_all(record.as_bytes()).is_err() {
             return;
         }
-        st.written += u64::try_from(record.len()).expect("record length fits the byte counter");
-        if st.written >= MAX_BYTES && st.dir.is_some() {
-            open_new(&mut st);
+        state.written += u64::try_from(record.len()).expect("record length fits the byte counter");
+        if state.written >= MAX_BYTES && state.dir.is_some() {
+            open_new(&mut state);
         }
     }
 
     pub fn close(&self) {
-        let mut st = self.state();
-        if let Some(file) = st.writer.as_mut() {
+        let mut state = self.state();
+        if let Some(file) = state.writer.as_mut() {
             let _ = file.flush();
         }
-        st.writer = None;
+        state.writer = None;
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -126,16 +126,16 @@ impl Log {
     }
 }
 
-fn open_new(st: &mut State) {
-    st.writer = None;
-    st.written = 0;
-    let Some(dir) = st.dir.clone() else {
+fn open_new(state: &mut State) {
+    state.writer = None;
+    state.written = 0;
+    let Some(dir) = state.dir.clone() else {
         return;
     };
     let now = SystemTime::now();
-    prune(&dir, &st.component, now);
-    let name = format!("{}-{}.log", st.component, UtcStamp::at(now).file_stamp());
-    st.writer = OpenOptions::new()
+    prune(&dir, &state.component, now);
+    let name = format!("{}-{}.log", state.component, UtcStamp::at(now).file_stamp());
+    state.writer = OpenOptions::new()
         .create(true)
         .append(true)
         .open(dir.join(name))

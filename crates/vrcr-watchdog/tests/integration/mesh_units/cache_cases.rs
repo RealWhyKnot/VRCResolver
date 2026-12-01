@@ -49,17 +49,19 @@ fn welcome_cache_round_trips_per_node() {
 #[test]
 fn welcome_cache_nodes_do_not_evict_each_other() {
     let cache_dir = cache_dir();
-    let wc = cache(&cache_dir);
-    wc.store("us1.vrcresolver.com", &welcome(Some("node1")), "h1");
-    wc.store("eu1.vrcresolver.com", &welcome(Some("node2")), "h2");
+    let welcome_cache = cache(&cache_dir);
+    welcome_cache.store("us1.vrcresolver.com", &welcome(Some("node1")), "h1");
+    welcome_cache.store("eu1.vrcresolver.com", &welcome(Some("node2")), "h2");
     assert_eq!(
-        wc.get("us1.vrcresolver.com")
+        welcome_cache
+            .get("us1.vrcresolver.com")
             .and_then(|entry| entry.welcome_hash)
             .as_deref(),
         Some("h1")
     );
     assert_eq!(
-        wc.get("eu1.vrcresolver.com")
+        welcome_cache
+            .get("eu1.vrcresolver.com")
             .and_then(|entry| entry.welcome_hash)
             .as_deref(),
         Some("h2")
@@ -69,19 +71,21 @@ fn welcome_cache_nodes_do_not_evict_each_other() {
 #[test]
 fn welcome_cache_lookup_ignores_ascii_case_and_restore_replaces() {
     let cache_dir = cache_dir();
-    let wc = cache(&cache_dir);
-    wc.store("US1.vrcresolver.com", &welcome(None), "h1");
+    let welcome_cache = cache(&cache_dir);
+    welcome_cache.store("US1.vrcresolver.com", &welcome(None), "h1");
     assert_eq!(
-        wc.get("us1.VRCRESOLVER.com")
+        welcome_cache
+            .get("us1.VRCRESOLVER.com")
             .and_then(|entry| entry.welcome_hash)
             .as_deref(),
         Some("h1")
     );
-    wc.store("us1.vrcresolver.com", &welcome(None), "h2");
+    welcome_cache.store("us1.vrcresolver.com", &welcome(None), "h2");
     let text = fs::read_to_string(&cache_dir.path).unwrap_or_default();
     assert!(!text.contains("US1."), "{text}");
     assert_eq!(
-        wc.get("US1.vrcresolver.com")
+        welcome_cache
+            .get("US1.vrcresolver.com")
             .and_then(|entry| entry.welcome_hash)
             .as_deref(),
         Some("h2")
@@ -91,12 +95,12 @@ fn welcome_cache_lookup_ignores_ascii_case_and_restore_replaces() {
 #[test]
 fn welcome_cache_invalidate_removes_only_that_node() {
     let cache_dir = cache_dir();
-    let wc = cache(&cache_dir);
-    wc.store("us1.vrcresolver.com", &welcome(None), "h1");
-    wc.store("eu1.vrcresolver.com", &welcome(None), "h2");
-    wc.invalidate("us1.vrcresolver.com");
-    assert_eq!(wc.get("us1.vrcresolver.com"), None);
-    assert!(wc.get("eu1.vrcresolver.com").is_some());
+    let welcome_cache = cache(&cache_dir);
+    welcome_cache.store("us1.vrcresolver.com", &welcome(None), "h1");
+    welcome_cache.store("eu1.vrcresolver.com", &welcome(None), "h2");
+    welcome_cache.invalidate("us1.vrcresolver.com");
+    assert_eq!(welcome_cache.get("us1.vrcresolver.com"), None);
+    assert!(welcome_cache.get("eu1.vrcresolver.com").is_some());
 }
 
 #[test]
@@ -111,10 +115,10 @@ fn welcome_cache_corrupt_file_is_a_miss() {
 fn welcome_cache_null_file_is_a_miss_and_can_be_overwritten() {
     let cache_dir = cache_dir();
     fs::write(&cache_dir.path, "null").unwrap_or_else(|error| panic!("{error}"));
-    let wc = cache(&cache_dir);
-    assert_eq!(wc.get("n"), None);
-    wc.store("n", &welcome(None), "h");
-    assert!(wc.get("n").is_some());
+    let welcome_cache = cache(&cache_dir);
+    assert_eq!(welcome_cache.get("n"), None);
+    welcome_cache.store("n", &welcome(None), "h");
+    assert!(welcome_cache.get("n").is_some());
 }
 
 #[test]
@@ -128,18 +132,18 @@ fn welcome_cache_write_leaves_no_temp_file() {
 #[test]
 fn welcome_cache_empty_node_is_a_miss() {
     let cache_dir = cache_dir();
-    let wc = cache(&cache_dir);
-    wc.store("", &welcome(None), "h");
-    assert_eq!(wc.get(""), None);
+    let welcome_cache = cache(&cache_dir);
+    welcome_cache.store("", &welcome(None), "h");
+    assert_eq!(welcome_cache.get(""), None);
     assert!(!cache_dir.path.exists());
 }
 
 #[test]
 fn welcome_cache_empty_hash_is_not_stored() {
     let cache_dir = cache_dir();
-    let wc = cache(&cache_dir);
-    wc.store("node1", &welcome(None), "");
-    assert_eq!(wc.get("node1"), None);
+    let welcome_cache = cache(&cache_dir);
+    welcome_cache.store("node1", &welcome(None), "");
+    assert_eq!(welcome_cache.get("node1"), None);
     assert!(!cache_dir.path.exists());
 }
 
@@ -151,8 +155,8 @@ fn welcome_cache_oversized_file_is_a_miss_and_moved_aside() {
     bytes[0] = b'{';
     fs::write(&cache_dir.path, &bytes).unwrap_or_else(|error| panic!("{error}"));
     let log_path = cache_dir.dir.join("watchdog.log");
-    let wc = WelcomeCache::new(cache_dir.path.clone(), Log::to_file(&log_path));
-    assert_eq!(wc.get("us1.vrcresolver.com"), None);
+    let welcome_cache = WelcomeCache::new(cache_dir.path.clone(), Log::to_file(&log_path));
+    assert_eq!(welcome_cache.get("us1.vrcresolver.com"), None);
     assert!(!cache_dir.path.exists());
     let aside: Vec<String> = list(&cache_dir.dir)
         .into_iter()
@@ -173,15 +177,16 @@ fn welcome_cache_oversized_file_is_a_miss_and_moved_aside() {
 #[test]
 fn welcome_cache_failed_save_cleans_its_temp_file() {
     let cache_dir = cache_dir();
-    let wc = cache(&cache_dir);
-    wc.store("us1.vrcresolver.com", &welcome(None), "h0");
+    let welcome_cache = cache(&cache_dir);
+    welcome_cache.store("us1.vrcresolver.com", &welcome(None), "h0");
     {
         let _lock = lock_exclusively(&cache_dir.path);
-        wc.store("us1.vrcresolver.com", &welcome(None), "h1");
+        welcome_cache.store("us1.vrcresolver.com", &welcome(None), "h1");
     }
     assert!(!identity::sibling(&cache_dir.path, ".new").exists());
     assert_eq!(
-        wc.get("us1.vrcresolver.com")
+        welcome_cache
+            .get("us1.vrcresolver.com")
             .and_then(|entry| entry.welcome_hash)
             .as_deref(),
         Some("h0")
@@ -191,15 +196,15 @@ fn welcome_cache_failed_save_cleans_its_temp_file() {
 #[test]
 fn welcome_cache_keeps_the_welcome_hosts_fields() {
     let cache_dir = cache_dir();
-    let wc = cache(&cache_dir);
+    let welcome_cache = cache(&cache_dir);
     let frame = WelcomeFrame {
         features: owned(&[feature::WELCOME_HOSTS]),
         first_party_hosts: owned(&["vrcresolver.com", "whyknot.dev"]),
         playback_proxy_paths: owned(&["/api/proxy", "/api/stream"]),
         ..welcome(Some("node1"))
     };
-    wc.store("us1.vrcresolver.com", &frame, "hash1");
-    let entry = wc
+    welcome_cache.store("us1.vrcresolver.com", &frame, "hash1");
+    let entry = welcome_cache
         .get("us1.vrcresolver.com")
         .unwrap_or_else(|| panic!("entry missing"));
     assert_eq!(

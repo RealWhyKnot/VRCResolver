@@ -90,7 +90,7 @@ pub fn connection_duration(duration: Duration) -> String {
     }
 }
 
-impl Ux {
+impl Console {
     pub fn log_write(&self, component: Component, body: &str) {
         self.log_stamped(&format!(
             "{} {} {body}",
@@ -265,7 +265,7 @@ impl Ux {
             if !line.is_empty() {
                 line.push((color, ' '));
             }
-            line.extend(link.chars().map(|ch| (color, ch)));
+            line.extend(link.chars().map(|character| (color, character)));
             return;
         }
         let mut next = if width.is_some_and(|width| indent + link_len <= width) {
@@ -273,7 +273,7 @@ impl Ux {
         } else {
             Vec::new()
         };
-        next.extend(link.chars().map(|ch| (color, ch)));
+        next.extend(link.chars().map(|character| (color, character)));
         lines.push(next);
     }
 
@@ -289,8 +289,8 @@ impl Ux {
         let indent = width.map_or(column, |width| column.min(width.saturating_sub(1)));
         let mut lines: Vec<Line> = vec![Vec::new()];
         for (color, text) in prefix {
-            for ch in text.chars() {
-                if ch == '\n' {
+            for character in text.chars() {
+                if character == '\n' {
                     lines.push(Vec::new());
                     continue;
                 }
@@ -301,7 +301,7 @@ impl Ux {
                         .last()
                         .expect("at least one output line")
                         .last()
-                        .is_some_and(|(_, character)| *character == ' ')
+                        .is_some_and(|(_, trailing)| *trailing == ' ')
                     {
                         lines.last_mut().expect("at least one output line").pop();
                     }
@@ -310,7 +310,7 @@ impl Ux {
                 lines
                     .last_mut()
                     .expect("at least one output line")
-                    .push((*color, ch));
+                    .push((*color, character));
             }
         }
         for (index, word) in sentence.split_whitespace().enumerate() {
@@ -323,7 +323,7 @@ impl Ux {
                     .last()
                     .expect("at least one output line")
                     .last()
-                    .is_some_and(|(_, character)| *character == ' ')
+                    .is_some_and(|(_, trailing)| *trailing == ' ')
                 {
                     lines.last_mut().expect("at least one output line").pop();
                 }
@@ -331,7 +331,7 @@ impl Ux {
             } else if gap > 0 && width.is_none_or(|width| line.len() < width) {
                 line.push((color, ' '));
             }
-            for ch in word.chars() {
+            for character in word.chars() {
                 if width.is_some_and(|width| {
                     lines.last().expect("at least one output line").len() >= width
                 }) {
@@ -340,31 +340,31 @@ impl Ux {
                 lines
                     .last_mut()
                     .expect("at least one output line")
-                    .push((color, ch));
+                    .push((color, character));
             }
         }
         lines
     }
 
     fn write_lines(&self, lines: Vec<Line>) {
-        let mut st = self.state();
-        clear_overlay(&mut st);
+        let mut state = self.state();
+        clear_overlay(&mut state);
         for line in lines {
             let mut previous = None;
-            for (color, ch) in line {
+            for (color, character) in line {
                 if self.style.color && previous != Some(color) {
-                    let _ = write!(st.out, "{}", color.sgr());
+                    let _ = write!(state.out, "{}", color.sgr());
                     previous = Some(color);
                 }
-                let _ = write!(st.out, "{ch}");
+                let _ = write!(state.out, "{character}");
             }
             if self.style.color {
-                let _ = write!(st.out, "{RESET}");
+                let _ = write!(state.out, "{RESET}");
             }
-            let _ = writeln!(st.out);
+            let _ = writeln!(state.out);
         }
-        let _ = st.out.flush();
-        render_overlay(&mut st);
-        drop(st);
+        let _ = state.out.flush();
+        render_overlay(&mut state);
+        drop(state);
     }
 }

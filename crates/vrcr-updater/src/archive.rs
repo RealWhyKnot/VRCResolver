@@ -4,13 +4,13 @@ use std::path::Path;
 
 const MIB: u64 = 1024 * 1024;
 
-pub fn extract_zip(zip: &Path, dest: &Path) -> Result<(), String> {
+pub fn extract_zip(zip: &Path, destination: &Path) -> Result<(), String> {
     let file =
         File::open(zip).map_err(|error| format!("could not open {}: {error}", zip.display()))?;
     let mut archive = zip::ZipArchive::new(BufReader::new(file))
         .map_err(|error| format!("release zip is unreadable: {error}"))?;
     archive
-        .extract(dest)
+        .extract(destination)
         .map_err(|error| format!("could not extract release zip: {error}"))
 }
 

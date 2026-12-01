@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use vrcr_shared::console::{Component, Ux};
+use vrcr_shared::console::{Component, Console};
 use vrcr_shared::logutil::{bare_host, sanitize_for_console};
 
 use super::client::Revocation;
@@ -12,7 +12,7 @@ pub fn handler(
     cache: Arc<ResolveCache>,
     hint: Arc<OgFallbackHint>,
     emitted: Arc<EmittedUrls>,
-    ux: Ux,
+    console: Console,
 ) -> impl Fn(&Revocation) + Send + Sync + 'static {
     move |revocation| {
         let Some(origin) = emitted.origin_for_revocation(
@@ -28,10 +28,10 @@ pub fn handler(
             revocation
                 .correlation_id
                 .as_deref()
-                .and_then(|cid| emitted.emitted_at(cid))
+                .and_then(|correlation_id| emitted.emitted_at(correlation_id))
         });
         if emitted_at.is_some_and(|at| hint.played_since(&origin.source_url, at)) {
-            ux.log_write(
+            console.log_write(
                 Component::Mesh,
                 &format!(
                     "server withdrew a resolved link host={host} reason={reason} og_hint=off played_since=true"
@@ -40,7 +40,7 @@ pub fn handler(
             return;
         }
         let (evicted, lease) = og_hint::arm(Some(&cache), Some(&hint), &origin.source_url);
-        ux.log_write(
+        console.log_write(
             Component::Mesh,
             &format!(
                 "server withdrew a resolved link host={host} reason={reason} evicted={evicted} og_hint={}",

@@ -24,10 +24,10 @@ fn missing_watchdog_fails_with_the_install_dir_hint() {
     let fake = Fake::new(&world.install, &world.temp);
     assert_eq!(fake.run(), EXIT_FAILED);
     assert!(
-        fake.errs()
+        fake.errors()
             .starts_with("Updater failed: vrcresolver.exe was not found next to the updater"),
         "{}",
-        fake.errs()
+        fake.errors()
     );
 }
 
@@ -55,11 +55,11 @@ fn checksum_mismatch_refuses_and_deletes_the_download() {
     fake.zip_bytes = bytes;
     assert_eq!(fake.run(), EXIT_SHA_MISMATCH);
     assert!(
-        fake.errs().starts_with(
+        fake.errors().starts_with(
             "Refusing to install: SHA256 mismatch.\n  url=https://dl/vrcresolver.zip\n  expected="
         ),
         "{}",
-        fake.errs()
+        fake.errors()
     );
     assert_eq!(names(&world.temp), <[std::string::String; 0]>::default());
     assert!(!fake.stopped.get());
@@ -76,7 +76,7 @@ fn full_update_installs_stages_the_updater_and_relaunches() {
         &format!("SHA256: {}", sha.to_ascii_lowercase()),
     );
     fake.zip_bytes = bytes;
-    assert_eq!(fake.run(), EXIT_OK, "{}", fake.errs());
+    assert_eq!(fake.run(), EXIT_OK, "{}", fake.errors());
     assert!(fake.stopped.get());
     assert_eq!(
         *fake.launched.borrow(),
@@ -117,17 +117,17 @@ fn non_json_and_error_responses_fail_with_a_clear_message() {
     );
     assert_eq!(fake.run(), EXIT_FAILED);
     assert!(
-        fake.errs()
+        fake.errors()
             .contains("returned non-JSON content (Content-Type: text/html)"),
         "{}",
-        fake.errs()
+        fake.errors()
     );
 
     let mut fake = Fake::new(&world.install, &world.temp);
     fake.respond(STABLE_LATEST_URL, 503, "application/json", "{}");
     assert_eq!(fake.run(), EXIT_FAILED);
     assert_eq!(
-        fake.errs(),
+        fake.errors(),
         "Updater failed: GitHub releases API returned HTTP 503."
     );
 }

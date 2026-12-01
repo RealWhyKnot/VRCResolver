@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;
 use vrcr_shared::log::Log;
-use vrcr_shared::tools::{self, RealOps, RestoreOps, RestoreOutcome};
+use vrcr_shared::tools::{self, RealOperations, RestoreOperations, RestoreOutcome};
 use vrcr_shared::wrapper_identity;
 
 struct Dir(TempDir);
@@ -63,15 +63,17 @@ fn read(path: &Path) -> Vec<u8> {
     fs::read(path).unwrap_or_else(|error| panic!("{error}"))
 }
 
-struct FakeOps<'a> {
+struct FakeOperations<'a> {
     calls: Cell<u32>,
     on_move: &'a dyn Fn(u32, &Path, &Path, bool) -> io::Result<()>,
     unhashable: Option<&'a str>,
 }
 
-impl<'a> FakeOps<'a> {
-    fn moving(on_move: &'a dyn Fn(u32, &Path, &Path, bool) -> io::Result<()>) -> FakeOps<'a> {
-        FakeOps {
+impl<'a> FakeOperations<'a> {
+    fn moving(
+        on_move: &'a dyn Fn(u32, &Path, &Path, bool) -> io::Result<()>,
+    ) -> FakeOperations<'a> {
+        FakeOperations {
             calls: Cell::new(0),
             on_move,
             unhashable: None,
@@ -79,7 +81,7 @@ impl<'a> FakeOps<'a> {
     }
 }
 
-impl RestoreOps for FakeOps<'_> {
+impl RestoreOperations for FakeOperations<'_> {
     fn move_file(&self, from: &Path, to: &Path, overwrite: bool) -> io::Result<()> {
         self.calls.set(self.calls.get() + 1);
         (self.on_move)(self.calls.get(), from, to, overwrite)
@@ -99,8 +101,8 @@ fn real(from: &Path, to: &Path, overwrite: bool) -> io::Result<()> {
     tools::move_file(from, to, overwrite)
 }
 
-fn restore(dir: &Dir, ops: &dyn RestoreOps) -> (RestoreOutcome, String) {
-    tools::restore(dir.path(), None, ops)
+fn restore(dir: &Dir, operations: &dyn RestoreOperations) -> (RestoreOutcome, String) {
+    tools::restore(dir.path(), None, operations)
 }
 
 #[cfg(windows)]
@@ -121,7 +123,7 @@ fn restore_moves_a_running_wrapper_aside() {
         .spawn()
         .unwrap_or_else(|error| panic!("{error}"));
 
-    let (outcome, detail) = restore(&dir, &RealOps);
+    let (outcome, detail) = restore(&dir, &RealOperations);
     let still_running = child.try_wait().ok().flatten().is_none();
     let _ = child.kill();
     let _ = child.wait();
@@ -141,7 +143,7 @@ fn restore_keeps_a_newer_vrchat_binary() {
     dir.put("yt-dlp.exe", &newer);
     dir.put("yt-dlp-og.exe", &fixtures::complete_bundled(2));
 
-    let (outcome, detail) = restore(&dir, &RealOps);
+    let (outcome, detail) = restore(&dir, &RealOperations);
 
     assert_eq!(outcome, RestoreOutcome::KeptNewerVrchatBinary);
     assert_ne!(detail, "");
@@ -159,7 +161,7 @@ fn restore_moves_the_og_over_a_vrchat_binary_that_is_not_complete() {
     let og = fixtures::complete_bundled(2);
     dir.put("yt-dlp-og.exe", &og);
 
-    let (outcome, _) = restore(&dir, &RealOps);
+    let (outcome, _) = restore(&dir, &RealOperations);
 
     assert_eq!(outcome, RestoreOutcome::Restored);
     assert_eq!(read(&dir.target()), og);
@@ -173,13 +175,13 @@ fn restore_moves_the_og_over_a_vrchat_binary_when_a_hash_fails() {
         dir.put("yt-dlp.exe", &fixtures::complete_bundled(1));
         let og = fixtures::complete_bundled(2);
         dir.put("yt-dlp-og.exe", &og);
-        let ops = FakeOps {
+        let operations = FakeOperations {
             calls: Cell::new(0),
             on_move: &|_, from, to, overwrite| real(from, to, overwrite),
             unhashable: Some(unhashable),
         };
 
-        let (outcome, _) = restore(&dir, &ops);
+        let (outcome, _) = restore(&dir, &operations);
 
         assert_eq!(outcome, RestoreOutcome::Restored, "{unhashable}");
         assert_eq!(read(&dir.target()), og);
@@ -193,7 +195,7 @@ fn restore_never_destroys_the_target_when_the_og_vanishes() {
     let original = fixtures::wrapper();
     dir.put("yt-dlp.exe", &original);
     dir.put("yt-dlp-og.exe", &fixtures::bundled(1));
-    let ops = FakeOps::moving(&|count, _, _, _| {
+    let operations = FakeOperations::moving(&|count, _, _, _| {
         Err(io::Error::from(if count == 1 {
             io::ErrorKind::PermissionDenied
         } else {
@@ -201,7 +203,7 @@ fn restore_never_destroys_the_target_when_the_og_vanishes() {
         }))
     });
 
-    let (outcome, detail) = restore(&dir, &ops);
+    let (outcome, detail) = restore(&dir, &operations);
 
     assert_eq!(outcome, RestoreOutcome::Failed);
     assert_ne!(detail, "");
@@ -215,15 +217,15 @@ fn restore_leaves_the_target_alone_when_the_og_is_gone_after_the_first_move_fail
     let original = fixtures::wrapper();
     dir.put("yt-dlp.exe", &original);
     dir.put("yt-dlp-og.exe", &fixtures::bundled(1));
-    let ops = FakeOps::moving(&|_, from, _, _| {
+    let operations = FakeOperations::moving(&|_, from, _, _| {
         let _ = fs::remove_file(from);
         Err(io::Error::from(io::ErrorKind::PermissionDenied))
     });
 
-    let (outcome, _) = restore(&dir, &ops);
+    let (outcome, _) = restore(&dir, &operations);
 
     assert_eq!(outcome, RestoreOutcome::Failed);
-    assert_eq!(ops.calls.get(), 1);
+    assert_eq!(operations.calls.get(), 1);
     assert_eq!(dir.files(), ["yt-dlp.exe"]);
     assert_eq!(read(&dir.target()), original);
 }
@@ -235,9 +237,10 @@ fn restore_puts_the_target_back_when_the_og_cannot_move_in_after_the_stale_step(
     dir.put("yt-dlp.exe", &original);
     let og = fixtures::bundled(1);
     dir.put("yt-dlp-og.exe", &og);
-    let ops = FakeOps::moving(&|_, _, _, _| Err(io::Error::from(io::ErrorKind::PermissionDenied)));
+    let operations =
+        FakeOperations::moving(&|_, _, _, _| Err(io::Error::from(io::ErrorKind::PermissionDenied)));
 
-    let (outcome, detail) = restore(&dir, &ops);
+    let (outcome, detail) = restore(&dir, &operations);
 
     assert_eq!(outcome, RestoreOutcome::Failed);
     assert!(detail.contains("put back"), "{detail}");
@@ -251,7 +254,7 @@ fn restore_without_og_removes_our_wrapper() {
     let dir = Dir::new();
     dir.put("yt-dlp.exe", &fixtures::wrapper());
 
-    let (outcome, detail) = restore(&dir, &RealOps);
+    let (outcome, detail) = restore(&dir, &RealOperations);
 
     assert_eq!(outcome, RestoreOutcome::RemovedOrphanWrapper);
     assert_ne!(detail, "");
@@ -264,7 +267,7 @@ fn restore_without_og_leaves_a_target_that_is_not_ours() {
     let vrc = fixtures::bundled(1);
     dir.put("yt-dlp.exe", &vrc);
 
-    let (outcome, _) = restore(&dir, &RealOps);
+    let (outcome, _) = restore(&dir, &RealOperations);
 
     assert_eq!(outcome, RestoreOutcome::NothingToDo);
     assert_eq!(read(&dir.target()), vrc);
@@ -273,7 +276,10 @@ fn restore_without_og_leaves_a_target_that_is_not_ours() {
 #[test]
 fn restore_with_nothing_in_tools_has_nothing_to_do() {
     let dir = Dir::new();
-    assert_eq!(restore(&dir, &RealOps).0, RestoreOutcome::NothingToDo);
+    assert_eq!(
+        restore(&dir, &RealOperations).0,
+        RestoreOutcome::NothingToDo
+    );
     assert_eq!(dir.files(), <[std::string::String; 0]>::default());
 }
 
@@ -283,7 +289,7 @@ fn restore_with_only_the_og_moves_it_into_place() {
     let og = fixtures::bundled(1);
     dir.put("yt-dlp-og.exe", &og);
 
-    let (outcome, detail) = restore(&dir, &RealOps);
+    let (outcome, detail) = restore(&dir, &RealOperations);
 
     assert_eq!(outcome, RestoreOutcome::Restored);
     assert_ne!(detail, "");
@@ -298,7 +304,7 @@ fn restore_replaces_an_idle_wrapper_without_leaving_a_stale() {
     let og = fixtures::bundled(1);
     dir.put("yt-dlp-og.exe", &og);
 
-    assert_eq!(restore(&dir, &RealOps).0, RestoreOutcome::Restored);
+    assert_eq!(restore(&dir, &RealOperations).0, RestoreOutcome::Restored);
     assert_eq!(read(&dir.target()), og);
     assert_eq!(dir.files(), ["yt-dlp.exe"]);
 }
@@ -310,7 +316,7 @@ fn restore_replaces_a_vrchat_binary_that_matches_the_og() {
     dir.put("yt-dlp.exe", &same);
     dir.put("yt-dlp-og.exe", &same);
 
-    assert_eq!(restore(&dir, &RealOps).0, RestoreOutcome::Restored);
+    assert_eq!(restore(&dir, &RealOperations).0, RestoreOutcome::Restored);
     assert_eq!(read(&dir.target()), same);
     assert_eq!(dir.files(), ["yt-dlp.exe"]);
 }
@@ -318,7 +324,8 @@ fn restore_replaces_a_vrchat_binary_that_matches_the_og() {
 #[test]
 fn restore_fails_for_a_missing_directory() {
     let dir = Dir::new();
-    let (outcome, detail) = tools::restore(&dir.path().join("does-not-exist"), None, &RealOps);
+    let (outcome, detail) =
+        tools::restore(&dir.path().join("does-not-exist"), None, &RealOperations);
     assert_eq!(outcome, RestoreOutcome::Failed);
     assert_ne!(detail, "");
 }
@@ -331,9 +338,9 @@ fn restore_details_never_carry_a_full_path() {
     let dir = tools_dir.path().display().to_string();
     let fail =
         |_: u32, _: &Path, _: &Path, _: bool| Err(io::Error::other(format!("simulated at {dir}")));
-    let ops = FakeOps::moving(&fail);
+    let operations = FakeOperations::moving(&fail);
 
-    let (_, detail) = restore(&tools_dir, &ops);
+    let (_, detail) = restore(&tools_dir, &operations);
 
     assert!(!detail.contains(&dir), "{detail}");
     assert!(!detail.contains(&std::env::temp_dir().display().to_string()));

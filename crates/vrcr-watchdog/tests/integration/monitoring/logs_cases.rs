@@ -92,7 +92,7 @@ fn half_written_line_stays_with_its_own_log() {
     let rig = Rig::new();
     let mut logs = LogDir::new(rig.dir.path());
     let mut log_monitor = rig.monitor();
-    let (a1, b1) = (
+    let (stream_a, stream_b) = (
         "https://us1.vrcresolver.com/api/proxy/manifest.m3u8?q=a1",
         "https://us1.vrcresolver.com/api/proxy/manifest.m3u8?q=b1",
     );
@@ -108,17 +108,17 @@ fn half_written_line_stays_with_its_own_log() {
     );
     rig.clock.advance(secs(10));
     log_monitor.poll_once(rig.now());
-    logs.write("output_log_b.txt", &format!("{}\n", opening(b1)));
+    logs.write("output_log_b.txt", &format!("{}\n", opening(stream_b)));
     rig.clock.advance(secs(10));
     log_monitor.poll_once(rig.now());
-    assert_eq!(log_monitor.last_opened_url(), Some(b1));
+    assert_eq!(log_monitor.last_opened_url(), Some(stream_b));
     logs.append(
         &path,
         "fest.m3u8?q=a1 (offset 0) with API MediaFoundation\n",
     );
     rig.clock.advance(secs(10));
     log_monitor.poll_once(rig.now());
-    assert_eq!(log_monitor.last_opened_url(), Some(a1));
+    assert_eq!(log_monitor.last_opened_url(), Some(stream_a));
 }
 
 #[test]

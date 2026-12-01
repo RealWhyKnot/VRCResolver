@@ -6,10 +6,10 @@ fn native_resolution_points_to_repair_only_when_the_wrapper_was_missing() {
     let missing = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let state = Arc::clone(&missing);
     let stats = Arc::new(Stats::new(rig.now()));
-    let mut deps = rig.deps(AudioCheck::new(AudioState::Ok, Some("Speakers")));
-    deps.stats = Some(Arc::clone(&stats));
-    deps.wrapper_missing = Some(Box::new(move || state.load(Ordering::Relaxed)));
-    let mut monitor = rig.monitor_with(deps);
+    let mut dependencies = rig.dependencies(AudioCheck::new(AudioState::Ok, Some("Speakers")));
+    dependencies.stats = Some(Arc::clone(&stats));
+    dependencies.wrapper_missing = Some(Box::new(move || state.load(Ordering::Relaxed)));
+    let mut monitor = rig.monitor_with(dependencies);
     let source = "https://youtube.com/watch?v=abc123XYZ09";
     let result = "https://media.example.test/video.mp4";
     let hint = "Type repair to reconnect VRCResolver to VRChat's video player.";
@@ -57,13 +57,13 @@ fn alternating_logs_do_not_replay_old_lines() {
     let rig = Rig::new();
     let mut logs = LogDir::new(rig.dir.path());
     let sessions = Arc::new(AtomicU32::new(0));
-    let mut deps = rig.deps(AudioCheck::new(AudioState::Ok, None));
+    let mut dependencies = rig.dependencies(AudioCheck::new(AudioState::Ok, None));
     let counter = std::sync::Arc::clone(&sessions);
-    deps.on_new_session = Some(Box::new(move || {
+    dependencies.on_new_session = Some(Box::new(move || {
         counter.fetch_add(1, Ordering::SeqCst);
     }));
-    let mut monitor = rig.monitor_with(deps);
-    let (a1, a2, b1) = (
+    let mut monitor = rig.monitor_with(dependencies);
+    let (stream_a_first, stream_a_second, stream_b) = (
         "https://us1.vrcresolver.com/api/proxy/manifest.m3u8?q=a1",
         "https://us1.vrcresolver.com/api/proxy/manifest.m3u8?q=a2",
         "https://us1.vrcresolver.com/api/proxy/manifest.m3u8?q=b1",
@@ -80,24 +80,33 @@ fn alternating_logs_do_not_replay_old_lines() {
     );
     step(&mut monitor);
     assert_eq!(count(), 0);
-    logs.append(&log_a, &format!("{}\n", opening(a1)));
+    logs.append(&log_a, &format!("{}\n", opening(stream_a_first)));
     step(&mut monitor);
-    assert_eq!((monitor.last_opened_url(), count()), (Some(a1), 0));
-    let log_b = logs.write("output_log_b.txt", &format!("{}\n", opening(b1)));
+    assert_eq!(
+        (monitor.last_opened_url(), count()),
+        (Some(stream_a_first), 0)
+    );
+    let log_b = logs.write("output_log_b.txt", &format!("{}\n", opening(stream_b)));
     step(&mut monitor);
-    assert_eq!((monitor.last_opened_url(), count()), (Some(b1), 1));
+    assert_eq!((monitor.last_opened_url(), count()), (Some(stream_b), 1));
     logs.touch(&log_a);
     step(&mut monitor);
-    assert_eq!((monitor.last_opened_url(), count()), (Some(b1), 1));
+    assert_eq!((monitor.last_opened_url(), count()), (Some(stream_b), 1));
     logs.touch(&log_b);
     step(&mut monitor);
-    assert_eq!((monitor.last_opened_url(), count()), (Some(b1), 1));
-    logs.append(&log_a, &format!("{}\n", opening(a2)));
+    assert_eq!((monitor.last_opened_url(), count()), (Some(stream_b), 1));
+    logs.append(&log_a, &format!("{}\n", opening(stream_a_second)));
     step(&mut monitor);
-    assert_eq!((monitor.last_opened_url(), count()), (Some(a2), 1));
+    assert_eq!(
+        (monitor.last_opened_url(), count()),
+        (Some(stream_a_second), 1)
+    );
     logs.touch(&log_b);
     step(&mut monitor);
-    assert_eq!((monitor.last_opened_url(), count()), (Some(a2), 1));
+    assert_eq!(
+        (monitor.last_opened_url(), count()),
+        (Some(stream_a_second), 1)
+    );
 }
 
 #[test]
@@ -223,9 +232,9 @@ fn avpro_playback_dimensions_confirm_the_open_video_before_the_startup_deadline(
     for rate in ["0.00", "30.00"] {
         let rig = Rig::new().with_cache().with_gate();
         rig.store(PLAYBACK);
-        let mut deps = rig.deps(AudioCheck::new(AudioState::Ok, Some("Speakers")));
-        deps.silent_stall_window = vrclog::DEFAULT_SILENT_STALL_WINDOW;
-        let mut monitor = rig.monitor_with(deps);
+        let mut dependencies = rig.dependencies(AudioCheck::new(AudioState::Ok, Some("Speakers")));
+        dependencies.silent_stall_window = vrclog::DEFAULT_SILENT_STALL_WINDOW;
+        let mut monitor = rig.monitor_with(dependencies);
         rig.feed(&mut monitor, &format!("{}\n", opening(PLAYBACK)));
         rig.clock.advance(secs(5));
         rig.feed(
@@ -273,9 +282,9 @@ fn startup_lines_without_media_leave_the_production_deadline_armed() {
             "http",
         )
         .expect("gateway URL");
-        let mut deps = rig.deps(AudioCheck::new(AudioState::Ok, Some("Speakers")));
-        deps.silent_stall_window = vrclog::DEFAULT_SILENT_STALL_WINDOW;
-        let mut monitor = rig.monitor_with(deps);
+        let mut dependencies = rig.dependencies(AudioCheck::new(AudioState::Ok, Some("Speakers")));
+        dependencies.silent_stall_window = vrclog::DEFAULT_SILENT_STALL_WINDOW;
+        let mut monitor = rig.monitor_with(dependencies);
         rig.feed(
             &mut monitor,
             &format!("[AVProVideo] Opening {opened}\n{line}\n"),
@@ -296,9 +305,9 @@ fn startup_lines_without_media_leave_the_production_deadline_armed() {
 #[test]
 fn decoded_resolution_disarms_only_the_current_play_deadline() {
     let rig = Rig::new();
-    let mut deps = rig.deps(AudioCheck::new(AudioState::Ok, Some("Speakers")));
-    deps.silent_stall_window = vrclog::DEFAULT_SILENT_STALL_WINDOW;
-    let mut monitor = rig.monitor_with(deps);
+    let mut dependencies = rig.dependencies(AudioCheck::new(AudioState::Ok, Some("Speakers")));
+    dependencies.silent_stall_window = vrclog::DEFAULT_SILENT_STALL_WINDOW;
+    let mut monitor = rig.monitor_with(dependencies);
     rig.feed(&mut monitor, &format!("{}\n", opening(PLAYBACK)));
     rig.clock.advance(secs(2));
     rig.feed(&mut monitor, "fwidth=1280 fheight=720\n");
@@ -363,10 +372,10 @@ fn a_wedged_relay_is_handed_to_the_bypass_instead_of_counting() {
         let rig = Rig::new().with_gate();
         let activity = Arc::new(RelayActivity::new());
         let ports = Arc::new(Mutex::new(Vec::new()));
-        let mut deps = rig.deps(AudioCheck::new(AudioState::Ok, None));
-        deps.silent_stall_window = vrclog::DEFAULT_SILENT_STALL_WINDOW;
+        let mut dependencies = rig.dependencies(AudioCheck::new(AudioState::Ok, None));
+        dependencies.silent_stall_window = vrclog::DEFAULT_SILENT_STALL_WINDOW;
         let seen = std::sync::Arc::clone(&ports);
-        deps.relay_wedge = Some(RelayWedge {
+        dependencies.relay_wedge = Some(RelayWedge {
             activity: std::sync::Arc::clone(&activity),
             on_wedged: Box::new(move |position| {
                 seen.lock()
@@ -375,7 +384,7 @@ fn a_wedged_relay_is_handed_to_the_bypass_instead_of_counting() {
                 handled
             }),
         });
-        let mut monitor = rig.monitor_with(deps);
+        let mut monitor = rig.monitor_with(dependencies);
         let local =
             format!("http://localhost.youtube.com:51234/play/p{handled}/manifest.m3u8?target=x");
         monitor.mark_playback_failure(PLAYBACK);
@@ -418,7 +427,7 @@ fn load_failures_are_only_blamed_when_sound_output_works() {
         (false, AudioState::InUse, true),
     ] {
         let rig = Rig::new().with_cache().with_gate();
-        let mut monitor = rig.monitor_with(rig.deps(AudioCheck::new(
+        let mut monitor = rig.monitor_with(rig.dependencies(AudioCheck::new(
             state,
             Some("Speakers (3- fifine Microphone)"),
         )));
@@ -481,9 +490,9 @@ async fn the_driver_tails_a_real_log_and_fires_the_stall_timer() {
     let rig = Rig::new();
     let mut logs = LogDir::new(rig.dir.path());
     let log = logs.write("output_log_a.txt", "boot\n");
-    let mut deps = rig.deps(AudioCheck::new(AudioState::Ok, None));
-    deps.silent_stall_window = ms(300);
-    let monitor = rig.monitor_with(deps);
+    let mut dependencies = rig.dependencies(AudioCheck::new(AudioState::Ok, None));
+    dependencies.silent_stall_window = ms(300);
+    let monitor = rig.monitor_with(dependencies);
     let cancel = CancellationToken::new();
     let task = monitor.spawn(vrcr_watchdog::clock::system(), cancel.clone());
     tokio::time::sleep(ms(200)).await;
@@ -523,11 +532,11 @@ fn session_line_sums_the_whole_run() {
         handles: 320,
     };
     assert_eq!(
-        perf::session_line(secs(2 * 3600 + 13 * 60), &activity, Some(&usage)),
+        performance::session_line(secs(2 * 3600 + 13 * 60), &activity, Some(&usage)),
         "[session] up=2h13m resolves=12 cached=3 local_video=2 relay_req=4000 relay_mib=900.0 upstream_mib=512.0 reconnects=1 cpu_s=123.4 peak_ws_mib=150.0 ws_mib=50.0 private_mib=45.0 handles=320"
     );
     assert_eq!(
-        perf::session_line(secs(30), &Activity::default(), None),
+        performance::session_line(secs(30), &Activity::default(), None),
         "[session] up=0m resolves=0 cached=0 local_video=0 relay_req=0 relay_mib=0.0 upstream_mib=0.0 reconnects=0"
     );
 }

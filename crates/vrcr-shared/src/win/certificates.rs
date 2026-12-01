@@ -46,23 +46,23 @@ impl Store {
     }
 
     fn each(&self, mut visit: impl FnMut(*const CERT_CONTEXT, &[u8])) {
-        let mut ctx: *const CERT_CONTEXT = std::ptr::null();
+        let mut context: *const CERT_CONTEXT = std::ptr::null();
         loop {
             // SAFETY: self owns the store; ctx is null or the previous enumeration context consumed here.
-            ctx = unsafe { CertEnumCertificatesInStore(self.0, ctx) };
-            if ctx.is_null() {
+            context = unsafe { CertEnumCertificatesInStore(self.0, context) };
+            if context.is_null() {
                 return;
             }
             // SAFETY: Successful enumeration returns a live context whose encoded buffer has cbCertEncoded bytes.
             let der = unsafe {
-                let cert_context = &*ctx;
+                let cert_context = &*context;
                 std::slice::from_raw_parts(
                     cert_context.pbCertEncoded,
                     usize::try_from(cert_context.cbCertEncoded)
                         .expect("Windows pointer width holds a certificate length"),
                 )
             };
-            visit(ctx, der);
+            visit(context, der);
         }
     }
 }
@@ -109,14 +109,14 @@ pub fn machine_store_remove(
     let store = Store::open(which, true)?;
     let mut removed = 0;
     let mut failure: Option<io::Error> = None;
-    store.each(|ctx, der| {
+    store.each(|context, der| {
         if !remove(der) {
             return;
         }
         // SAFETY: ctx is the live enumeration context supplied by Store::each.
-        let dup = unsafe { CertDuplicateCertificateContext(ctx) };
+        let duplicate = unsafe { CertDuplicateCertificateContext(context) };
         // SAFETY: dup is the duplicated certificate context; this call consumes that reference.
-        if unsafe { CertDeleteCertificateFromStore(dup) } == 0 {
+        if unsafe { CertDeleteCertificateFromStore(duplicate) } == 0 {
             failure.get_or_insert_with(io::Error::last_os_error);
         } else {
             removed += 1;

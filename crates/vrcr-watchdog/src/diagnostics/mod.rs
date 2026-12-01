@@ -10,7 +10,7 @@ use std::time::{Duration, SystemTime};
 
 use serde::Serialize;
 use url::Url;
-use vrcr_shared::console::{Component, PlaybackError, Ux};
+use vrcr_shared::console::{Component, Console, PlaybackError};
 use vrcr_shared::source_url;
 use vrcr_shared::wire::{ResolveRequest, ResolveResponse};
 
@@ -224,9 +224,9 @@ pub(crate) fn count(values: &mut BTreeMap<String, u64>, key: String) {
     }
 }
 
-fn emit(ux: &Ux, lines: Vec<String>) {
+fn emit(console: &Console, lines: Vec<String>) {
     for line in lines {
-        ux.log_write(Component::Relay, &line);
+        console.log_write(Component::Relay, &line);
     }
 }
 
@@ -348,7 +348,7 @@ impl PlaybackLog {
             .map_or_else(Vec::new, |play| play.close("tracking_limit", now))
     }
 
-    pub fn resolving(&self, request: &ResolveRequest, now: SystemTime, ux: &Ux) {
+    pub fn resolving(&self, request: &ResolveRequest, now: SystemTime, console: &Console) {
         self.reset_video_failure(&request.url);
         let id = token(&request.id);
         let mut plays = self.lock();
@@ -360,7 +360,7 @@ impl PlaybackLog {
             host(&request.url),
             request.player.map_or("unknown", |player| player.as_str())
         ));
-        emit(ux, lines);
+        emit(console, lines);
     }
 
     pub fn resolved(
@@ -369,7 +369,7 @@ impl PlaybackLog {
         response: &ResolveResponse,
         delivery: ResolveDelivery,
         now: SystemTime,
-        ux: &Ux,
+        console: &Console,
     ) {
         let cached = delivery.cached;
         let id = token(&request.id);
@@ -409,7 +409,7 @@ impl PlaybackLog {
             token(&response.action),
         );
         drop(plays);
-        ux.log_write(Component::Ipc, &line);
+        console.log_write(Component::Ipc, &line);
     }
 
     pub fn resolver_origin(&self, id: &str, host: &str) {
@@ -475,7 +475,7 @@ impl PlaybackLog {
         result
     }
 
-    pub fn close(&self, url: &str, reason: &str, now: SystemTime, ux: &Ux) {
+    pub fn close(&self, url: &str, reason: &str, now: SystemTime, console: &Console) {
         let alias = url_key(url);
         let mut plays = self.lock();
         let key = plays
@@ -498,10 +498,10 @@ impl PlaybackLog {
             Vec::new()
         };
         drop(plays);
-        emit(ux, lines);
+        emit(console, lines);
     }
 
-    pub fn expire(&self, now: SystemTime, ux: &Ux) {
+    pub fn expire(&self, now: SystemTime, console: &Console) {
         let mut plays = self.lock();
         let mut lines = Vec::new();
         for play in plays.values_mut() {
@@ -531,16 +531,16 @@ impl PlaybackLog {
                 .flat_map(|(_, play)| play.close("idle", now)),
         );
         drop(plays);
-        emit(ux, lines);
+        emit(console, lines);
     }
 
-    pub fn close_all(&self, now: SystemTime, ux: &Ux) {
+    pub fn close_all(&self, now: SystemTime, console: &Console) {
         let lines = self
             .lock()
             .drain()
             .flat_map(|(_, play)| play.close("shutdown", now))
             .collect();
-        emit(ux, lines);
+        emit(console, lines);
     }
 }
 

@@ -108,31 +108,31 @@ impl HealthGate {
 
     pub fn awaiting_probe_verdict(&self, url: &str) -> bool {
         let now = (self.now)();
-        let st = self.state();
-        st.half_open()
-            && st.is_probe(&key(url))
-            && elapsed(now, st.verdict_since) < self.verdict_timeout
+        let state = self.state();
+        state.half_open()
+            && state.is_probe(&key(url))
+            && elapsed(now, state.verdict_since) < self.verdict_timeout
     }
 
     pub fn should_short_circuit(&self, mesh_connected: bool, url: &str) -> (bool, Transition) {
         let now = (self.now)();
-        let mut st = self.state();
-        match st.phase {
-            Phase::Open if mesh_connected && now >= st.open_until => {
-                st.phase = Phase::HalfOpenProbe;
-                st.verdict_since = now;
-                st.probe = Some(key(url));
+        let mut state = self.state();
+        match state.phase {
+            Phase::Open if mesh_connected && now >= state.open_until => {
+                state.phase = Phase::HalfOpenProbe;
+                state.verdict_since = now;
+                state.probe = Some(key(url));
                 (false, Transition::None)
             }
             Phase::Open => (true, Transition::None),
             Phase::HalfOpenProbe | Phase::HalfOpenVerdict => {
-                if elapsed(now, st.verdict_since) >= self.verdict_timeout {
-                    close(&mut st);
+                if elapsed(now, state.verdict_since) >= self.verdict_timeout {
+                    close(&mut state);
                     (false, Transition::Closed)
                 } else {
-                    let other_url = !st.is_probe(&key(url));
+                    let other_url = !state.is_probe(&key(url));
                     (
-                        !(st.cause == Cause::Playback && other_url),
+                        !(state.cause == Cause::Playback && other_url),
                         Transition::None,
                     )
                 }
@@ -144,87 +144,87 @@ impl HealthGate {
     pub fn record_resolve_outcome(&self, url: &str, outcome: ResolveOutcome) -> Transition {
         let ResolveOutcome { healthy, resolved } = outcome;
         let now = (self.now)();
-        let mut st = self.state();
-        let transition = match st.phase {
+        let mut state = self.state();
+        let transition = match state.phase {
             Phase::Closed if healthy => {
-                st.resolve_streak = 0;
+                state.resolve_streak = 0;
                 Transition::None
             }
             Phase::Closed => {
-                st.resolve_streak += 1;
-                if st.resolve_streak >= OPEN_THRESHOLD {
-                    self.open(&mut st, now, Cause::Resolves);
+                state.resolve_streak += 1;
+                if state.resolve_streak >= OPEN_THRESHOLD {
+                    self.open(&mut state, now, Cause::Resolves);
                     Transition::Opened
                 } else {
                     Transition::None
                 }
             }
-            Phase::HalfOpenProbe if !st.is_probe(&key(url)) => Transition::None,
+            Phase::HalfOpenProbe if !state.is_probe(&key(url)) => Transition::None,
             Phase::HalfOpenProbe if !healthy => {
-                let cause = st.cause;
-                self.open(&mut st, now, cause);
+                let cause = state.cause;
+                self.open(&mut state, now, cause);
                 Transition::None
             }
             Phase::HalfOpenProbe if resolved => {
-                st.phase = Phase::HalfOpenVerdict;
-                st.verdict_since = now;
+                state.phase = Phase::HalfOpenVerdict;
+                state.verdict_since = now;
                 Transition::None
             }
             Phase::HalfOpenProbe => {
-                close(&mut st);
+                close(&mut state);
                 Transition::Closed
             }
             Phase::Open | Phase::HalfOpenVerdict => Transition::None,
         };
-        drop(st);
+        drop(state);
         transition
     }
 
     pub fn record_playback_failure(&self, url: &str) -> Transition {
         let now = (self.now)();
         let key = key(url);
-        let mut st = self.state();
-        let transition = match st.phase {
+        let mut state = self.state();
+        let transition = match state.phase {
             Phase::Closed => {
-                if st.failed_urls(key, now) >= OPEN_THRESHOLD {
-                    self.open(&mut st, now, Cause::Playback);
+                if state.failed_urls(key, now) >= OPEN_THRESHOLD {
+                    self.open(&mut state, now, Cause::Playback);
                     Transition::Opened
                 } else {
                     Transition::None
                 }
             }
             Phase::HalfOpenProbe | Phase::HalfOpenVerdict => {
-                let reopen = st.is_probe(&key) || st.failed_urls(key, now) >= OPEN_THRESHOLD;
+                let reopen = state.is_probe(&key) || state.failed_urls(key, now) >= OPEN_THRESHOLD;
                 if reopen {
-                    let cause = st.cause;
-                    self.open(&mut st, now, cause);
+                    let cause = state.cause;
+                    self.open(&mut state, now, cause);
                 }
                 Transition::None
             }
             Phase::Open => Transition::None,
         };
-        drop(st);
+        drop(state);
         transition
     }
 
     pub fn record_playback_confirmed(&self) -> Transition {
-        let mut st = self.state();
-        st.playback_failures.clear();
-        if st.phase == Phase::Closed {
+        let mut state = self.state();
+        state.playback_failures.clear();
+        if state.phase == Phase::Closed {
             return Transition::None;
         }
-        close(&mut st);
-        drop(st);
+        close(&mut state);
+        drop(state);
         Transition::Closed
     }
 
-    fn open(&self, st: &mut State, now: SystemTime, cause: Cause) {
-        st.phase = Phase::Open;
-        st.cause = cause;
-        st.open_until = now + self.cooldown;
-        st.probe = None;
-        st.resolve_streak = 0;
-        st.playback_failures.clear();
+    fn open(&self, state: &mut State, now: SystemTime, cause: Cause) {
+        state.phase = Phase::Open;
+        state.cause = cause;
+        state.open_until = now + self.cooldown;
+        state.probe = None;
+        state.resolve_streak = 0;
+        state.playback_failures.clear();
     }
 }
 
@@ -236,9 +236,9 @@ fn elapsed(now: SystemTime, since: SystemTime) -> Duration {
     now.duration_since(since).unwrap_or_default()
 }
 
-fn close(st: &mut State) {
-    st.phase = Phase::Closed;
-    st.probe = None;
-    st.resolve_streak = 0;
-    st.playback_failures.clear();
+fn close(state: &mut State) {
+    state.phase = Phase::Closed;
+    state.probe = None;
+    state.resolve_streak = 0;
+    state.playback_failures.clear();
 }

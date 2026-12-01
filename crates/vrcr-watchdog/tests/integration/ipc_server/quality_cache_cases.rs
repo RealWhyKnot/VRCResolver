@@ -10,7 +10,7 @@ fn temp_cache(dir: &TempDir) -> Arc<ResolveCache> {
 }
 
 fn ipc_with_cache(mesh: &Arc<FakeMesh>, dir: &TempDir) -> Arc<Ipc<FakeMesh>> {
-    Ipc::builder(Arc::clone(mesh), Ux::sink(), Log::disabled())
+    Ipc::builder(Arc::clone(mesh), Console::sink(), Log::disabled())
         .cache(temp_cache(dir))
         .build()
 }
@@ -146,7 +146,7 @@ async fn a_unity_routed_result_is_not_served_once_the_unity_route_ends() {
         served("other", 1080),
         served("avpro", 1080),
     ]);
-    let ipc = Ipc::builder(Arc::clone(&mesh), Ux::sink(), Log::disabled())
+    let ipc = Ipc::builder(Arc::clone(&mesh), Console::sink(), Log::disabled())
         .cache(temp_cache(&dir))
         .og_hint(Arc::clone(&hint))
         .build();

@@ -206,12 +206,12 @@ fn hitch_flags_segment_retries_but_not_steady_pacing() {
 
     let hitch_detector = HitchDetector::new();
     let mut time = utc(1_790_706_412);
-    for seg in 3..12 {
+    for segment in 3..12 {
         let timing_sample = sample(
             "GET",
-            &format!("/play/c629a1455fd0/seg_{seg:06}.ts"),
+            &format!("/play/c629a1455fd0/seg_{segment:06}.ts"),
             &format!(
-                "https://proxy.whyknot.dev/api/proxy/lazy-hls/wk_fe89cc94bd139c30p/seg_{seg:06}.ts"
+                "https://proxy.whyknot.dev/api/proxy/lazy-hls/wk_fe89cc94bd139c30p/seg_{segment:06}.ts"
             ),
             206,
             70,
@@ -219,7 +219,7 @@ fn hitch_flags_segment_retries_but_not_steady_pacing() {
         );
         assert!(
             hitch_detector.analyze(&timing_sample, time).is_none(),
-            "segment {seg}"
+            "segment {segment}"
         );
         time += Duration::from_millis(7200);
     }
@@ -229,7 +229,7 @@ fn hitch_flags_segment_retries_but_not_steady_pacing() {
 fn hitch_record_keeps_detail_in_files_with_either_dev_setting() {
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let log = Log::to_file(&dir.path().join("relay.log"));
-    let (ux, out) = capture_ux();
+    let (console, out) = capture_console();
     let hitch_detector = HitchDetector::new();
     let mut timing_sample = sample(
         "GET",
@@ -242,7 +242,7 @@ fn hitch_record_keeps_detail_in_files_with_either_dev_setting() {
     timing_sample.lazy_generator = Some("ffmpeg".to_owned());
     timing_sample.lazy_wait_ms = 5;
     timing_sample.failure = Some("body_idle_timeout".to_owned());
-    hitch_detector.record(&timing_sample, utc(1_790_769_600), &ux, &log);
+    hitch_detector.record(&timing_sample, utc(1_790_769_600), &console, &log);
     log.close();
     let text = fs::read_to_string(dir.path().join("relay.log")).unwrap_or_default();
     assert!(text.contains(
@@ -253,8 +253,8 @@ fn hitch_record_keeps_detail_in_files_with_either_dev_setting() {
 
     let log = Log::disabled();
     log.set_dev_console(true);
-    let (ux, out) = capture_ux();
-    HitchDetector::new().record(&timing_sample, utc(1_790_769_600), &ux, &log);
+    let (console, out) = capture_console();
+    HitchDetector::new().record(&timing_sample, utc(1_790_769_600), &console, &log);
     assert_eq!(out.text(), "");
     assert!(out.logs().contains(
         "[hitch] reasons=segment-http-502,segment-body_idle_timeout,slow-segment-total kind=segment stream=wk_abc segment=1 status=502 lazy=HIT lazy_wait_ms=5 lazy_generator=ffmpeg header_ms=10 total_ms=3000 bytes=100 failure=body_idle_timeout"
@@ -274,8 +274,8 @@ fn hitch_record_names_the_cf_ray_only_when_the_origin_sent_one() {
         3000,
     );
     slow.cf_ray = Some("8f2c1b3a4d5e6f70-IAD".to_owned());
-    let (ux, out) = capture_ux();
-    HitchDetector::new().record(&slow, utc(1_790_769_600), &ux, &log);
+    let (console, out) = capture_console();
+    HitchDetector::new().record(&slow, utc(1_790_769_600), &console, &log);
     assert!(
         out.logs().contains(
             "reasons=slow-segment-total kind=segment stream=- status=200 lazy=HIT header_ms=10 total_ms=3000 bytes=100 target=us1.vrcresolver.com req=fixture-request sent=200 cf_ray=8f2c1b3a4d5e6f70-IAD"
@@ -286,8 +286,8 @@ fn hitch_record_names_the_cf_ray_only_when_the_origin_sent_one() {
     assert!(!out.logs().contains("secret"));
 
     slow.cf_ray = None;
-    let (ux, out) = capture_ux();
-    HitchDetector::new().record(&slow, utc(1_790_769_600), &ux, &log);
+    let (console, out) = capture_console();
+    HitchDetector::new().record(&slow, utc(1_790_769_600), &console, &log);
     assert!(
         out.logs().contains("req=fixture-request sent=200"),
         "{}",
@@ -296,8 +296,8 @@ fn hitch_record_names_the_cf_ray_only_when_the_origin_sent_one() {
     assert!(!out.logs().contains("cf_ray="), "{}", out.logs());
 
     slow.cf_ray = Some("bad ray?token=secret".to_owned());
-    let (ux, out) = capture_ux();
-    HitchDetector::new().record(&slow, utc(1_790_769_600), &ux, &log);
+    let (console, out) = capture_console();
+    HitchDetector::new().record(&slow, utc(1_790_769_600), &console, &log);
     assert!(
         out.logs().contains("sent=200 cf_ray=unknown"),
         "{}",

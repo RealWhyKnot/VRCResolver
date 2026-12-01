@@ -31,11 +31,11 @@ async fn playback_proxy_sentences_repeat_only_after_recovery() {
     ] {
         let upstream = origin(403, None, Some(reason), b"");
         let output = Capture::default();
-        let (dependencies, _, _) = deps(Arc::<FailingOrigin>::clone(&upstream), &output);
+        let (dependencies, _, _) = dependencies(Arc::<FailingOrigin>::clone(&upstream), &output);
         let server = RelayServer::start(RelayConfig::http(0), dependencies)
             .await
             .expect("relay");
-        let mut client = Conn::open(server.port()).await;
+        let mut client = Connection::open(server.port()).await;
         let path = play("notice", "seg.ts", &upstream_url("notice", "seg.ts"));
         for _ in 0..3 {
             assert_eq!(client.get(&path).await.status, 403);
@@ -77,12 +77,12 @@ async fn playback_proxy_sentences_repeat_only_after_recovery() {
 async fn playback_proxy_notice_prints_once_for_returned_and_cached_failures() {
     let upstream = origin(503, Some("30"), Some("temporarily_unavailable"), b"");
     let output = Capture::default();
-    let (dependencies, _) = timed_deps(&upstream, &output);
+    let (dependencies, _) = timed_dependencies(&upstream, &output);
     let server = RelayServer::start(RelayConfig::http(0), dependencies)
         .await
         .expect("relay");
     let path = play("notice", "seg.ts", &upstream_url("dead", "seg.ts"));
-    let mut client = Conn::open(server.port()).await;
+    let mut client = Connection::open(server.port()).await;
     for _ in 0..5 {
         assert_eq!(client.get(&path).await.status, 503);
         assert_eq!(
@@ -149,12 +149,12 @@ async fn playback_abandoned_failure_then_success_prints_no_notice() {
         inspecting: Arc::new(tokio::sync::Notify::new()),
     });
     let output = Capture::default();
-    let (dependencies, _, _) = deps(Arc::<UnfinishedFailure>::clone(&upstream), &output);
+    let (dependencies, _, _) = dependencies(Arc::<UnfinishedFailure>::clone(&upstream), &output);
     let server = RelayServer::start(RelayConfig::http(0), dependencies)
         .await
         .expect("relay");
     let path = play("notice", "seg.ts", &upstream_url("notice", "seg.ts"));
-    let mut client = Conn::open(server.port()).await;
+    let mut client = Connection::open(server.port()).await;
     client.send("GET", &path, &[]).await;
     tokio::time::timeout(WITHIN, upstream.inspecting.notified())
         .await
@@ -162,7 +162,7 @@ async fn playback_abandoned_failure_then_success_prints_no_notice() {
     assert!(!output.text().contains("[relay][warn]"));
     drop(client);
     assert!(eventually(|| server.in_flight() == 0, WITHIN).await);
-    let mut next = Conn::open(server.port()).await;
+    let mut next = Connection::open(server.port()).await;
     assert_eq!(next.get(&path).await.status, 200);
     assert_eq!(upstream.hits.load(Ordering::SeqCst), 2);
     assert!(!output.text().contains("[relay][warn]"));

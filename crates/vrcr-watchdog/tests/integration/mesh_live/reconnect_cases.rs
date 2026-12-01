@@ -34,15 +34,15 @@ async fn resolve_during_a_long_backoff_wakes_the_reconnect_loop() {
 
 #[tokio::test]
 async fn resolve_waits_for_a_connect_already_in_flight_past_the_grace() {
-    let mut opts = Options::new(policy(|attempt| {
+    let mut options = Options::new(policy(|attempt| {
         if attempt == 1 {
             Mode::Refuse
         } else {
             Mode::SlowAccept
         }
     }));
-    opts.slow_accept = Duration::from_secs(2);
-    let server = Server::start(opts).await;
+    options.slow_accept = Duration::from_secs(2);
+    let server = Server::start(options).await;
     let rig = client_for(&server, |config| {
         config.connect_deadline = Duration::from_secs(5);
         config.reconnect_grace = Duration::from_secs(1);
@@ -89,15 +89,15 @@ async fn resolve_asked_while_a_connect_hangs_is_served_by_the_retry_that_follows
 
 #[tokio::test]
 async fn a_wake_left_over_from_an_earlier_resolve_does_not_skip_the_next_backoff() {
-    let mut opts = Options::new(policy(|attempt| {
+    let mut options = Options::new(policy(|attempt| {
         if attempt == 1 {
             Mode::SlowAccept
         } else {
             Mode::Accept
         }
     }));
-    opts.slow_accept = Duration::from_secs(1);
-    let server = Server::start(opts).await;
+    options.slow_accept = Duration::from_secs(1);
+    let server = Server::start(options).await;
     let rig = client_for(&server, |config| {
         config.reconnect_grace = Duration::from_secs(10);
         config.next_backoff_ms = fixed_backoff(3_000);
@@ -147,11 +147,11 @@ async fn a_burst_of_resolves_during_a_backoff_causes_one_extra_attempt() {
     let stamps = Arc::new(Mutex::new(Vec::new()));
     let shared_stamps = Arc::clone(&stamps);
     let clock = std::time::Instant::now();
-    let mut opts = Options::new(policy(|_| Mode::Refuse));
-    opts.on_attempt = Some(Arc::new(move |_| {
+    let mut options = Options::new(policy(|_| Mode::Refuse));
+    options.on_attempt = Some(Arc::new(move |_| {
         lock(&shared_stamps).push(ms(clock.elapsed()))
     }));
-    let server = Server::start(opts).await;
+    let server = Server::start(options).await;
     let rig = client_for(&server, |config| {
         config.reconnect_grace = Duration::from_millis(2_500);
         config.next_backoff_ms = fixed_backoff(30_000);
@@ -183,11 +183,11 @@ async fn a_burst_of_resolves_during_a_backoff_causes_one_extra_attempt() {
 #[tokio::test]
 async fn resolve_in_flight_at_a_drop_is_resent_on_the_next_connection() {
     let server = Server::start(Options::new(policy(|_| Mode::Accept)).on_resolve(handler(
-        |conn: Conn, id: String| async move {
-            if conn.index == 1 {
-                conn.abort();
+        |connection: Connection, id: String| async move {
+            if connection.index == 1 {
+                connection.abort();
             } else {
-                conn.resolved(&id);
+                connection.resolved(&id);
             }
         },
     )))
@@ -224,14 +224,14 @@ async fn resolve_in_flight_at_a_drop_is_resent_on_the_next_connection() {
 
 #[tokio::test]
 async fn resolve_asked_while_reconnecting_waits_for_the_new_connection() {
-    let mut opts = Options::new(policy(|_| Mode::Accept));
-    opts.gate_later_connections = true;
-    opts.on_connect = Some(handler(|conn: Conn, _id: String| async move {
-        if conn.index == 1 {
-            conn.abort();
+    let mut options = Options::new(policy(|_| Mode::Accept));
+    options.gate_later_connections = true;
+    options.on_connect = Some(handler(|connection: Connection, _id: String| async move {
+        if connection.index == 1 {
+            connection.abort();
         }
     }));
-    let server = Server::start(opts).await;
+    let server = Server::start(options).await;
     let rig = client_for(&server, |config| {
         config.reconnect_grace = Duration::from_secs(5)
     });
@@ -342,15 +342,16 @@ async fn resolve_on_links_that_die_right_after_welcome_gives_up_after_one_resend
 async fn link_that_stayed_up_resets_the_backoff() {
     let attempts = Arc::new(Mutex::new(Vec::new()));
     let seen = Arc::clone(&attempts);
-    let mut opts = Options::new(policy(|attempt| {
+    let mut options = Options::new(policy(|attempt| {
         if attempt <= 2 {
             Mode::Refuse
         } else {
             Mode::Accept
         }
     }));
-    opts.close_after = Arc::new(|attempt| (attempt == 3).then_some(Duration::from_millis(1_000)));
-    let server = Server::start(opts).await;
+    options.close_after =
+        Arc::new(|attempt| (attempt == 3).then_some(Duration::from_millis(1_000)));
+    let server = Server::start(options).await;
     let rig = client_for(&server, |config| {
         config.stable_link_after = Duration::from_millis(200);
         config.next_backoff_ms = Arc::new(move |attempt| {
@@ -500,7 +501,7 @@ async fn every_connect_attempt_targets_the_public_mesh_host_as_the_watchdog() {
             record
                 .user_agents
                 .iter()
-                .all(|ua| ua == "VRCResolver-Watchdog/test")
+                .all(|user_agent| user_agent == "VRCResolver-Watchdog/test")
         );
     });
     rig.client.stop().await;
@@ -557,12 +558,12 @@ async fn client_recovers_after_a_timed_out_first_connect_and_a_refusal() {
 #[tokio::test]
 async fn resend_after_a_drop_carries_the_time_that_is_left() {
     let server = Server::start(Options::new(policy(|_| Mode::Accept)).on_resolve(handler(
-        |conn: Conn, id: String| async move {
-            if conn.index == 1 {
+        |connection: Connection, id: String| async move {
+            if connection.index == 1 {
                 tokio::time::sleep(Duration::from_millis(400)).await;
-                conn.abort();
+                connection.abort();
             } else {
-                conn.resolved(&id);
+                connection.resolved(&id);
             }
         },
     )))

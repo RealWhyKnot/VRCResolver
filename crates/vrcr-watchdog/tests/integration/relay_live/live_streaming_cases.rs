@@ -73,15 +73,15 @@ fn vod(count: usize) -> String {
     body
 }
 
-async fn first_body_chunk(connection: &mut Conn) -> Vec<u8> {
+async fn first_body_chunk(connection: &mut Connection) -> Vec<u8> {
     let head = connection.reply(true).await;
     assert_eq!(head.status, 200);
     let size = connection.line().await.expect("chunk header");
     let size = usize::from_str_radix(&size, 16).expect("size");
     assert!(size > 0);
     assert!(connection.need(size + 2).await);
-    let body = connection.buf.drain(..size).collect();
-    connection.buf.drain(..2);
+    let body = connection.buffer.drain(..size).collect();
+    connection.buffer.drain(..2);
     body
 }
 
@@ -96,11 +96,11 @@ async fn live_buffer_budget_streams_large_slow_vod_before_upstream_finishes() {
         known_length: false,
     });
     let output = Capture::default();
-    let (dependencies, _, _) = deps(Arc::<PacedPlaylist>::clone(&origin), &output);
+    let (dependencies, _, _) = dependencies(Arc::<PacedPlaylist>::clone(&origin), &output);
     let server = RelayServer::start(RelayConfig::http(0), dependencies)
         .await
         .expect("relay");
-    let mut connection = Conn::open(server.port()).await;
+    let mut connection = Connection::open(server.port()).await;
     let start = Instant::now();
     connection
         .send(
@@ -133,13 +133,13 @@ async fn live_buffer_budget_preserves_vod_partial_body_at_manifest_deadline() {
         known_length: false,
     });
     let output = Capture::default();
-    let (dependencies, _, _) = deps(Arc::<PacedPlaylist>::clone(&origin), &output);
+    let (dependencies, _, _) = dependencies(Arc::<PacedPlaylist>::clone(&origin), &output);
     let mut config = RelayConfig::http(0);
     config.timeout = Some(Duration::from_millis(300));
     let server = RelayServer::start(config, dependencies)
         .await
         .expect("relay");
-    let mut connection = Conn::open(server.port()).await;
+    let mut connection = Connection::open(server.port()).await;
     let reply = connection
         .get(&play(
             "deadline",
@@ -208,11 +208,11 @@ async fn live_known_small_vod_streams_before_the_next_upstream_chunk() {
         known_length: true,
     });
     let output = Capture::default();
-    let (dependencies, _, _) = deps(Arc::<PacedPlaylist>::clone(&origin), &output);
+    let (dependencies, _, _) = dependencies(Arc::<PacedPlaylist>::clone(&origin), &output);
     let server = RelayServer::start(RelayConfig::http(0), dependencies)
         .await
         .expect("relay");
-    let mut connection = Conn::open(server.port()).await;
+    let mut connection = Connection::open(server.port()).await;
     connection
         .send(
             "GET",
@@ -250,11 +250,11 @@ async fn live_truncated_upstream_never_becomes_a_trimmed_complete_playlist() {
             known_length: false,
         });
         let output = Capture::default();
-        let (dependencies, _, _) = deps(origin, &output);
+        let (dependencies, _, _) = dependencies(origin, &output);
         let server = RelayServer::start(RelayConfig::http(0), dependencies)
             .await
             .expect("relay");
-        let mut connection = Conn::open(server.port()).await;
+        let mut connection = Connection::open(server.port()).await;
         let reply = connection
             .get(&play(
                 "truncated",
@@ -314,13 +314,13 @@ fn slow_live(sequence: u64, endlist: bool) -> Bytes {
     })
 }
 
-async fn remaining_chunks(connection: &mut Conn, mut body: Vec<u8>) -> Vec<u8> {
+async fn remaining_chunks(connection: &mut Connection, mut body: Vec<u8>) -> Vec<u8> {
     loop {
         let size = connection.line().await.expect("chunk size");
         let size = usize::from_str_radix(&size, 16).expect("size");
         assert!(connection.need(size + 2).await);
-        body.extend(connection.buf.drain(..size));
-        connection.buf.drain(..2);
+        body.extend(connection.buffer.drain(..size));
+        connection.buffer.drain(..2);
         if size == 0 {
             return body;
         }
@@ -334,11 +334,11 @@ async fn live_nonzero_sequence_trims_first_three_second_download() {
         hits: AtomicUsize::new(0),
     });
     let output = Capture::default();
-    let (dependencies, _, _) = deps(origin, &output);
+    let (dependencies, _, _) = dependencies(origin, &output);
     let server = RelayServer::start(RelayConfig::http(0), dependencies)
         .await
         .expect("relay");
-    let mut connection = Conn::open(server.port()).await;
+    let mut connection = Connection::open(server.port()).await;
     let start = Instant::now();
     let reply = slow_reply(
         &mut connection,
@@ -370,13 +370,13 @@ async fn live_zero_sequence_is_learned_then_forgotten_after_endlist() {
         hits: AtomicUsize::new(0),
     });
     let output = Capture::default();
-    let (dependencies, _, _) = deps(origin, &output);
+    let (dependencies, _, _) = dependencies(origin, &output);
     dependencies.log.set_dev_console(true);
     let server = RelayServer::start(RelayConfig::http(0), dependencies)
         .await
         .expect("relay");
     for (index, expected) in [2880, 12, 2880, 2880].into_iter().enumerate() {
-        let mut connection = Conn::open(server.port()).await;
+        let mut connection = Connection::open(server.port()).await;
         let target = format!("{}?token={index}", upstream_url("learn", "index.m3u8"));
         let reply = slow_reply(&mut connection, &play("learn-live", "index.m3u8", &target)).await;
         assert!(reply.complete);
@@ -399,12 +399,12 @@ async fn live_zero_sequence_vod_streams_early_on_every_reload() {
         hits: AtomicUsize::new(0),
     });
     let output = Capture::default();
-    let (dependencies, _, _) = deps(origin, &output);
+    let (dependencies, _, _) = dependencies(origin, &output);
     let server = RelayServer::start(RelayConfig::http(0), dependencies)
         .await
         .expect("relay");
     for _ in 0..3 {
-        let mut connection = Conn::open(server.port()).await;
+        let mut connection = Connection::open(server.port()).await;
         connection
             .send(
                 "GET",
@@ -428,7 +428,7 @@ async fn live_zero_sequence_vod_streams_early_on_every_reload() {
     server.stop().await;
 }
 
-async fn slow_reply(connection: &mut Conn, path: &str) -> Reply {
+async fn slow_reply(connection: &mut Connection, path: &str) -> Reply {
     connection.send("GET", path, &[]).await;
     tokio::time::timeout(Duration::from_secs(15), connection.read_reply(false))
         .await

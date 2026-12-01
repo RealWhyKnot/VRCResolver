@@ -3,7 +3,7 @@ use std::io;
 use std::ptr::{self, null_mut};
 
 use tokio_util::sync::CancellationToken;
-use vrcr_shared::console::{Component, Ux};
+use vrcr_shared::console::{Component, Console};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, S_OK, WPARAM};
 use windows_sys::Win32::UI::Controls::{
     TASKDIALOGCONFIG, TDCBF_NO_BUTTON, TDCBF_YES_BUTTON, TDF_ALLOW_DIALOG_CANCELLATION,
@@ -21,11 +21,11 @@ const TITLE: &str = "VRCResolver needs your permission";
 
 struct DialogState<'a> {
     closing: &'a CancellationToken,
-    ux: &'a Ux,
+    console: &'a Console,
     stopped: Cell<Option<Decision>>,
 }
 
-pub(super) fn ask(changes: Changes, closing: &CancellationToken, ux: &Ux) -> Decision {
+pub(super) fn ask(changes: Changes, closing: &CancellationToken, console: &Console) -> Decision {
     if closing.is_cancelled() {
         return Decision::Closed;
     }
@@ -43,7 +43,7 @@ pub(super) fn ask(changes: Changes, closing: &CancellationToken, ux: &Ux) -> Dec
     let content: Vec<u16> = content.encode_utf16().chain(Some(0)).collect();
     let state = DialogState {
         closing,
-        ux,
+        console,
         stopped: Cell::new(None),
     };
     let config = TASKDIALOGCONFIG {
@@ -68,7 +68,7 @@ pub(super) fn ask(changes: Changes, closing: &CancellationToken, ux: &Ux) -> Dec
         return Decision::Closed;
     }
     if result < 0 {
-        ux.log_warn(
+        console.log_warn(
             Component::Terminal,
             &format!(
                 "Could not open the Windows permission dialog: 0x{:08X}",
@@ -101,7 +101,7 @@ unsafe extern "system" fn dialog_callback(
                 unsafe { SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE) };
             if positioned == 0 {
                 let error = io::Error::last_os_error();
-                state.ux.log_warn(
+                state.console.log_warn(
                     Component::Terminal,
                     &format!("Could not put the Windows permission dialog on top: {error}"),
                 );

@@ -17,8 +17,8 @@ thread_local! {
     static LAUNCHES: RefCell<Vec<(Command, UpdateTicket)>> = const { RefCell::new(Vec::new()) };
 }
 
-fn record_launch(cmd: Command, ticket: UpdateTicket) -> std::io::Result<()> {
-    LAUNCHES.with(|launches| launches.borrow_mut().push((cmd, ticket)));
+fn record_launch(command: Command, ticket: UpdateTicket) -> std::io::Result<()> {
+    LAUNCHES.with(|launches| launches.borrow_mut().push((command, ticket)));
     Ok(())
 }
 
@@ -47,7 +47,7 @@ struct Setup {
 fn setup(decision: UpdateDecision, interactive: bool) -> Setup {
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     fs::write(dir.path().join(update::UPDATER_EXE), b"x").unwrap_or_else(|error| panic!("{error}"));
-    let (ux, out) = capture_ux();
+    let (console, out) = capture_console();
     let calls: Calls = Arc::new(Mutex::new(Vec::new()));
     let seen = Arc::clone(&calls);
     let prompter = Prompter {
@@ -59,7 +59,7 @@ fn setup(decision: UpdateDecision, interactive: bool) -> Setup {
         current: CURRENT.to_owned(),
         interactive,
         closing: CancellationToken::new(),
-        ux,
+        console,
         prompt: Arc::new(move |release, current, _closing| {
             lock(&seen).push((
                 normalize_version(&release.tag).to_owned(),
@@ -123,12 +123,12 @@ fn update_now_starts_one_updater_even_when_asked_twice() {
     assert_eq!(launch_count(), 1);
     LAUNCHES.with(|launches| {
         let launches = launches.borrow();
-        let (cmd, _) = &launches[0];
+        let (command, _) = &launches[0];
         assert_eq!(
-            std::path::PathBuf::from(cmd.get_program()),
+            std::path::PathBuf::from(command.get_program()),
             run.dir.path().join(update::UPDATER_EXE)
         );
-        assert!(cmd.get_envs().any(|(key, value)| {
+        assert!(command.get_envs().any(|(key, value)| {
             key == update::UPDATE_REQUESTED_ENV && value == Some(std::ffi::OsStr::new("1"))
         }));
     });
@@ -430,7 +430,7 @@ fn background_check_is_skipped_while_another_check_is_open() {
 #[test]
 fn manual_start_refuses_while_busy_or_installing() {
     let run = setup(UpdateDecision::Later, true);
-    let runtime = rt();
+    let runtime = runtime();
     let held = run.prompter.flight.try_enter();
     assert_eq!(
         start_manual_check(&run.prompter, runtime.handle()),

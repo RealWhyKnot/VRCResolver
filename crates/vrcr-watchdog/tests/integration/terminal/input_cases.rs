@@ -3,17 +3,17 @@ use super::*;
 #[test]
 fn fast_refresh_needs_motion_and_recent_traffic() {
     let active = Activity {
-        last_relay: Some(t0() - Duration::from_secs(1)),
+        last_relay: Some(start_time() - Duration::from_secs(1)),
         ..Activity::default()
     };
-    assert!(text::fast_refresh(&active, t0(), true));
-    assert!(!text::fast_refresh(&active, t0(), false));
-    assert!(!text::fast_refresh(&idle(), t0(), true));
+    assert!(text::fast_refresh(&active, start_time(), true));
+    assert!(!text::fast_refresh(&active, start_time(), false));
+    assert!(!text::fast_refresh(&idle(), start_time(), true));
     let stale = Activity {
-        last_relay: Some(t0() - Duration::from_secs(3)),
+        last_relay: Some(start_time() - Duration::from_secs(3)),
         ..Activity::default()
     };
-    assert!(!text::fast_refresh(&stale, t0(), true));
+    assert!(!text::fast_refresh(&stale, start_time(), true));
 }
 
 #[test]

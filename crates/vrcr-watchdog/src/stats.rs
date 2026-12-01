@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use vrcr_shared::console::ResolveStatus;
 
 pub const BANDWIDTH_BUCKETS: usize = 32;
-pub const PERF_SAMPLE_CAP: usize = 2048;
+pub const PERFORMANCE_SAMPLE_CAP: usize = 2048;
 
 pub struct Stats {
     pub started: SystemTime,
@@ -22,7 +22,7 @@ pub struct Stats {
     last_relay_ms: AtomicU64,
     last_upstream_relay_ms: AtomicU64,
     bandwidth: Mutex<[(u64, u64); BANDWIDTH_BUCKETS]>,
-    pub perf: PerfWindow,
+    pub performance: PerformanceWindow,
     pub playback: crate::diagnostics::PlaybackLog,
 }
 
@@ -94,7 +94,7 @@ impl Stats {
             last_relay_ms: AtomicU64::new(0),
             last_upstream_relay_ms: AtomicU64::new(0),
             bandwidth: Mutex::new([(0, 0); BANDWIDTH_BUCKETS]),
-            perf: PerfWindow::default(),
+            performance: PerformanceWindow::default(),
             playback: crate::diagnostics::PlaybackLog::default(),
         }
     }
@@ -235,7 +235,7 @@ impl Series {
         let number = u32::try_from(ms.max(0)).unwrap_or(u32::MAX);
         self.count += 1;
         self.max = self.max.max(number);
-        if self.samples.len() < PERF_SAMPLE_CAP {
+        if self.samples.len() < PERFORMANCE_SAMPLE_CAP {
             self.samples.push(number);
         }
     }
@@ -259,7 +259,7 @@ impl Series {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct PerfSnapshot {
+pub struct PerformanceSnapshot {
     pub hitch_reasons: BTreeMap<String, u64>,
     pub upstream_statuses: BTreeMap<String, u64>,
     pub relay_requests: u64,
@@ -276,19 +276,19 @@ pub struct PerfSnapshot {
     pub mesh_rtt: Series,
 }
 
-impl PerfSnapshot {
+impl PerformanceSnapshot {
     pub fn is_active(&self) -> bool {
         self.relay_requests > 0 || self.resolves > 0
     }
 }
 
 #[derive(Default)]
-pub struct PerfWindow {
+pub struct PerformanceWindow {
     enabled: AtomicBool,
-    window: Mutex<PerfSnapshot>,
+    window: Mutex<PerformanceSnapshot>,
 }
 
-impl PerfWindow {
+impl PerformanceWindow {
     pub fn enable(&self) {
         self.enabled.store(true, Ordering::Relaxed);
     }
@@ -366,11 +366,11 @@ impl PerfWindow {
             .push(i64::try_from(rtt.as_millis()).unwrap_or(i64::MAX));
     }
 
-    pub fn take(&self) -> PerfSnapshot {
+    pub fn take(&self) -> PerformanceSnapshot {
         std::mem::take(&mut *self.lock())
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, PerfSnapshot> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, PerformanceSnapshot> {
         self.window
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())

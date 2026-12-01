@@ -4,10 +4,10 @@ macro_rules! event_case {
     ($name:ident, $event:ident, $color:ident, $text:literal) => {
         #[test]
         fn $name() {
-            let (plain, output) = ux(Style::plain());
+            let (plain, output) = console(Style::plain());
             plain.event(console::Notice::$event);
             assert_eq!(output.text(), concat!("12:34:56  ", $text, "\n"));
-            let (colored, output) = ux(Style {
+            let (colored, output) = console(Style {
                 color: true,
                 unicode: false,
             });
@@ -262,8 +262,8 @@ const RELEASE_LINK: &str = "https://github.com/RealWhyKnot/VRCResolver/releases/
 
 #[test]
 fn notice_with_link_keeps_the_whole_link_on_one_line_without_a_width() {
-    let (ux, output) = ux(Style::plain());
-    ux.notice_with_link(Color::Yellow, MISSING_UPDATER, RELEASE_LINK);
+    let (console, output) = console(Style::plain());
+    console.notice_with_link(Color::Yellow, MISSING_UPDATER, RELEASE_LINK);
     assert_eq!(
         output.text(),
         format!("12:34:56  {MISSING_UPDATER} {RELEASE_LINK}\n")
@@ -272,11 +272,11 @@ fn notice_with_link_keeps_the_whole_link_on_one_line_without_a_width() {
 
 #[test]
 fn notice_with_link_colors_the_link_like_the_sentence() {
-    let (ux, output) = ux(Style {
+    let (console, output) = console(Style {
         color: true,
         unicode: false,
     });
-    ux.notice_with_link(Color::Yellow, MISSING_UPDATER, RELEASE_LINK);
+    console.notice_with_link(Color::Yellow, MISSING_UPDATER, RELEASE_LINK);
     assert_eq!(
         output.text(),
         format!(
@@ -293,8 +293,8 @@ fn notice_with_link_never_splits_or_redacts_the_link_at_any_width() {
     let link_len = RELEASE_LINK.len();
     for width in (12..=200).map(Some).chain([None]) {
         WIDTH.set(width);
-        let (ux, output) = ux(Style::plain());
-        ux.with_width(|| WIDTH.get()).notice_with_link(
+        let (console, output) = console(Style::plain());
+        console.with_width(|| WIDTH.get()).notice_with_link(
             Color::Yellow,
             MISSING_UPDATER,
             RELEASE_LINK,
@@ -336,21 +336,22 @@ fn notice_with_link_wraps_the_link_under_the_sentence_column_at_80_columns() {
     thread_local! { static WIDTH: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) }; }
     let short_link = "https://github.com/RealWhyKnot/VRCResolver/releases";
     WIDTH.set(Some(80));
-    let (ux, output) = ux(Style::plain());
-    ux.with_width(|| WIDTH.get())
+    let (console, output) = console(Style::plain());
+    console
+        .with_width(|| WIDTH.get())
         .notice_with_link(Color::Yellow, MISSING_UPDATER, short_link);
     let text = output.text();
     let lines: Vec<&str> = text.lines().collect();
     assert_eq!(
         lines.last(),
-        Some(&format!("{}{short_link}", sp(10)).as_str())
+        Some(&format!("{}{short_link}", spaces(10)).as_str())
     );
 }
 
 #[test]
 fn notice_with_link_drops_control_characters_from_the_link() {
-    let (ux, output) = ux(Style::plain());
-    ux.notice_with_link(
+    let (console, output) = console(Style::plain());
+    console.notice_with_link(
         Color::Yellow,
         "Download it from",
         "https://example.com/\x1b]8;;evil\x07a b",

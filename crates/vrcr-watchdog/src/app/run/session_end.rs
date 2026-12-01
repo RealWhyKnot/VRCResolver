@@ -3,7 +3,7 @@ use std::io;
 use std::ptr::{null, null_mut};
 use std::sync::Arc;
 
-use vrcr_shared::console::{Component, Ux};
+use vrcr_shared::console::{Component, Console};
 use vrcr_shared::win::CtrlEvent;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -19,23 +19,23 @@ thread_local! {
     static SESSION_LIFE: Cell<Option<Arc<Lifecycle>>> = const { Cell::new(None) };
 }
 
-pub(super) fn listen(life: &Arc<Lifecycle>, ux: &Ux) {
+pub(super) fn listen(life: &Arc<Lifecycle>, console: &Console) {
     // SAFETY: This sets the process's system DPI awareness before creating either native window.
     unsafe { SetProcessDPIAware() };
     let life = Arc::clone(life);
-    let window_ux = ux.clone();
+    let window_console = console.clone();
     let started = std::thread::Builder::new()
         .name("windows-session-end".to_owned())
         .spawn(move || {
             if let Err(error) = run(life) {
-                window_ux.log_warn(
+                window_console.log_warn(
                     Component::Shutdown,
                     &format!("Could not listen for Windows sign-out and shutdown: {error}"),
                 );
             }
         });
     if let Err(error) = started {
-        ux.log_warn(
+        console.log_warn(
             Component::Shutdown,
             &format!("Could not start the Windows shutdown listener: {error}"),
         );

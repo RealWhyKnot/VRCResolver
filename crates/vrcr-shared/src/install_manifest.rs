@@ -1,8 +1,8 @@
 use std::path::PathBuf;
 
-pub const MANIFEST_REL: &str = "data/release-manifest.tsv";
+pub const MANIFEST_RELATIVE_PATH: &str = "data/release-manifest.tsv";
 
-pub fn normalize_rel(path: &str) -> Option<PathBuf> {
+pub fn normalize_relative(path: &str) -> Option<PathBuf> {
     let cleaned = path.trim().replace('\\', "/");
     if cleaned.is_empty() || cleaned.starts_with('/') || cleaned.contains(':') {
         return None;
@@ -49,7 +49,7 @@ pub fn manifest_paths(text: &str) -> Vec<PathBuf> {
         .filter(|line| !line.trim().is_empty() && !line.starts_with('#'))
         .filter_map(
             |line| match line.splitn(3, '\t').collect::<Vec<_>>().as_slice() {
-                [_, _, rel] => normalize_rel(rel),
+                [_, _, relative] => normalize_relative(relative),
                 _ => None,
             },
         )

@@ -12,18 +12,18 @@ pub const HELPER_WAIT: Duration = Duration::from_secs(5);
 const DETACHED_PROCESS: u32 = 0x0000_0008;
 const POLL: Duration = Duration::from_millis(50);
 
-pub trait ProcessOps {
+pub trait ProcessOperations {
     fn ctrl_c(&self, pid: u32) -> bool;
     fn wait_exit(&self, pid: u32, timeout: Duration) -> bool;
     fn terminate(&self, pid: u32) -> bool;
 }
 
-pub fn stop(ops: &dyn ProcessOps, pid: u32) -> bool {
-    if ops.ctrl_c(pid) && ops.wait_exit(pid, GRACE) {
+pub fn stop(operations: &dyn ProcessOperations, pid: u32) -> bool {
+    if operations.ctrl_c(pid) && operations.wait_exit(pid, GRACE) {
         return true;
     }
-    ops.terminate(pid);
-    ops.wait_exit(pid, KILL_WAIT)
+    operations.terminate(pid);
+    operations.wait_exit(pid, KILL_WAIT)
 }
 
 pub fn pids_named(processes: &[ProcessInfo], stems: &[&str], own_pid: u32) -> Vec<u32> {
@@ -49,28 +49,28 @@ pub fn helper_main(args: &[String]) -> Option<i32> {
     Some(if sent { 0 } else { 1 })
 }
 
-pub struct SystemOps {
+pub struct SystemOperations {
     helper: PathBuf,
 }
 
-impl SystemOps {
-    pub fn new(helper: PathBuf) -> SystemOps {
-        SystemOps { helper }
+impl SystemOperations {
+    pub fn new(helper: PathBuf) -> SystemOperations {
+        SystemOperations { helper }
     }
 }
 
-impl ProcessOps for SystemOps {
+impl ProcessOperations for SystemOperations {
     fn ctrl_c(&self, pid: u32) -> bool {
-        let mut cmd = Command::new(&self.helper);
-        cmd.arg(CTRL_C_ARG).arg(pid.to_string());
+        let mut command = Command::new(&self.helper);
+        command.arg(CTRL_C_ARG).arg(pid.to_string());
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
-            cmd.creation_flags(DETACHED_PROCESS);
+            command.creation_flags(DETACHED_PROCESS);
         }
         #[cfg(not(windows))]
         let _ = DETACHED_PROCESS;
-        let Ok(mut child) = cmd.spawn() else {
+        let Ok(mut child) = command.spawn() else {
             return false;
         };
         let deadline = Instant::now() + HELPER_WAIT;

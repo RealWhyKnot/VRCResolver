@@ -16,15 +16,15 @@ fn main() -> ExitCode {
         .skip(1)
         .map(|text| text.to_string_lossy().into_owned())
         .collect();
-    let cfg = ShimConfig::from_env(VERSION);
+    let config = ShimConfig::from_env(VERSION);
     let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
     else {
-        return exit_code(exec_og_without_runtime(&cfg, &args));
+        return exit_code(exec_og_without_runtime(&config, &args));
     };
     let mut shim = Shim::new(
-        cfg,
+        config,
         Box::new(std::io::stdout()),
         Box::new(std::io::stderr()),
     );

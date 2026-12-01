@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use tempfile::TempDir;
-use vrcr_shared::console::Ux;
+use vrcr_shared::console::Console;
 use vrcr_shared::log::Log;
 use vrcr_shared::win::Elevated;
 use vrcr_watchdog::hosts::{
@@ -15,9 +15,9 @@ use crate::common::mesh::{Capture, lock};
 
 const GIVE_UP: &str = "Run repair to try again.";
 
-fn capture_ux() -> (Ux, Capture) {
+fn capture_console() -> (Console, Capture) {
     let out = Capture::default();
-    (out.ux(), out)
+    (out.console(), out)
 }
 
 #[test]
@@ -73,10 +73,10 @@ fn hosts_file(dir: &TempDir, body: &str) -> std::path::PathBuf {
 fn add_child_appends_once_with_crlf() {
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let path = hosts_file(&dir, "# hosts\r\n127.0.0.1 localhost");
-    let (ux, out) = capture_ux();
+    let (console, out) = capture_console();
     assert_eq!(hosts::read_bypass_state(&path), Ok(false));
-    assert_eq!(hosts::run_add(&path, &ux), 0);
-    assert_eq!(hosts::run_add(&path, &ux), 0);
+    assert_eq!(hosts::run_add(&path, &console), 0);
+    assert_eq!(hosts::run_add(&path, &console), 0);
     let text = fs::read_to_string(&path).unwrap_or_default();
     assert_eq!(
         text,
@@ -87,7 +87,7 @@ fn add_child_appends_once_with_crlf() {
 
     let missing = dir.path().join("etc").join("hosts");
     assert_eq!(hosts::read_bypass_state(&missing), Ok(false));
-    assert_eq!(hosts::run_add(&missing, &ux), 1);
+    assert_eq!(hosts::run_add(&missing, &console), 1);
     assert!(
         out.logs().contains("[hosts]") && out.logs().contains("add failed: "),
         "{}",
@@ -100,8 +100,8 @@ fn remove_child_drops_every_entry_and_keeps_the_rest() {
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let original = "# header\r\n127.0.0.1 localhost.youtube.com # WKVRCProxy\r\n10.0.0.1 nas\r\n# 127.0.0.1 localhost.youtube.com\r\n127.0.0.1 x localhost.youtube.com\r\n";
     let path = hosts_file(&dir, original);
-    let (ux, out) = capture_ux();
-    assert_eq!(hosts::run_remove(&path, &ux), 0);
+    let (console, out) = capture_console();
+    assert_eq!(hosts::run_remove(&path, &console), 0);
     assert_eq!(
         fs::read_to_string(&path).unwrap_or_default(),
         "# header\r\n10.0.0.1 nas\r\n# 127.0.0.1 localhost.youtube.com\r\n"
@@ -109,18 +109,18 @@ fn remove_child_drops_every_entry_and_keeps_the_rest() {
     let before = fs::metadata(&path)
         .and_then(|metadata| metadata.modified())
         .ok();
-    assert_eq!(hosts::run_remove(&path, &ux), 0);
+    assert_eq!(hosts::run_remove(&path, &console), 0);
     assert_eq!(
         fs::metadata(&path)
             .and_then(|metadata| metadata.modified())
             .ok(),
         before
     );
-    assert_eq!(hosts::run_remove(&dir.path().join("absent"), &ux), 0);
+    assert_eq!(hosts::run_remove(&dir.path().join("absent"), &console), 0);
     assert_eq!(out.logs(), "");
 
     let lf = hosts_file(&dir, "a\n127.0.0.1 localhost.youtube.com\nb\n");
-    assert_eq!(hosts::run_remove(&lf, &ux), 0);
+    assert_eq!(hosts::run_remove(&lf, &console), 0);
     assert_eq!(fs::read_to_string(&lf).unwrap_or_default(), "a\r\nb\r\n");
 }
 
@@ -141,7 +141,7 @@ struct Script {
 fn manager(state: EntryState, outcome: Elevated) -> (HostsManager, Script, Capture) {
     let active = Arc::new(AtomicBool::new(state.initially));
     let args = Arc::new(Mutex::new(Vec::new()));
-    let (ux, out) = capture_ux();
+    let (console, out) = capture_console();
     let read_flag = std::sync::Arc::clone(&active);
     let elevate_flag = std::sync::Arc::clone(&active);
     let seen = std::sync::Arc::clone(&args);
@@ -154,7 +154,7 @@ fn manager(state: EntryState, outcome: Elevated) -> (HostsManager, Script, Captu
             }
             outcome.clone()
         }),
-        ux,
+        console,
     );
     (hosts_manager, Script { active, args }, out)
 }
@@ -272,7 +272,7 @@ fn remove_only_elevates_when_the_entry_exists() {
 fn concurrent_callers_share_one_prompt() {
     let active = Arc::new(AtomicBool::new(false));
     let prompts = Arc::new(AtomicU32::new(0));
-    let (ux, _) = capture_ux();
+    let (console, _) = capture_console();
     let (read_flag, flag, count) = (
         std::sync::Arc::clone(&active),
         active,
@@ -286,7 +286,7 @@ fn concurrent_callers_share_one_prompt() {
             flag.store(true, Ordering::SeqCst);
             Elevated::Exited(0)
         }),
-        ux,
+        console,
     ));
     let threads: Vec<_> = (0..8)
         .map(|_| {
@@ -364,12 +364,17 @@ impl HostsControl for Harness {
 }
 
 fn ticker(harness: &Arc<Harness>) -> (HostsTicker, Capture) {
-    let (ux, out) = capture_ux();
+    let (console, out) = capture_console();
     let clock = Arc::<Harness>::clone(harness);
     let now: vrcr_watchdog::clock::Now =
         Arc::new(move || SystemTime::UNIX_EPOCH + Duration::from_secs(*lock(&clock.now)));
     (
-        HostsTicker::new(Arc::<Harness>::clone(harness), now, ux, Log::disabled()),
+        HostsTicker::new(
+            Arc::<Harness>::clone(harness),
+            now,
+            console,
+            Log::disabled(),
+        ),
         out,
     )
 }
@@ -492,12 +497,12 @@ fn readd_that_errors_counts_as_the_failed_attempt() {
     let harness = Arc::new(Harness::default());
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let log_path = dir.path().join("w.log");
-    let (ux, out) = capture_ux();
+    let (console, out) = capture_console();
     let log = Log::to_file(&log_path);
     let hosts_ticker = HostsTicker::new(
         Arc::<Harness>::clone(&harness),
         vrcr_watchdog::clock::system(),
-        ux,
+        console,
         log.clone(),
     );
     harness.set_on_ensure(Some(Box::new(|_| Err("boom".to_owned()))));

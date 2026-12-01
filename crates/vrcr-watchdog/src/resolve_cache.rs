@@ -489,9 +489,9 @@ impl Shared {
     }
 
     fn save_file(&self, file: &CacheFile) {
-        let mut tmp = self.path.as_os_str().to_owned();
-        tmp.push(".new");
-        let tmp = PathBuf::from(tmp);
+        let mut temporary_directory = self.path.as_os_str().to_owned();
+        temporary_directory.push(".new");
+        let temporary_directory = PathBuf::from(temporary_directory);
         let result = (|| -> std::io::Result<()> {
             if let Some(dir) = self
                 .path
@@ -501,13 +501,13 @@ impl Shared {
                 fs::create_dir_all(dir)?;
             }
             fs::write(
-                &tmp,
+                &temporary_directory,
                 serde_json::to_vec(file).map_err(std::io::Error::other)?,
             )?;
-            fs::rename(&tmp, &self.path)
+            fs::rename(&temporary_directory, &self.path)
         })();
         if let Err(error) = result {
-            let _ = fs::remove_file(&tmp);
+            let _ = fs::remove_file(&temporary_directory);
             self.log
                 .line(&format!("[resolve-cache] flush failed: {:?}", error.kind()));
         }

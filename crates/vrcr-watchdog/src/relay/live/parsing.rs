@@ -43,17 +43,17 @@ pub(super) fn valid_header(name: &str, value: &str) -> bool {
                 && value.parse::<u64>().is_ok_and(|version| version > 0)
         }
         "EXT-X-ALLOW-CACHE" => matches!(value, "YES" | "NO"),
-        "EXT-X-START" => attributes(value).is_some_and(|attrs| {
-            attrs
+        "EXT-X-START" => attributes(value).is_some_and(|attributes| {
+            attributes
                 .get("TIME-OFFSET")
                 .is_some_and(|offset| offset.parse::<f64>().is_ok_and(f64::is_finite))
-                && attrs
+                && attributes
                     .get("PRECISE")
                     .is_none_or(|value| matches!(*value, "YES" | "NO"))
         }),
-        "EXT-X-SERVER-CONTROL" => attributes(value).is_some_and(|attrs| {
-            !attrs.is_empty()
-                && attrs.iter().all(|(name, value)| match *name {
+        "EXT-X-SERVER-CONTROL" => attributes(value).is_some_and(|attributes| {
+            !attributes.is_empty()
+                && attributes.iter().all(|(name, value)| match *name {
                     "CAN-BLOCK-RELOAD" | "CAN-SKIP-DATERANGES" => matches!(*value, "YES" | "NO"),
                     "CAN-SKIP-UNTIL" | "HOLD-BACK" | "PART-HOLD-BACK" => value
                         .parse::<f64>()
@@ -151,14 +151,14 @@ pub(super) fn stamp(elapsed: Duration) -> Option<String> {
 }
 
 pub(super) fn date_range_end(value: &str) -> Option<Option<Duration>> {
-    let attrs = attributes(value)?;
-    attrs.get("ID")?;
-    let start = date(attrs.get("START-DATE")?)?;
-    let end = match attrs.get("END-DATE") {
+    let attributes = attributes(value)?;
+    attributes.get("ID")?;
+    let start = date(attributes.get("START-DATE")?)?;
+    let end = match attributes.get("END-DATE") {
         Some(value) => Some(date(value)?),
         None => None,
     };
-    let duration_end = if let Some(seconds) = attrs.get("DURATION") {
+    let duration_end = if let Some(seconds) = attributes.get("DURATION") {
         let elapsed = Duration::try_from_secs_f64(seconds.parse().ok()?).ok()?;
         Some(start.checked_add(elapsed)?)
     } else {

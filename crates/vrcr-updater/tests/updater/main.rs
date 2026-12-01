@@ -13,7 +13,7 @@ use vrcr_updater::flow::{
     self, EXIT_FAILED, EXIT_NO_SHA, EXIT_OK, EXIT_SHA_MISMATCH, Host, HttpText,
 };
 use vrcr_updater::install::{
-    atomic_copy_over, ensure_staged_updater_copy, normalize_rel, read_manifest_paths,
+    atomic_copy_over, ensure_staged_updater_copy, normalize_relative, read_manifest_paths,
     resolve_payload_root, safe_install_path,
 };
 use vrcr_updater::release::{
@@ -25,7 +25,7 @@ use vrcr_updater::{PromptPolicy, RELEASE_BUDGET, prompt_policy, temp, wait_for_r
 const SHA_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const SHA_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
-fn tmp() -> tempfile::TempDir {
+fn temporary_directory() -> tempfile::TempDir {
     tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"))
 }
 
@@ -92,7 +92,7 @@ struct Fake {
     answer: bool,
     prereleases: bool,
     out: RefCell<Vec<String>>,
-    errs: RefCell<Vec<String>>,
+    errors: RefCell<Vec<String>>,
     logs: RefCell<Vec<String>>,
     stopped: Cell<bool>,
     launched: RefCell<Option<(PathBuf, PathBuf)>>,
@@ -110,7 +110,7 @@ impl Fake {
             answer: true,
             prereleases: false,
             out: RefCell::new(Vec::new()),
-            errs: RefCell::new(Vec::new()),
+            errors: RefCell::new(Vec::new()),
             logs: RefCell::new(Vec::new()),
             stopped: Cell::new(false),
             launched: RefCell::new(None),
@@ -147,8 +147,8 @@ impl Fake {
         flow::run(self, &self.install)
     }
 
-    fn errs(&self) -> String {
-        self.errs.borrow().join("\n")
+    fn errors(&self) -> String {
+        self.errors.borrow().join("\n")
     }
 }
 
@@ -158,7 +158,7 @@ impl Host for Fake {
     }
 
     fn err(&self, line: &str) {
-        self.errs.borrow_mut().push(line.to_owned());
+        self.errors.borrow_mut().push(line.to_owned());
     }
 
     fn log(&self, line: &str) {
@@ -180,12 +180,13 @@ impl Host for Fake {
             .ok_or_else(|| format!("no response for {url}"))
     }
 
-    fn download(&self, _url: &str, dest: &Path) -> Result<(), String> {
-        fs::write(dest, &self.zip_bytes).map_err(|error| format!("write fixture archive: {error}"))
+    fn download(&self, _url: &str, destination: &Path) -> Result<(), String> {
+        fs::write(destination, &self.zip_bytes)
+            .map_err(|error| format!("write fixture archive: {error}"))
     }
 
-    fn extract(&self, zip: &Path, dest: &Path) -> Result<(), String> {
-        extract_zip(zip, dest)
+    fn extract(&self, zip: &Path, destination: &Path) -> Result<(), String> {
+        extract_zip(zip, destination)
     }
 
     fn prompt(&self) -> bool {
@@ -214,7 +215,7 @@ struct World {
 }
 
 fn world() -> World {
-    let root = tmp();
+    let root = temporary_directory();
     let install = root.path().join("install");
     let temp = root.path().join("temp");
     write(&install.join("vrcresolver.exe"), "old watchdog");

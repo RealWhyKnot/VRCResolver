@@ -29,7 +29,7 @@ fn backoff_retries_transient_after_a_day_and_permanent_after_a_week() {
     state.codecs.insert(
         "paid-id".to_owned(),
         CodecEntry {
-            last_attempt_utc: t0() + hours(1),
+            last_attempt_utc: start_time() + hours(1),
             ..failed(Some(codec::FAIL_NOT_FOUND), Duration::ZERO)
         },
     );
@@ -99,7 +99,7 @@ fn csharp_written_state_with_fractional_time_and_null_class_parses() {
     assert_eq!(state.codecs["a"].status, "installed");
     assert_eq!(
         state.codecs["a"].last_attempt_utc,
-        t0() + Duration::from_nanos(123_456_700)
+        start_time() + Duration::from_nanos(123_456_700)
     );
     assert_eq!(state.codecs["b"].last_attempt_utc, UNIX_EPOCH);
     assert_eq!(state.codecs["b"].failure_class.as_deref(), Some("timeout"));
@@ -146,10 +146,15 @@ fn run_check_reports_saves_state_and_refreshes_capabilities() {
         Log::disabled(),
     );
     let mut env = Env::new();
-    env.mf = Box::new(|text| text == "av1");
+    env.media_foundation = Box::new(|text| text == "av1");
     env.winget = Box::new(|_| WingetResult::exited(1, "No package found"));
-    let (ux, out) = capture_ux();
-    block_on(codec::run_check(&Installer::new(&env), &path, &caps, &ux));
+    let (console, out) = capture_console();
+    block_on(codec::run_check(
+        &Installer::new(&env),
+        &path,
+        &caps,
+        &console,
+    ));
     assert_eq!(
         out.text(),
         "  AV1 video support is ready.\n  HEVC video support couldn't be installed. VRCResolver will try again next week.\n  VP9 video support couldn't be installed. VRCResolver will try again next week.\n"
@@ -171,6 +176,11 @@ fn run_check_reports_saves_state_and_refreshes_capabilities() {
     assert_eq!(saved.codecs["9NMZLZ57R3T7"].status, "failed");
 
     let before = fs::read(&path).unwrap_or_default();
-    block_on(codec::run_check(&Installer::new(&env), &path, &caps, &ux));
+    block_on(codec::run_check(
+        &Installer::new(&env),
+        &path,
+        &caps,
+        &console,
+    ));
     assert_eq!(fs::read(&path).unwrap_or_default(), before);
 }

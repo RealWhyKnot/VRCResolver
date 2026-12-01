@@ -65,7 +65,7 @@ impl Rig {
     }
 
     fn shim(&self) -> Shim {
-        let cfg = ShimConfig {
+        let config = ShimConfig {
             pipe_name: self.pipe_name.clone(),
             state_root: self.dir.path().join("state"),
             exe_dir: self.dir.path().join("exe"),
@@ -74,7 +74,7 @@ impl Rig {
             version: "test".to_owned(),
         };
         Shim::new(
-            cfg,
+            config,
             Box::new(self.stdout.clone()),
             Box::new(Capture::default()),
         )
@@ -123,14 +123,17 @@ impl StubPipe {
                 let next = ServerOptions::new()
                     .create(&full)
                     .expect("local test fixture operation must succeed");
-                let mut conn = std::mem::replace(&mut server, next);
+                let mut connection = std::mem::replace(&mut server, next);
                 let reply = reply.clone();
                 let sender = sender.clone();
                 let overflow_flag = Arc::clone(&overflow_flag);
                 tokio::spawn(async move {
                     let mut line_bytes = Vec::new();
                     let mut byte = [0u8; 1];
-                    while conn.read(&mut byte).await.is_ok_and(|count| count == 1)
+                    while connection
+                        .read(&mut byte)
+                        .await
+                        .is_ok_and(|count| count == 1)
                         && byte[0] != b'\n'
                     {
                         line_bytes.push(byte[0]);
@@ -140,11 +143,11 @@ impl StubPipe {
                         overflow_flag.store(true, Ordering::SeqCst);
                     }
                     if let Some(text) = reply {
-                        let _ = conn.write_all(text.as_bytes()).await;
-                        let _ = conn.flush().await;
+                        let _ = connection.write_all(text.as_bytes()).await;
+                        let _ = connection.flush().await;
                     }
                     let mut rest = Vec::new();
-                    let _ = conn.read_to_end(&mut rest).await;
+                    let _ = connection.read_to_end(&mut rest).await;
                 });
             }
         });
@@ -286,12 +289,12 @@ async fn resolve_over_pipe_sends_a_wrapper_deadline_below_its_budget() {
             false,
         )
         .await;
-    let req = server.next_line().await;
-    assert_eq!(req["action"], "resolve");
-    assert_eq!(req["player"], "unity");
-    assert_eq!(req["maxHeight"], 720);
-    assert_eq!(req["vrchat_format_arg"], fmt);
-    let deadline = req["wrapper_deadline_ms"].as_i64().unwrap();
+    let request = server.next_line().await;
+    assert_eq!(request["action"], "resolve");
+    assert_eq!(request["player"], "unity");
+    assert_eq!(request["maxHeight"], 720);
+    assert_eq!(request["vrchat_format_arg"], fmt);
+    let deadline = request["wrapper_deadline_ms"].as_i64().unwrap();
     assert!((8001..=9000).contains(&deadline), "{deadline}");
 }
 
@@ -386,9 +389,9 @@ async fn run_sends_the_player_vrchat_asked_for_at_a_720_cap() {
         .map(|text| (*text).to_owned())
         .collect();
         assert_eq!(rig.shim().run(&args).await, 0, "{fmt}");
-        let req = server.next_line().await;
-        assert_eq!(req["player"], player, "{fmt}");
-        assert_eq!(req["vrchat_format_arg"], fmt);
+        let request = server.next_line().await;
+        assert_eq!(request["player"], player, "{fmt}");
+        assert_eq!(request["vrchat_format_arg"], fmt);
     }
 }
 
@@ -442,7 +445,7 @@ async fn run_rejects_a_resolved_url_that_points_at_the_local_network() {
     assert!(log.contains("terminal_failure "), "{log}");
 }
 
-fn cmd() -> &'static Path {
+fn command() -> &'static Path {
     Path::new("cmd.exe")
 }
 
@@ -512,7 +515,7 @@ async fn fallback_logs_omit_child_payloads_and_preserve_stdout() {
 async fn og_run_collects_output_and_exit_code() {
     let dir = std::env::temp_dir();
     let run = og::run(
-        cmd(),
+        command(),
         &strings(&["/c", "echo hello& echo oops 1>&2& exit 3"]),
         &dir,
         Duration::from_secs(10),
@@ -530,7 +533,7 @@ async fn og_run_kills_the_tree_when_the_budget_runs_out() {
     let dir = std::env::temp_dir();
     let started = Instant::now();
     let run = og::run(
-        cmd(),
+        command(),
         &strings(&["/c", "ping -n 30 127.0.0.1 >nul"]),
         &dir,
         Duration::from_millis(500),

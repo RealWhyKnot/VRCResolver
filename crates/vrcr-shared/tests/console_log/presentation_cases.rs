@@ -11,33 +11,33 @@ fn row(status: VideoStatus, sentence: &str) -> String {
 
 #[test]
 fn playing_reports_delivered_quality_and_elapsed_seconds() {
-    let (ux, buf) = ux(Style::plain());
+    let (console, buffer) = console(Style::plain());
     let mut sample = outcome(ResolveStatus::Resolved);
     sample.height = Some(1080);
     sample.elapsed = Duration::from_millis(3200);
-    ux.resolve_outcome(&sample);
+    console.resolve_outcome(&sample);
     assert_eq!(
-        buf.text(),
+        buffer.text(),
         row(VideoStatus::Playing, "1080p, ready in 3.2s")
     );
 }
 
 #[test]
 fn playing_without_quality_omits_the_comma() {
-    let (ux, buf) = ux(Style::plain());
-    ux.resolve_outcome(&outcome(ResolveStatus::Local));
-    assert_eq!(buf.text(), row(VideoStatus::Playing, "ready in 1.2s"));
+    let (console, buffer) = console(Style::plain());
+    console.resolve_outcome(&outcome(ResolveStatus::Local));
+    assert_eq!(buffer.text(), row(VideoStatus::Playing, "ready in 1.2s"));
 }
 
 #[test]
 fn skipped_uses_the_sanitized_server_sentence_once() {
-    let (ux, buf) = ux(Style::plain());
-    ux.resolve_outcome(&Outcome {
+    let (console, buffer) = console(Style::plain());
+    console.resolve_outcome(&Outcome {
         public_message: Some("\x1b\x1b[31mThe\tvideo\n is private.\x1b[0m\u{2603}"),
         ..outcome(ResolveStatus::Fallback)
     });
     assert_eq!(
-        buf.text(),
+        buffer.text(),
         row(
             VideoStatus::Skipped,
             "The video is private. VRChat will try it on its own."
@@ -50,10 +50,10 @@ macro_rules! fallback_case {
         #[test]
         fn $name() {
             for message in [None, Some(""), Some(" \t")] {
-                let (ux, buf) = ux(Style::plain());
-                ux.skipped("youtube.com", $reason, message);
+                let (console, buffer) = console(Style::plain());
+                console.skipped("youtube.com", $reason, message);
                 assert_eq!(
-                    buf.text(),
+                    buffer.text(),
                     row(
                         VideoStatus::Skipped,
                         concat!($why, " VRChat will try it on its own.")
@@ -122,18 +122,18 @@ fn client_fallback_reasons_never_use_the_generic_server_sentence() {
 
 #[test]
 fn failed_resolves_remain_yellow_skipped_rows() {
-    let (ux, buf) = ux(Style {
+    let (console, buffer) = console(Style {
         color: true,
         unicode: false,
     });
-    ux.resolve_outcome(&Outcome {
+    console.resolve_outcome(&Outcome {
         reason: Some("client_deadline_exceeded"),
         ..outcome(ResolveStatus::Failed)
     });
-    assert!(buf.text().contains("\x1b[93mSkipped    "));
-    assert!(!buf.text().contains("Failed"));
+    assert!(buffer.text().contains("\x1b[93mSkipped    "));
+    assert!(!buffer.text().contains("Failed"));
     assert!(
-        buf.text().contains(
+        buffer.text().contains(
             "VRCResolver couldn't get this video in time. VRChat will try it on its own."
         )
     );
@@ -173,9 +173,9 @@ macro_rules! video_case {
     ($name:ident, $status:ident, $text:literal) => {
         #[test]
         fn $name() {
-            let (ux, buf) = ux(Style::plain());
-            ux.video(VideoStatus::$status, "youtube.com", $text);
-            assert_eq!(buf.text(), row(VideoStatus::$status, $text));
+            let (console, buffer) = console(Style::plain());
+            console.video(VideoStatus::$status, "youtube.com", $text);
+            assert_eq!(buffer.text(), row(VideoStatus::$status, $text));
         }
     };
 }
@@ -201,11 +201,11 @@ fn each_status_has_its_own_color_and_sentences_have_the_required_color() {
         (VideoStatus::Problem, Color::Yellow),
         (VideoStatus::Failed, Color::Red),
     ] {
-        let (ux, buf) = ux(Style {
+        let (console, buffer) = console(Style {
             color: true,
             unicode: true,
         });
-        ux.video(status, "youtube.com", "Sentence.");
+        console.video(status, "youtube.com", "Sentence.");
         let sentence_color = if status == VideoStatus::Playing {
             Color::Gray
         } else {
@@ -224,7 +224,7 @@ fn each_status_has_its_own_color_and_sentences_have_the_required_color() {
                 sentence_color.sgr()
             }
         );
-        assert_eq!(buf.text(), expected);
+        assert_eq!(buffer.text(), expected);
     }
 }
 
@@ -232,9 +232,9 @@ macro_rules! notice_case {
     ($name:ident, $color:ident, $text:literal) => {
         #[test]
         fn $name() {
-            let (ux, buf) = ux(Style::plain());
-            ux.notice(Color::$color, $text);
-            assert_eq!(buf.text(), concat!("12:34:56  ", $text, "\n"));
+            let (console, buffer) = console(Style::plain());
+            console.notice(Color::$color, $text);
+            assert_eq!(buffer.text(), concat!("12:34:56  ", $text, "\n"));
         }
     };
 }
@@ -274,11 +274,11 @@ notice_case!(
 
 #[test]
 fn resolver_health_notices() {
-    let (ux, buf) = ux(Style::plain());
-    ux.resolver_paused();
-    ux.resolver_restored();
+    let (console, buffer) = console(Style::plain());
+    console.resolver_paused();
+    console.resolver_restored();
     assert_eq!(
-        buf.text(),
+        buffer.text(),
         "12:34:56  Too many videos failed in a row. VRChat plays videos on its own until the server is back.\n12:34:56  VRCResolver is playing videos again.\n"
     );
 }
@@ -297,9 +297,9 @@ fn outage_durations_use_whole_seconds_minutes_and_hours() {
 fn banner_keeps_build_details_in_the_log() {
     let dir = TempDir::new().expect("valid console fixture");
     let log = Log::to_file(&dir.path().join("console.log"));
-    let (ux, buf) = ux(Style::plain());
-    ux.tee_to(log);
-    ux.banner(&Banner {
+    let (console, buffer) = console(Style::plain());
+    console.tee_to(log);
+    console.banner(&Banner {
         version: "2026.11.13",
         channel: None,
         sha: "abc123",
@@ -308,7 +308,7 @@ fn banner_keeps_build_details_in_the_log() {
         paths: &[("logs", "secret-path".to_owned())],
     });
     assert_eq!(
-        buf.text(),
+        buffer.text(),
         "VRCResolver 2026.11.13\nType help for commands.\nDebug build: timings and relay detail go to the log.\n\n"
     );
     let text = fs::read_to_string(dir.path().join("console.log")).expect("valid console fixture");
@@ -344,13 +344,15 @@ fn widths_preserve_all_sentence_characters_and_column_alignment() {
             ] {
                 let clean = vrcr_shared::logutil::public_message(&message);
                 let sentence = format!("{clean} VRChat will try it on its own.");
-                let (ux, buf) = ux(Style::plain());
-                ux.with_width(|| WIDTH.get()).resolve_outcome(&Outcome {
-                    host: &host,
-                    public_message: Some(&message),
-                    ..outcome(ResolveStatus::Fallback)
-                });
-                let text = buf.text();
+                let (console, buffer) = console(Style::plain());
+                console
+                    .with_width(|| WIDTH.get())
+                    .resolve_outcome(&Outcome {
+                        host: &host,
+                        public_message: Some(&message),
+                        ..outcome(ResolveStatus::Fallback)
+                    });
+                let text = buffer.text();
                 let lines: Vec<_> = text.lines().collect();
                 assert!(lines[0].starts_with("12:34:56  Skipped"));
                 assert_eq!(text.matches("12:34:56").count(), 1);
@@ -360,7 +362,7 @@ fn widths_preserve_all_sentence_characters_and_column_alignment() {
                 if narrow {
                     if lines[0] == "12:34:56  Skipped" {
                         assert!(
-                            lines[1].starts_with(&format!("{}{}", sp(10), displayed)),
+                            lines[1].starts_with(&format!("{}{}", spaces(10), displayed)),
                             "{text}"
                         );
                         let first = lines[1][10 + displayed.len()..].trim_start();
@@ -378,7 +380,7 @@ fn widths_preserve_all_sentence_characters_and_column_alignment() {
                     parts.extend(lines.iter().map(|line| &line[column..]));
                 }
                 for line in &lines[1..] {
-                    assert!(line.starts_with(&sp(column)), "{width:?}: {line:?}");
+                    assert!(line.starts_with(&spaces(column)), "{width:?}: {line:?}");
                 }
                 if width.is_some_and(|width| width >= 30) {
                     assert!(text.contains(&displayed), "{text}");
@@ -428,15 +430,15 @@ fn redirected_and_no_color_output_is_ascii_without_terminal_escapes() {
         Style::detect(true, None, None),
         Style::detect(false, Some("1"), None),
     ] {
-        let (ux, buf) = ux(style);
-        ux.video(
+        let (console, buffer) = console(style);
+        console.video(
             VideoStatus::Failed,
             "https://youtube.com/private?token=x",
             "\x1b[31mHello\x1b[0m \u{2603}\r\nworld.",
         );
-        assert_eq!(buf.text(), row(VideoStatus::Failed, "Hello world."));
-        assert!(buf.text().is_ascii());
-        assert!(!buf.text().contains('\x1b'));
+        assert_eq!(buffer.text(), row(VideoStatus::Failed, "Hello world."));
+        assert!(buffer.text().is_ascii());
+        assert!(!buffer.text().contains('\x1b'));
     }
 }
 
@@ -462,10 +464,11 @@ fn all_video_statuses_share_one_header_row_and_hanging_sentence_columns() {
             VideoStatus::Problem,
             VideoStatus::Failed,
         ] {
-            let (ux, buf) = ux(Style::plain());
-            ux.with_width(get_width)
+            let (console, buffer) = console(Style::plain());
+            console
+                .with_width(get_width)
                 .video(status, "youtube.com", sentence);
-            let text = buf.text();
+            let text = buffer.text();
             let lines: Vec<_> = text.lines().collect();
             if narrow {
                 assert_eq!(
@@ -486,7 +489,7 @@ fn all_video_statuses_share_one_header_row_and_hanging_sentence_columns() {
                         assert!(line.len() < width, "{text}");
                     }
                     if index > 0 {
-                        assert!(line.starts_with(&sp(column)), "{text}");
+                        assert!(line.starts_with(&spaces(column)), "{text}");
                     }
                     line[column..].split_whitespace()
                 })

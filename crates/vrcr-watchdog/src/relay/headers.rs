@@ -37,9 +37,9 @@ pub fn should_drop_response_header(name: &str) -> bool {
             .is_some_and(|part| part.eq_ignore_ascii_case("cf-"))
 }
 
-pub fn forward_request_headers(src: &HeaderMap) -> HeaderMap {
+pub fn forward_request_headers(source: &HeaderMap) -> HeaderMap {
     let mut out = HeaderMap::new();
-    for (name, value) in src {
+    for (name, value) in source {
         if SKIPPED_REQUEST_HEADERS.contains(&name.as_str()) {
             continue;
         }
@@ -76,11 +76,11 @@ pub struct CopiedHeaders {
     pub dropped: usize,
 }
 
-pub fn copy_response_headers(src: &HeaderMap, body_rewritten: bool) -> CopiedHeaders {
+pub fn copy_response_headers(source: &HeaderMap, body_rewritten: bool) -> CopiedHeaders {
     let mut headers = HeaderMap::new();
     let mut passed = 0;
     let mut dropped = 0;
-    for name in src.keys() {
+    for name in source.keys() {
         let key = name.as_str();
         if should_drop_response_header(key) {
             dropped += 1;
@@ -107,7 +107,7 @@ pub fn copy_response_headers(src: &HeaderMap, body_rewritten: bool) -> CopiedHea
             dropped += 1;
             continue;
         }
-        if let Ok(header) = HeaderValue::from_bytes(&join_values(src, name)) {
+        if let Ok(header) = HeaderValue::from_bytes(&join_values(source, name)) {
             headers.insert(name.clone(), header);
             passed += 1;
         }
@@ -119,9 +119,9 @@ pub fn copy_response_headers(src: &HeaderMap, body_rewritten: bool) -> CopiedHea
     }
 }
 
-fn join_values(src: &HeaderMap, name: &HeaderName) -> Vec<u8> {
+fn join_values(source: &HeaderMap, name: &HeaderName) -> Vec<u8> {
     let mut out = Vec::new();
-    for (index, header) in src.get_all(name).iter().enumerate() {
+    for (index, header) in source.get_all(name).iter().enumerate() {
         if index > 0 {
             out.extend_from_slice(b", ");
         }
@@ -130,20 +130,22 @@ fn join_values(src: &HeaderMap, name: &HeaderName) -> Vec<u8> {
     out
 }
 
-pub fn first_header(src: &HeaderMap, name: &str) -> Option<String> {
-    src.get(name)
+pub fn first_header(source: &HeaderMap, name: &str) -> Option<String> {
+    source
+        .get(name)
         .and_then(|header| header.to_str().ok())
         .map(str::to_owned)
 }
 
-pub fn long_header(src: &HeaderMap, name: &str) -> i64 {
-    first_header(src, name)
+pub fn long_header(source: &HeaderMap, name: &str) -> i64 {
+    first_header(source, name)
         .and_then(|value| value.trim().parse::<i64>().ok())
         .unwrap_or(-1)
 }
 
-pub fn content_length(src: &HeaderMap) -> Option<u64> {
-    src.get(CONTENT_LENGTH)
+pub fn content_length(source: &HeaderMap) -> Option<u64> {
+    source
+        .get(CONTENT_LENGTH)
         .and_then(|header| header.to_str().ok())
         .and_then(|value| value.trim().parse::<u64>().ok())
 }

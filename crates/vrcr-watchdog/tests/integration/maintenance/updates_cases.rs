@@ -214,8 +214,8 @@ fn update_announcement_uses_the_release_tag_and_keeps_the_log_detail() {
         panic!("newer release");
     };
     assert_eq!(release.tag, "v2.0-rc");
-    let (ux, out) = capture_ux();
-    release.announce(&ux);
+    let (console, out) = capture_console();
+    release.announce(&console);
     assert_eq!(
         out.text(),
         "  Version 2.0-rc is available. Type update to install it.\n"
@@ -228,13 +228,13 @@ fn update_announcement_uses_the_release_tag_and_keeps_the_log_detail() {
 #[test]
 fn updater_command_carries_the_request_env() {
     let install = std::env::temp_dir().join("vrcresolver");
-    let cmd = update::updater_command(&install);
+    let command = update::updater_command(&install);
     assert_eq!(
-        Path::new(cmd.get_program()),
+        Path::new(command.get_program()),
         install.join("vrcresolver.Updater.exe")
     );
-    assert_eq!(cmd.get_current_dir(), Some(install.as_path()));
-    let env: Vec<_> = cmd.get_envs().collect();
+    assert_eq!(command.get_current_dir(), Some(install.as_path()));
+    let env: Vec<_> = command.get_envs().collect();
     assert_eq!(
         env,
         vec![(
@@ -259,8 +259,8 @@ fn start_update_reports_missing_failed_and_started() {
     let spawned = Arc::new(Mutex::new(None));
     let slot = std::sync::Arc::clone(&spawned);
     assert_eq!(
-        gate.start(dir.path(), move |cmd, _| {
-            *lock(&slot) = Some(cmd.get_program().to_owned());
+        gate.start(dir.path(), move |command, _| {
+            *lock(&slot) = Some(command.get_program().to_owned());
             Ok(())
         }),
         UpdateStart::Started
@@ -304,8 +304,12 @@ fn staged_updater_replaces_the_stale_one() {
         .unwrap_or_else(|error| panic!("{error}"));
     fs::write(root.join("vrcresolver.Updater.next.exe"), "NEW")
         .unwrap_or_else(|error| panic!("{error}"));
-    let (ux, out) = capture_ux();
-    assert!(update::apply_staged_updater(root, &ux, &Log::disabled()));
+    let (console, out) = capture_console();
+    assert!(update::apply_staged_updater(
+        root,
+        &console,
+        &Log::disabled()
+    ));
     assert_eq!(
         fs::read_to_string(root.join("vrcresolver.Updater.exe")).unwrap_or_default(),
         "NEW"
@@ -325,10 +329,10 @@ fn staged_updater_installs_when_no_updater_exists_yet() {
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     fs::write(dir.path().join("vrcresolver.Updater.next.exe"), "NEW")
         .unwrap_or_else(|error| panic!("{error}"));
-    let (ux, _) = capture_ux();
+    let (console, _) = capture_console();
     assert!(update::apply_staged_updater(
         dir.path(),
-        &ux,
+        &console,
         &Log::disabled()
     ));
     assert_eq!(
@@ -347,8 +351,12 @@ fn staged_updater_ignores_pre_rename_names_and_noops_without_a_stage() {
         .unwrap_or_else(|error| panic!("{error}"));
     fs::write(root.join("vrcresolver.Updater.exe"), "OLD")
         .unwrap_or_else(|error| panic!("{error}"));
-    let (ux, _) = capture_ux();
-    assert!(!update::apply_staged_updater(root, &ux, &Log::disabled()));
+    let (console, _) = capture_console();
+    assert!(!update::apply_staged_updater(
+        root,
+        &console,
+        &Log::disabled()
+    ));
     assert_eq!(
         fs::read_to_string(root.join("WKVRCProxy.Updater.exe")).unwrap_or_default(),
         "OLD-REAL-UPDATER"
@@ -375,8 +383,8 @@ fn staged_updater_keeps_the_old_one_when_the_stage_cannot_move_in() {
         .open(root.join("vrcresolver.Updater.next.exe"))
         .unwrap_or_else(|error| panic!("{error}"));
     let log_path = root.join("w.log");
-    let (ux, out) = capture_ux();
-    let applied = update::apply_staged_updater(root, &ux, &Log::to_file(&log_path));
+    let (console, out) = capture_console();
+    let applied = update::apply_staged_updater(root, &console, &Log::to_file(&log_path));
     drop(held);
     assert!(!applied);
     assert_eq!(

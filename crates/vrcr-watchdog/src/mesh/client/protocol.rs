@@ -74,19 +74,21 @@ impl Inner {
         if id.is_empty() {
             return false;
         }
-        let cid = lock(&self.inflight_cids).remove(id);
-        if resolved && let (Some(cid), Some(url)) = (cid.as_deref(), resolved_url) {
-            self.remember_resolved_url_cid(url, cid);
+        let correlation_id = lock(&self.inflight_correlation_ids).remove(id);
+        if resolved
+            && let (Some(correlation_id), Some(url)) = (correlation_id.as_deref(), resolved_url)
+        {
+            self.remember_resolved_url_correlation_id(url, correlation_id);
         }
         let mut sink = lock(&self.pending);
-        let Some(tx) = sink.remove(id) else {
+        let Some(sender) = sink.remove(id) else {
             return false;
         };
         drop(sink);
         if resolved {
             self.reconnect_attempt.store(0, Ordering::SeqCst);
         }
-        let _ = tx.send(result);
+        let _ = sender.send(result);
         true
     }
 
@@ -124,7 +126,7 @@ impl Inner {
             Ok(value) => value,
             Err(error) => {
                 if let Some(count) = self.parse_failure_count("json") {
-                    self.ux.log_warn(
+                    self.console.log_warn(
                         Component::Mesh,
                         &format!(
                             "frame parse failed (json x{count} in last min): {:?} line={} column={} bytes={}",
@@ -195,7 +197,7 @@ impl Inner {
             action::PROTOCOL_ERROR => self.on_protocol_error(&root),
             action::PONG => *lock(&self.last_pong) = Some(Self::now()),
             action::PING => self.send_pong(link).await,
-            other => self.ux.log_warn(
+            other => self.console.log_warn(
                 Component::Mesh,
                 &format!(
                     "unknown action -- discarding: {}",
@@ -209,7 +211,7 @@ impl Inner {
         let welcome: WelcomeFrame = match serde_json::from_slice(payload) {
             Ok(welcome_frame) => welcome_frame,
             Err(error) => {
-                self.ux.log_warn(
+                self.console.log_warn(
                     Component::Mesh,
                     &format!(
                         "welcome parse failed -- assuming v1 server: {:?} line={} column={} bytes={}",
@@ -254,7 +256,7 @@ impl Inner {
             "[mesh][v3.1] negotiated_format={negotiated_format} isMsgpack={is_msgpack}"
         ));
         if welcome.features.is_none() {
-            self.ux
+            self.console
                 .log_warn(Component::Mesh, "welcome missing required field: features");
         }
         self.apply_first_party(
@@ -267,7 +269,7 @@ impl Inner {
             Some(fields) if !fields.is_empty() => format!("[{}]", fields.join(",")),
             _ => "[]".to_owned(),
         };
-        self.ux.log_write(
+        self.console.log_write(
             Component::Mesh,
             &format!(
                 "welcome node={} v={} (negotiated={negotiated}) server={} yt-dlp={} warp_active={} features={}",
@@ -297,7 +299,7 @@ impl Inner {
             (guard.is_v3, guard.current_host.clone())
         };
         if !is_v3 {
-            self.ux.log_warn(
+            self.console.log_warn(
                 Component::Mesh,
                 "welcome_cached received on non-v3 connection -- protocol error, reconnecting",
             );
@@ -307,7 +309,7 @@ impl Inner {
         let cached: WelcomeCachedFrame = match serde_json::from_slice(payload) {
             Ok(cached_frame) => cached_frame,
             Err(error) => {
-                self.ux.log_warn(
+                self.console.log_warn(
                     Component::Mesh,
                     &format!(
                         "welcome_cached parse failed: {:?} line={} column={} bytes={}",
@@ -329,7 +331,7 @@ impl Inner {
         };
         let Some(entry) = self.welcome_cache.get(&host) else {
             self.welcome_cache.invalidate(&host);
-            self.ux.log_warn(
+            self.console.log_warn(
                 Component::Mesh,
                 "welcome_cached but local entry missing -- invalidating + reconnecting",
             );
@@ -377,14 +379,14 @@ impl Inner {
         let limited_id = frames::str_field(root, "id").filter(|text| !text.is_empty());
         let retry_after = frames::i32_field(root, wire::field::RETRY_AFTER_SECONDS).unwrap_or(0);
         let cooldown = retry_after.clamp(1, MAX_RATE_LIMIT_COOLDOWN_SECONDS);
-        self.ux.log_warn(
+        self.console.log_warn(
             Component::Mesh,
             &format!(
                 "server rate-limited {} -- pausing for {cooldown}s",
                 sanitize_for_console(mesh_action, 32)
             ),
         );
-        self.ux.notice(
+        self.console.notice(
             vrcr_shared::console::Color::Yellow,
             &format!("The server asked VRCResolver to slow down. Waiting {cooldown}s."),
         );
@@ -395,7 +397,7 @@ impl Inner {
         *lock(&self.rate_limited_until) = Some(Self::now() + Duration::from_secs(secs));
         match limited_id {
             Some(id) => {
-                lock(&self.inflight_cids).remove(id);
+                lock(&self.inflight_correlation_ids).remove(id);
                 self.complete(id, frames::fallback_result(id, fallback::RATE_LIMITED));
             }
             None => self.fail_all_pending(fallback::RATE_LIMITED),
@@ -416,10 +418,11 @@ impl Inner {
         if let Some(id) = id {
             let _ = write!(line, " id={}", sanitize_for_console(id, 32));
         }
-        self.ux.log_warn(Component::Mesh, &line);
-        self.ux.event(vrcr_shared::console::Notice::ProtocolError);
+        self.console.log_warn(Component::Mesh, &line);
+        self.console
+            .event(vrcr_shared::console::Notice::ProtocolError);
         if let Some(id) = id.filter(|text| !text.is_empty()) {
-            lock(&self.inflight_cids).remove(id);
+            lock(&self.inflight_correlation_ids).remove(id);
             self.complete(id, frames::fallback_result(id, fallback::PROTOCOL_ERROR));
         }
     }
@@ -434,7 +437,7 @@ impl Inner {
             Err(detail) => {
                 let key = format!("binary:{}", detail.split(':').next().unwrap_or_default());
                 if let Some(count) = self.parse_failure_count(&key) {
-                    self.ux.log_warn(
+                    self.console.log_warn(
                         Component::Mesh,
                         &format!(
                             "binary frame parse failed ({key} x{count} in last min): {} bytes={}",
@@ -447,47 +450,47 @@ impl Inner {
             }
         };
         match frame {
-            BinaryFrame::Resolved(resp) => {
-                if resp.id.is_empty() {
+            BinaryFrame::Resolved(response) => {
+                if response.id.is_empty() {
                     return;
                 }
-                if let Some(bytes) = resp.bytes_estimate {
+                if let Some(bytes) = response.bytes_estimate {
                     self.stats.record_bytes_estimate(bytes);
                 }
                 let result = MeshResult {
-                    frame: json_frame(&resp),
+                    frame: json_frame(&response),
                     action: action::RESOLVED.to_owned(),
                     reason: None,
                     retry_after_ms: None,
                 };
-                let url = resp.url.as_deref().filter(|url| !url.is_empty());
-                self.finish_resolve(&resp.id, url, true, result);
+                let url = response.url.as_deref().filter(|url| !url.is_empty());
+                self.finish_resolve(&response.id, url, true, result);
             }
-            BinaryFrame::FallbackNative(resp) => {
-                if resp.id.is_empty() {
+            BinaryFrame::FallbackNative(response) => {
+                if response.id.is_empty() {
                     return;
                 }
                 self.log.line(&frames::fallback_native_line(
-                    &resp.id,
-                    resp.reason.as_deref(),
+                    &response.id,
+                    response.reason.as_deref(),
                 ));
                 let result = MeshResult {
-                    frame: json_frame(&resp),
+                    frame: json_frame(&response),
                     action: action::FALLBACK_NATIVE.to_owned(),
-                    reason: resp.reason.clone(),
-                    retry_after_ms: resp.retry_after_ms,
+                    reason: response.reason.clone(),
+                    retry_after_ms: response.retry_after_ms,
                 };
-                if !self.finish_resolve(&resp.id, None, false, result) {
+                if !self.finish_resolve(&response.id, None, false, result) {
                     self.notify_revocation(&Revocation {
-                        request_id: resp.id.clone(),
-                        correlation_id: resp
+                        request_id: response.id.clone(),
+                        correlation_id: response
                             .extra
                             .get(frames::CORRELATION_ID)
                             .and_then(Value::as_str)
                             .filter(|text| !text.is_empty())
                             .map(str::to_owned),
-                        url: resp.url.filter(|url| !url.is_empty()),
-                        reason: resp.reason,
+                        url: response.url.filter(|url| !url.is_empty()),
+                        reason: response.reason,
                     });
                 }
             }
@@ -509,14 +512,14 @@ impl Inner {
             BinaryFrame::Other(name)
                 if name == action::PROTOCOL_ERROR || name == action::RATE_LIMITED =>
             {
-                self.ux.log_warn(
+                self.console.log_warn(
                     Component::Mesh,
                     &format!(
                         "{name} received via binary path (server should send as Text per v3.1 spec)"
                     ),
                 );
             }
-            BinaryFrame::Other(name) => self.ux.log_warn(
+            BinaryFrame::Other(name) => self.console.log_warn(
                 Component::Mesh,
                 &format!(
                     "unknown binary action -- discarding: {}",

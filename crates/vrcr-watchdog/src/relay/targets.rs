@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Mutex;
 
 use url::Url;
-use vrcr_shared::b64;
+use vrcr_shared::base64_url;
 use vrcr_shared::first_party::FirstPartyPolicy;
 
 use super::{hls, security};
@@ -63,7 +63,7 @@ impl TargetResolver {
             });
         }
         if let Some(param) = target_param.filter(|part| !part.is_empty()) {
-            let mut url = b64::decode(param).unwrap_or_default();
+            let mut url = base64_url::decode(param).unwrap_or_default();
             if let Ok(mut parsed) = Url::parse(&url) {
                 forward_hls_directives(&mut parsed, query);
                 url = parsed.to_string();
@@ -214,7 +214,7 @@ pub fn is_play_path(path: &str) -> bool {
 }
 
 pub fn encode_target_param(url: &str) -> String {
-    b64::encode(url)
+    base64_url::encode(url)
 }
 
 fn starts_with_ignore_case(text: &str, prefix: &str) -> bool {

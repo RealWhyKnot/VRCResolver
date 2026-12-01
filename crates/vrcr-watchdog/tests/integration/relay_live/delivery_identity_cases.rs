@@ -6,7 +6,7 @@ use vrcr_shared::wire::{Player, action, feature, feedback, og_reason};
 use vrcr_watchdog::emitted::EmittedUrls;
 use vrcr_watchdog::ipc::Ipc;
 use vrcr_watchdog::mesh::MeshClient;
-use vrcr_watchdog::monitoring::vrclog::{MonitorDeps, VrcLogMonitor};
+use vrcr_watchdog::monitoring::vrclog::{MonitorDependencies, VrcLogMonitor};
 use vrcr_watchdog::og_hint::OgFallbackHint;
 use vrcr_watchdog::resolve_cache::ResolveCache;
 
@@ -30,9 +30,9 @@ async fn playback_contract_avpro_session_owns_attribution_and_recovery() {
         .to_string()
     });
     let delivered = target.clone();
-    options.on_resolve = handler(move |conn, id| {
+    options.on_resolve = handler(move |connection, id| {
         let response = json!({"action": action::RESOLVED, "id": id, "url": delivered});
-        async move { conn.text(response.to_string()) }
+        async move { connection.text(response.to_string()) }
     });
     let ws = Server::start(options).await;
     let fixture = client_for(&ws, |_| {});
@@ -54,13 +54,13 @@ async fn playback_contract_avpro_session_owns_attribution_and_recovery() {
     let emitted = Arc::new(EmittedUrls::default());
     let upstream = ReqwestUpstream::with_overrides(tls(), &[("us1.vrcresolver.com", origin.addr)])
         .expect("TCP upstream");
-    let (mut dependencies, stats, _) = deps(Arc::new(upstream), &fixture.out);
+    let (mut dependencies, stats, _) = dependencies(Arc::new(upstream), &fixture.out);
     dependencies.policy = mesh.first_party();
     let relay = RelayServer::start(RelayConfig::http(0), dependencies)
         .await
         .expect("relay");
     let ipc = Arc::new(
-        Ipc::builder(Arc::clone(&mesh), fixture.out.ux(), Log::disabled())
+        Ipc::builder(Arc::clone(&mesh), fixture.out.console(), Log::disabled())
             .cache(Arc::clone(&cache))
             .og_hint(Arc::clone(&hint))
             .emitted(Arc::clone(&emitted))
@@ -98,7 +98,7 @@ async fn playback_contract_avpro_session_owns_attribution_and_recovery() {
     .expect("gateway");
     let url = Url::parse(&gateway).expect("gateway URL");
     let request = &url[url::Position::BeforePath..url::Position::AfterQuery];
-    let mut player = Conn::open(relay.port()).await;
+    let mut player = Connection::open(relay.port()).await;
     let reply = player.get(request).await;
     assert_eq!(
         (reply.status, reply.complete, reply.body.len()),
@@ -106,17 +106,17 @@ async fn playback_contract_avpro_session_owns_attribution_and_recovery() {
     );
     let attributed = stats.playback.source_for_path(url.path());
 
-    let mut monitor_deps = MonitorDeps::new(
+    let mut monitor_dependencies = MonitorDependencies::new(
         Arc::<MeshClient>::clone(&mesh),
         mesh.first_party(),
-        fixture.out.ux(),
+        fixture.out.console(),
         Log::disabled(),
     );
-    monitor_deps.cache = Some(Arc::clone(&cache));
-    monitor_deps.og_hint = Some(Arc::clone(&hint));
-    monitor_deps.emitted = Some(emitted);
-    monitor_deps.stats = Some(stats);
-    let mut monitor = VrcLogMonitor::new(monitor_deps, fixture.dir.path().join("VRChat"));
+    monitor_dependencies.cache = Some(Arc::clone(&cache));
+    monitor_dependencies.og_hint = Some(Arc::clone(&hint));
+    monitor_dependencies.emitted = Some(emitted);
+    monitor_dependencies.stats = Some(stats);
+    let mut monitor = VrcLogMonitor::new(monitor_dependencies, fixture.dir.path().join("VRChat"));
     let now = SystemTime::now();
     monitor.process_text(
         &format!("[AVProVideo] Opening {gateway}\n[ProTV] Video Error: PlayerError {gateway}\n"),
@@ -180,12 +180,12 @@ async fn playback_contract_first_party_unity_delivery_arms_native() {
     let mesh = Arc::new(fixture.client.clone());
     let hint = Arc::new(OgFallbackHint::default());
     let emitted = Arc::new(EmittedUrls::default());
-    let (_, stats, _) = deps(
+    let (_, stats, _) = dependencies(
         Arc::new(ReqwestUpstream::with_overrides(tls(), &[]).expect("upstream")),
         &fixture.out,
     );
     let ipc = Arc::new(
-        Ipc::builder(Arc::clone(&mesh), fixture.out.ux(), Log::disabled())
+        Ipc::builder(Arc::clone(&mesh), fixture.out.console(), Log::disabled())
             .og_hint(Arc::clone(&hint))
             .emitted(Arc::clone(&emitted))
             .first_party(mesh.first_party())
@@ -207,16 +207,16 @@ async fn playback_contract_first_party_unity_delivery_arms_native() {
         "http",
     )
     .expect("gateway");
-    let mut monitor_deps = MonitorDeps::new(
+    let mut monitor_dependencies = MonitorDependencies::new(
         Arc::<MeshClient>::clone(&mesh),
         mesh.first_party(),
-        fixture.out.ux(),
+        fixture.out.console(),
         Log::disabled(),
     );
-    monitor_deps.og_hint = Some(Arc::clone(&hint));
-    monitor_deps.emitted = Some(emitted);
-    monitor_deps.stats = Some(stats);
-    let mut monitor = VrcLogMonitor::new(monitor_deps, fixture.dir.path().join("VRChat"));
+    monitor_dependencies.og_hint = Some(Arc::clone(&hint));
+    monitor_dependencies.emitted = Some(emitted);
+    monitor_dependencies.stats = Some(stats);
+    let mut monitor = VrcLogMonitor::new(monitor_dependencies, fixture.dir.path().join("VRChat"));
     monitor.process_text(
         &format!("[VideoTXL] Video error event: PlayerError {gateway}\n"),
         SystemTime::now(),

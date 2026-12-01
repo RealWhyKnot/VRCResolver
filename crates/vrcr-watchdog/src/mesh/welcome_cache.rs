@@ -136,16 +136,16 @@ impl WelcomeCache {
     }
 
     fn save_file(&self, file: &CacheFile) {
-        let tmp = sibling(&self.path, ".new");
+        let temporary_directory = sibling(&self.path, ".new");
         let written = self
             .path
             .parent()
             .map_or(Ok(()), fs::create_dir_all)
             .and_then(|()| serde_json::to_vec(file).map_err(std::io::Error::other))
-            .and_then(|bytes| fs::write(&tmp, bytes))
-            .and_then(|()| fs::rename(&tmp, &self.path));
+            .and_then(|bytes| fs::write(&temporary_directory, bytes))
+            .and_then(|()| fs::rename(&temporary_directory, &self.path));
         if written.is_err() {
-            let _ = fs::remove_file(&tmp);
+            let _ = fs::remove_file(&temporary_directory);
         }
     }
 }

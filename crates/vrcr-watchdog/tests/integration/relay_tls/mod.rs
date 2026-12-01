@@ -13,12 +13,12 @@ use rustls::pki_types::ServerName;
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
-use vrcr_shared::console::Ux;
+use vrcr_shared::console::Console;
 use vrcr_shared::first_party::FirstPartyPolicy;
 use vrcr_shared::log::Log;
 use vrcr_shared::win::{Elevated, MachineStore};
 use vrcr_watchdog::clock;
-use vrcr_watchdog::relay::server::RelayDeps;
+use vrcr_watchdog::relay::server::RelayDependencies;
 use vrcr_watchdog::relay::tls::{
     self, BOOTSTRAP_ARG, CERT_FILE, ChildPaths, KEY_FILE, LEGACY_PFX_FILE, LEGACY_PORTS_FILE,
     RelayTls, TlsHost,
@@ -38,9 +38,9 @@ fn now() -> SystemTime {
     SystemTime::UNIX_EPOCH + Duration::from_secs(NOW)
 }
 
-fn capture_ux() -> (Ux, Capture) {
+fn capture_console() -> (Console, Capture) {
     let out = Capture::default();
-    (out.ux(), out)
+    (out.console(), out)
 }
 
 fn custom_cert(cn: &str, sans: &[&str], ca: bool, eku: ExtendedKeyUsagePurpose) -> Vec<u8> {
@@ -186,8 +186,8 @@ impl TlsHost for FakeHost {
         match self.behaviour {
             Behaviour::RunChild => {
                 let parts: Vec<String> = args.split(' ').skip(1).map(str::to_owned).collect();
-                let (ux, _) = capture_ux();
-                let code = tls::run_bootstrap(&parts, self, &self.paths, &ux, self.child_now);
+                let (console, _) = capture_console();
+                let code = tls::run_bootstrap(&parts, self, &self.paths, &console, self.child_now);
                 Elevated::Exited(u32::try_from(code).unwrap_or(99))
             }
             Behaviour::ExitOkWithoutTrust => Elevated::Exited(0),
@@ -210,9 +210,9 @@ impl TlsHost for FakeHost {
 }
 
 fn manager<'a>(host: &'a FakeHost, clock: &ManualClock) -> (RelayTls<'a>, Capture) {
-    let (ux, out) = capture_ux();
+    let (console, out) = capture_console();
     (
-        RelayTls::new(host, &host.paths.state_dir, ux, clock.now()),
+        RelayTls::new(host, &host.paths.state_dir, console, clock.now()),
         out,
     )
 }

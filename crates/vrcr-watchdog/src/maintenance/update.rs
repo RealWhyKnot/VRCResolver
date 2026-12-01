@@ -9,7 +9,7 @@ use std::thread;
 use std::time::Duration;
 
 use serde_json::Value;
-use vrcr_shared::console::{Component, Ux};
+use vrcr_shared::console::{Component, Console};
 use vrcr_shared::log::Log;
 use vrcr_shared::release::pick_highest_entry;
 
@@ -45,9 +45,10 @@ pub enum CheckOutcome {
 }
 
 fn release_of(entry: &Value) -> Option<Release> {
-    let obj = entry.as_object()?;
+    let object = entry.as_object()?;
     let text = |key: &str| {
-        obj.get(key)
+        object
+            .get(key)
             .and_then(Value::as_str)
             .unwrap_or_default()
             .to_owned()
@@ -57,7 +58,7 @@ fn release_of(entry: &Value) -> Option<Release> {
         tag: text("tag_name"),
         html_url: text("html_url"),
         body: (!body.is_empty()).then_some(body),
-        prerelease: obj.get("prerelease") == Some(&Value::Bool(true)),
+        prerelease: object.get("prerelease") == Some(&Value::Bool(true)),
     })
 }
 
@@ -98,9 +99,9 @@ impl Release {
         release_tag_url(&self.tag).unwrap_or_else(releases_page_url)
     }
 
-    pub fn announce(&self, ux: &Ux) {
-        ux.log_success(Component::Update, &self.log_message());
-        ux.notice(
+    pub fn announce(&self, console: &Console) {
+        console.log_success(Component::Update, &self.log_message());
+        console.notice(
             vrcr_shared::console::Color::White,
             &format!(
                 "Version {} is available. Type update to install it.",
@@ -158,16 +159,16 @@ pub fn github_client(local: &str) -> Result<reqwest::Client, String> {
 
 async fn github_get(url: &'static str, local: String) -> Option<String> {
     let client = github_client(&local).ok()?;
-    let resp = client
+    let response = client
         .get(url)
         .header(reqwest::header::ACCEPT, "application/vnd.github+json")
         .send()
         .await
         .ok()?;
-    if !resp.status().is_success() {
+    if !response.status().is_success() {
         return None;
     }
-    resp.text().await.ok()
+    response.text().await.ok()
 }
 
 pub fn start_background_check(
@@ -200,9 +201,11 @@ pub fn start_manual_check(prompter: &Prompter, runtime: &tokio::runtime::Handle)
 }
 
 pub fn updater_command(install_dir: &Path) -> Command {
-    let mut cmd = Command::new(install_dir.join(UPDATER_EXE));
-    cmd.current_dir(install_dir).env(UPDATE_REQUESTED_ENV, "1");
-    cmd
+    let mut command = Command::new(install_dir.join(UPDATER_EXE));
+    command
+        .current_dir(install_dir)
+        .env(UPDATE_REQUESTED_ENV, "1");
+    command
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -256,8 +259,8 @@ impl UpdateGate {
     }
 }
 
-pub fn spawn_detached(mut cmd: Command, ticket: UpdateTicket) -> io::Result<()> {
-    let mut child = cmd.spawn()?;
+pub fn spawn_detached(mut command: Command, ticket: UpdateTicket) -> io::Result<()> {
+    let mut child = command.spawn()?;
     drop(
         thread::Builder::new()
             .name("updater-wait".to_owned())
@@ -269,10 +272,10 @@ pub fn spawn_detached(mut cmd: Command, ticket: UpdateTicket) -> io::Result<()> 
     Ok(())
 }
 
-fn move_with_retry(src: &Path, dst: &Path) -> io::Result<()> {
+fn move_with_retry(source: &Path, destination: &Path) -> io::Result<()> {
     let mut attempt = 1;
     loop {
-        match fs::rename(src, dst) {
+        match fs::rename(source, destination) {
             Ok(()) => return Ok(()),
             Err(error) if attempt >= MOVE_RETRIES => return Err(error),
             Err(_) => {
@@ -287,7 +290,7 @@ fn apply_pair(
     install_dir: &Path,
     staged_name: &str,
     target_name: &str,
-    ux: &Ux,
+    console: &Console,
     log: &Log,
 ) -> bool {
     let staged = install_dir.join(staged_name);
@@ -313,7 +316,7 @@ fn apply_pair(
             if backup.is_file() {
                 let _ = fs::remove_file(&backup);
             }
-            ux.log_success(Component::Update, "updater refreshed for future updates.");
+            console.log_success(Component::Update, "updater refreshed for future updates.");
             true
         }
         Err(error) => {
@@ -324,7 +327,7 @@ fn apply_pair(
                 "[update] staged updater repair failed: {:?}: {error}",
                 error.kind()
             ));
-            ux.log_warn(
+            console.log_warn(
                 Component::Update,
                 "could not refresh updater yet; it will retry on next launch.",
             );
@@ -333,10 +336,10 @@ fn apply_pair(
     }
 }
 
-pub fn apply_staged_updater(install_dir: &Path, ux: &Ux, log: &Log) -> bool {
+pub fn apply_staged_updater(install_dir: &Path, console: &Console, log: &Log) -> bool {
     let mut applied = false;
     for (staged, target) in STAGED_UPDATER_PAIRS {
-        if apply_pair(install_dir, staged, target, ux, log) {
+        if apply_pair(install_dir, staged, target, console, log) {
             applied = true;
         }
     }

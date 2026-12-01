@@ -65,14 +65,14 @@ fn check_complete(path: &Path) -> Option<bool> {
     Some(find(&tail, PYINSTALLER_COOKIE))
 }
 
-fn read_at<const N: usize>(file: &mut File, length: u64, offset: u64) -> Option<[u8; N]> {
-    if offset.checked_add(u64::try_from(N).ok()?)? > length {
+fn read_at<const SIZE: usize>(file: &mut File, length: u64, offset: u64) -> Option<[u8; SIZE]> {
+    if offset.checked_add(u64::try_from(SIZE).ok()?)? > length {
         return None;
     }
-    let mut buf = [0u8; N];
+    let mut buffer = [0u8; SIZE];
     file.seek(SeekFrom::Start(offset)).ok()?;
-    file.read_exact(&mut buf).ok()?;
-    Some(buf)
+    file.read_exact(&mut buffer).ok()?;
+    Some(buffer)
 }
 
 pub fn classify(path: &Path, known_hashes: Option<&Path>) -> WrapperKind {
@@ -123,13 +123,13 @@ pub fn contains_marker(path: &Path) -> bool {
 pub fn sha256_hex(path: &Path) -> Option<String> {
     let mut file = File::open(path).ok()?;
     let mut hasher = Sha256::new();
-    let mut buf = vec![0u8; 64 * 1024];
+    let mut buffer = vec![0u8; 64 * 1024];
     loop {
-        let count = file.read(&mut buf).ok()?;
+        let count = file.read(&mut buffer).ok()?;
         if count == 0 {
             break;
         }
-        hasher.update(&buf[..count]);
+        hasher.update(&buffer[..count]);
     }
     Some(hex::encode(hasher.finalize()))
 }
@@ -179,12 +179,19 @@ pub mod version {
             .collect()
     }
 
-    fn query_raw<'a>(block: &'a [u8], sub: &str) -> Option<&'a [u8]> {
-        let sub = wide(sub);
+    fn query_raw<'a>(block: &'a [u8], query_path: &str) -> Option<&'a [u8]> {
+        let wide_query = wide(query_path);
         let mut ptr: *mut c_void = std::ptr::null_mut();
         let mut len: u32 = 0;
-        // SAFETY: block came from GetFileVersionInfoW, sub is NUL-terminated, and both outputs are writable.
-        let ok = unsafe { VerQueryValueW(block.as_ptr().cast(), sub.as_ptr(), &mut ptr, &mut len) };
+        // SAFETY: block came from GetFileVersionInfoW, the query path is NUL-terminated, and both outputs are writable.
+        let ok = unsafe {
+            VerQueryValueW(
+                block.as_ptr().cast(),
+                wide_query.as_ptr(),
+                &mut ptr,
+                &mut len,
+            )
+        };
         if ok == 0 || ptr.is_null() {
             return None;
         }
@@ -200,8 +207,8 @@ pub mod version {
         }
     }
 
-    fn query_string(block: &[u8], lang: &str, key: &str) -> Option<String> {
-        let raw = query_raw(block, &format!("\\StringFileInfo\\{lang}\\{key}"))?;
+    fn query_string(block: &[u8], language: &str, key: &str) -> Option<String> {
+        let raw = query_raw(block, &format!("\\StringFileInfo\\{language}\\{key}"))?;
         let units: Vec<u16> = raw
             .as_chunks::<2>()
             .0
@@ -215,20 +222,27 @@ pub mod version {
 
     fn languages(block: &[u8]) -> Vec<String> {
         let mut out = Vec::new();
-        let sub = wide("\\VarFileInfo\\Translation");
+        let wide_query = wide("\\VarFileInfo\\Translation");
         let mut ptr: *mut c_void = std::ptr::null_mut();
         let mut len: u32 = 0;
-        // SAFETY: block came from GetFileVersionInfoW, sub is NUL-terminated, and both outputs are writable.
-        let ok = unsafe { VerQueryValueW(block.as_ptr().cast(), sub.as_ptr(), &mut ptr, &mut len) };
+        // SAFETY: block came from GetFileVersionInfoW, the query path is NUL-terminated, and both outputs are writable.
+        let ok = unsafe {
+            VerQueryValueW(
+                block.as_ptr().cast(),
+                wide_query.as_ptr(),
+                &mut ptr,
+                &mut len,
+            )
+        };
         if ok != 0
             && !ptr.is_null()
             && let Ok(length) = usize::try_from(len)
             && let Some(raw) = returned_bytes(block, ptr.addr(), Some(length))
         {
-            for [lang_low, lang_high, page_low, page_high] in raw.as_chunks::<4>().0 {
-                let lang = u16::from_le_bytes([*lang_low, *lang_high]);
-                let cp = u16::from_le_bytes([*page_low, *page_high]);
-                out.push(format!("{lang:04X}{cp:04X}"));
+            for [language_low, language_high, page_low, page_high] in raw.as_chunks::<4>().0 {
+                let language = u16::from_le_bytes([*language_low, *language_high]);
+                let code_page = u16::from_le_bytes([*page_low, *page_high]);
+                out.push(format!("{language:04X}{code_page:04X}"));
             }
         }
         for fallback in ["040904B0", "040904E4", "04090000"] {

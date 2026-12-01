@@ -130,17 +130,17 @@ impl Store {
         {
             fs::create_dir_all(dir)?;
         }
-        let mut tmp = self.path.as_os_str().to_owned();
-        tmp.push(".new");
+        let mut temporary_directory = self.path.as_os_str().to_owned();
+        temporary_directory.push(".new");
         let preferences = Preferences {
             maintenance: maintenance.clone(),
             ..Preferences::default()
         };
         fs::write(
-            &tmp,
+            &temporary_directory,
             serde_json::to_vec(&preferences).map_err(std::io::Error::other)?,
         )?;
-        fs::rename(tmp, &self.path)
+        fs::rename(temporary_directory, &self.path)
     }
 
     fn quarantine(&self, reason: &str) {
@@ -157,11 +157,11 @@ impl Store {
             utc_stamp.minute,
             utc_stamp.second
         );
-        let mut dst = self.path.as_os_str().to_owned();
-        dst.push(format!(".{reason}.{stamp}.bak"));
-        let dst = PathBuf::from(dst);
-        if fs::rename(&self.path, &dst).is_ok() {
-            let name = dst
+        let mut destination = self.path.as_os_str().to_owned();
+        destination.push(format!(".{reason}.{stamp}.bak"));
+        let destination = PathBuf::from(destination);
+        if fs::rename(&self.path, &destination).is_ok() {
+            let name = destination
                 .file_name()
                 .map(|text| text.to_string_lossy().into_owned())
                 .unwrap_or_default();

@@ -67,29 +67,34 @@ pub(super) fn terminal() -> UpstreamResponse {
 
 impl Inner {
     pub(super) fn report_retries(&self, force: bool) {
-        if let Some(report) = &self.deps.recovery.report {
+        if let Some(report) = &self.dependencies.recovery.report {
             for feedback in self
-                .deps
+                .dependencies
                 .stats
                 .playback
-                .retry_reports((self.deps.now)(), force)
+                .retry_reports((self.dependencies.now)(), force)
             {
                 report(feedback);
             }
         }
     }
 
-    pub(super) fn retire(&self, ex: &mut Exchange, playback: &str) {
-        if self.retries.retire(playback, (self.deps.now)()) {
-            ex.recovery = true;
-            if let Some(invalidate) = &self.deps.recovery.invalidate {
-                if let Some(source) = self.deps.stats.playback.source_for_path(&ex.path) {
+    pub(super) fn retire(&self, exchange: &mut Exchange, playback: &str) {
+        if self.retries.retire(playback, (self.dependencies.now)()) {
+            exchange.recovery = true;
+            if let Some(invalidate) = &self.dependencies.recovery.invalidate {
+                if let Some(source) = self
+                    .dependencies
+                    .stats
+                    .playback
+                    .source_for_path(&exchange.path)
+                {
                     invalidate(&source);
                 }
-                invalidate(&ex.target);
+                invalidate(&exchange.target);
             }
         }
-        ex.retry_reason = Some(retry::RECREATE.to_owned());
+        exchange.retry_reason = Some(retry::RECREATE.to_owned());
     }
 
     pub(super) fn route_succeeded(&self, sample: &TimingSample, kind: RelayKind, now: SystemTime) {
@@ -114,14 +119,18 @@ impl Inner {
     }
 
     pub(super) fn route_failed(&self, sample: &TimingSample, reason: String, now: SystemTime) {
-        let Some(failed) = &self.deps.recovery.failed else {
+        let Some(failed) = &self.dependencies.recovery.failed else {
             return;
         };
         if !remember_play(&self.failed_plays, &play_key(sample), now) {
             return;
         }
         failed(&retry::RouteFailure {
-            source_url: self.deps.stats.playback.source_for_path(&sample.local_path),
+            source_url: self
+                .dependencies
+                .stats
+                .playback
+                .source_for_path(&sample.local_path),
             target_url: sample.target_url.clone(),
             reason,
         });

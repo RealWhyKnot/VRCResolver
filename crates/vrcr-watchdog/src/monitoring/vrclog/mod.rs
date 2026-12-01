@@ -5,7 +5,7 @@ use std::sync::{Arc, LazyLock, RwLock};
 use std::time::{Duration, SystemTime};
 
 use regex_lite::Regex;
-use vrcr_shared::console::{Component, Notice, Ux};
+use vrcr_shared::console::{Component, Console, Notice};
 use vrcr_shared::first_party::FirstPartyPolicy;
 use vrcr_shared::log::Log;
 use vrcr_shared::logutil::redact_url;
@@ -103,7 +103,7 @@ struct SetupHint {
     shown: bool,
 }
 
-pub struct MonitorDeps {
+pub struct MonitorDependencies {
     pub mesh: Arc<dyn PlaybackSink>,
     pub policy: Arc<RwLock<FirstPartyPolicy>>,
     pub cache: Option<Arc<ResolveCache>>,
@@ -118,18 +118,18 @@ pub struct MonitorDeps {
     pub on_new_session: Option<Box<dyn Fn() + Send + Sync>>,
     pub audio: Box<dyn Fn() -> AudioCheck + Send + Sync>,
     pub silent_stall_window: Duration,
-    pub ux: Ux,
+    pub console: Console,
     pub log: Log,
 }
 
-impl MonitorDeps {
+impl MonitorDependencies {
     pub fn new(
         mesh: Arc<dyn PlaybackSink>,
         policy: Arc<RwLock<FirstPartyPolicy>>,
-        ux: Ux,
+        console: Console,
         log: Log,
-    ) -> MonitorDeps {
-        MonitorDeps {
+    ) -> MonitorDependencies {
+        MonitorDependencies {
             mesh,
             policy,
             cache: None,
@@ -144,7 +144,7 @@ impl MonitorDeps {
             on_new_session: None,
             audio: Box::new(audio::check_default),
             silent_stall_window: DEFAULT_SILENT_STALL_WINDOW,
-            ux,
+            console,
             log,
         }
     }
@@ -203,7 +203,7 @@ fn elapsed_ms(start: SystemTime, now: SystemTime) -> i32 {
 }
 
 pub struct VrcLogMonitor {
-    deps: MonitorDeps,
+    dependencies: MonitorDependencies,
     vrchat_dir: PathBuf,
     current: Option<PathBuf>,
     tails: HashMap<PathBuf, Tail>,
@@ -226,9 +226,9 @@ pub struct VrcLogMonitor {
 }
 
 impl VrcLogMonitor {
-    pub fn new(deps: MonitorDeps, vrchat_dir: PathBuf) -> VrcLogMonitor {
+    pub fn new(dependencies: MonitorDependencies, vrchat_dir: PathBuf) -> VrcLogMonitor {
         VrcLogMonitor {
-            deps,
+            dependencies,
             vrchat_dir,
             current: None,
             tails: HashMap::new(),
@@ -283,7 +283,7 @@ impl VrcLogMonitor {
     }
 
     fn policy(&self) -> std::sync::RwLockReadGuard<'_, FirstPartyPolicy> {
-        self.deps
+        self.dependencies
             .policy
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -296,12 +296,15 @@ impl VrcLogMonitor {
     }
 
     fn confirm_route(&self, url: &str) {
-        let Some(hint) = &self.deps.og_hint else {
+        let Some(hint) = &self.dependencies.og_hint else {
             return;
         };
         let (source, request_id) = if local::is_play_url(url) {
             (
-                self.deps.local.as_ref().and_then(|plays| plays.source(url)),
+                self.dependencies
+                    .local
+                    .as_ref()
+                    .and_then(|plays| plays.source(url)),
                 None,
             )
         } else if let Some(origin) = self.origin(url) {
@@ -313,13 +316,13 @@ impl VrcLogMonitor {
             return;
         };
         if hint.try_clear(&source) {
-            self.deps.log.line(&format!(
+            self.dependencies.log.line(&format!(
                 "[vrclog] playback confirmed, failure hint cleared url={}",
                 redact_url(&source)
             ));
         }
         if hint.clear_unity_route(&source, request_id.as_deref()) {
-            self.deps.log.line(&format!(
+            self.dependencies.log.line(&format!(
                 "[vrclog] playback confirmed on AVPro, Unity route cleared url={}",
                 redact_url(&source)
             ));
@@ -331,7 +334,7 @@ impl VrcLogMonitor {
         if !parsed.host_str().is_some_and(is_local_gateway_host) {
             return None;
         }
-        self.deps
+        self.dependencies
             .stats
             .as_ref()?
             .playback
@@ -339,27 +342,27 @@ impl VrcLogMonitor {
     }
 
     fn confirm_playback(&self, url: &str) {
-        if let Some(stats) = &self.deps.stats {
+        if let Some(stats) = &self.dependencies.stats {
             stats.playback.reset_video_failure(&self.canonical(url));
         }
         if local::is_play_url(url) {
-            if let Some(plays) = &self.deps.local {
+            if let Some(plays) = &self.dependencies.local {
                 plays.confirmed(url);
             }
             return;
         }
-        if let Some(plays) = &self.deps.local {
+        if let Some(plays) = &self.dependencies.local {
             plays.played_elsewhere();
         }
-        let Some(gate) = &self.deps.health else {
+        let Some(gate) = &self.dependencies.health else {
             return;
         };
         if !self.is_attributed(url) {
             return;
         }
         if gate.record_playback_confirmed() == Transition::Closed {
-            self.deps.ux.resolver_restored();
-            self.deps.ux.log_success(
+            self.dependencies.console.resolver_restored();
+            self.dependencies.console.log_success(
                 Component::VrcLog,
                 "resolver restored -- mesh resolving re-enabled",
             );
@@ -367,7 +370,7 @@ impl VrcLogMonitor {
     }
 
     fn setup_hint_due(&mut self, now: SystemTime) -> bool {
-        let Some(probe) = &self.deps.setup else {
+        let Some(probe) = &self.dependencies.setup else {
             return false;
         };
         let pass = (probe.pass)();
@@ -403,7 +406,7 @@ impl VrcLogMonitor {
     fn refresh_wrapper_hint(&mut self) {
         if self.wrapper_hint_shown
             && self
-                .deps
+                .dependencies
                 .wrapper_missing
                 .as_ref()
                 .is_some_and(|check| !check())

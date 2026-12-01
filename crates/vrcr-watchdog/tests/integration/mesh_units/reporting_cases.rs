@@ -129,13 +129,13 @@ fn sanitize_scrubs_identity_paths_ips_and_tokens() {
 fn sanitize_leaves_short_user_names_alone() {
     let (post, _) = recording_post(200);
     let out = Capture::default();
-    let ux = Ux::new(Box::new(out), Style::plain(), String::new);
+    let console = Console::new(Box::new(out), Style::plain(), String::new);
     let short = Machine {
         user_name: Some("al".to_owned()),
         user_profile: None,
         machine_name: None,
     };
-    let reporter = Reporter::new(true, "1", ux, short, post);
+    let reporter = Reporter::new(true, "1", console, short, post);
     assert_eq!(reporter.sanitize("al was here", None), "al was here");
 }
 
@@ -143,26 +143,26 @@ fn sanitize_leaves_short_user_names_alone() {
 fn reports_are_limited_per_session_and_spaced_out() {
     let (post, _) = recording_post(200);
     let (reporter, _) = reporter(true, post);
-    let t0 = std::time::Instant::now();
-    assert!(reporter.take_slot(t0));
-    assert!(!reporter.take_slot(t0 + MIN_INTERVAL - Duration::from_secs(1)));
+    let started = std::time::Instant::now();
+    assert!(reporter.take_slot(started));
+    assert!(!reporter.take_slot(started + MIN_INTERVAL - Duration::from_secs(1)));
     for index in 1..MAX_PER_SESSION {
         assert!(
-            reporter.take_slot(t0 + MIN_INTERVAL * index),
+            reporter.take_slot(started + MIN_INTERVAL * index),
             "slot {index}"
         );
     }
-    assert!(!reporter.take_slot(t0 + MIN_INTERVAL * (MAX_PER_SESSION + 5)));
+    assert!(!reporter.take_slot(started + MIN_INTERVAL * (MAX_PER_SESSION + 5)));
 }
 
 #[test]
 fn build_hashes_the_url_and_scrubs_the_summary() {
     let (post, _) = recording_post(200);
     let (reporter, _) = reporter(true, post);
-    let req = yt_request();
-    let summary = format!("yt-dlp failed for {} as alice", req.url);
+    let request = yt_request();
+    let summary = format!("yt-dlp failed for {} as alice", request.url);
     let report_payload = reporter
-        .build(&req, "AllStrategiesFailed", Some(&summary))
+        .build(&request, "AllStrategiesFailed", Some(&summary))
         .unwrap_or_else(|| panic!("no payload"));
     assert_eq!(report_payload.app_version, "1.2.3");
     assert_eq!(report_payload.failure_kind, "AllStrategiesFailed");

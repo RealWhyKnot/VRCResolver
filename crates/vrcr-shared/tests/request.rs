@@ -123,21 +123,24 @@ fn wrapper_request_carries_everything_the_server_needs() {
         ),
     ] {
         assert_eq!(profile::infer_player(Some(format)), player);
-        let req = profile::wrapper_request(
+        let request = profile::wrapper_request(
             profile::new_request_id(),
             "https://youtu.be/x",
             player,
             Some(format),
             true,
         );
-        assert_eq!(req.player, Some(player));
-        assert_eq!(req.action, action::RESOLVE);
-        assert_eq!(req.id.len(), 32);
-        assert_eq!(req.url, "https://youtu.be/x");
-        assert_eq!(req.max_height, Some(height));
-        assert_eq!(req.vrchat_format_arg.as_deref(), Some(format));
-        assert_eq!(req.protocol_version, Some(wire::CLIENT_PROTOCOL_VERSION));
-        assert_eq!(req.skip_native_hint, Some(true));
+        assert_eq!(request.player, Some(player));
+        assert_eq!(request.action, action::RESOLVE);
+        assert_eq!(request.id.len(), 32);
+        assert_eq!(request.url, "https://youtu.be/x");
+        assert_eq!(request.max_height, Some(height));
+        assert_eq!(request.vrchat_format_arg.as_deref(), Some(format));
+        assert_eq!(
+            request.protocol_version,
+            Some(wire::CLIENT_PROTOCOL_VERSION)
+        );
+        assert_eq!(request.skip_native_hint, Some(true));
         let unity = player == Player::Unity;
         let protocols: &[&str] = if unity {
             &wire::UNITY_ACCEPT_PROTOCOLS
@@ -149,14 +152,14 @@ fn wrapper_request_carries_everything_the_server_needs() {
         } else {
             &wire::AVPRO_ACCEPT_CODECS
         };
-        assert_eq!(req.accept_protocols.as_deref().unwrap(), protocols);
-        assert_eq!(req.accept_codecs.as_deref().unwrap(), codecs);
+        assert_eq!(request.accept_protocols.as_deref().unwrap(), protocols);
+        assert_eq!(request.accept_codecs.as_deref().unwrap(), codecs);
         let channels = if unity {
             wire::UNITY_MAX_AUDIO_CHANNELS
         } else {
             wire::AVPRO_MAX_AUDIO_CHANNELS
         };
-        assert_eq!(req.max_audio_channels, Some(channels));
+        assert_eq!(request.max_audio_channels, Some(channels));
         let plain = profile::wrapper_request(
             "x".into(),
             "https://youtu.be/x",
@@ -198,11 +201,11 @@ fn avpro(max_height: Option<i32>, format: Option<&str>) -> ResolveRequest {
 
 #[test]
 fn default_quality_cap_caps_avpro_in_both_places() {
-    let mut req = avpro(Some(2160), Some(VRCHAT_ARG));
-    assert!(profile::apply_default_quality_cap(&mut req));
-    assert_eq!(req.max_height, Some(1080));
+    let mut request = avpro(Some(2160), Some(VRCHAT_ARG));
+    assert!(profile::apply_default_quality_cap(&mut request));
+    assert_eq!(request.max_height, Some(1080));
     assert_eq!(
-        req.vrchat_format_arg.as_deref(),
+        request.vrchat_format_arg.as_deref(),
         Some("(mp4/best)[height<=?1080][height>=?64][width>=?64]")
     );
 }
@@ -219,25 +222,25 @@ fn default_quality_cap_never_raises_and_fills_the_default() {
 
 #[test]
 fn default_quality_cap_leaves_unity_alone() {
-    let mut req = avpro(Some(720), Some("(mp4/best)[height<=?720]"));
-    req.player = Some(Player::Unity);
-    assert!(!profile::apply_default_quality_cap(&mut req));
-    assert_eq!(req.max_height, Some(720));
+    let mut request = avpro(Some(720), Some("(mp4/best)[height<=?720]"));
+    request.player = Some(Player::Unity);
+    assert!(!profile::apply_default_quality_cap(&mut request));
+    assert_eq!(request.max_height, Some(720));
     assert_eq!(
-        req.vrchat_format_arg.as_deref(),
+        request.vrchat_format_arg.as_deref(),
         Some("(mp4/best)[height<=?720]")
     );
-    assert_eq!(req.prefer_highest, None);
+    assert_eq!(request.prefer_highest, None);
 }
 
 #[test]
 fn prefer_highest_serializes_only_when_set() {
-    let req = avpro(Some(1080), None);
-    let json = serde_json::to_string(&req).unwrap();
+    let request = avpro(Some(1080), None);
+    let json = serde_json::to_string(&request).unwrap();
     assert!(!json.contains("prefer_highest"));
-    let mut hq = avpro(Some(1080), Some("x"));
-    hq.prefer_highest = Some(true);
-    let json = serde_json::to_string(&hq).unwrap();
+    let mut high_quality = avpro(Some(1080), Some("x"));
+    high_quality.prefer_highest = Some(true);
+    let json = serde_json::to_string(&high_quality).unwrap();
     assert!(json.contains("\"prefer_highest\":true"));
     assert!(json.contains("\"maxHeight\":1080"));
 }

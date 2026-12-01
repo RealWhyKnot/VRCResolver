@@ -24,7 +24,7 @@ impl Shim {
         self.send_notify(&frame).await;
     }
 
-    pub(super) async fn re_ask(&mut self, ctx: &ReAsk<'_>, og_failure: &str) -> Option<String> {
+    pub(super) async fn re_ask(&mut self, context: &ReAsk<'_>, og_failure: &str) -> Option<String> {
         if og_failure == "content_not_found" {
             self.log("re-ask skipped: content gone upstream");
             return None;
@@ -58,7 +58,13 @@ impl Shim {
         let window =
             Duration::from_millis(u64::try_from((remaining - 250).max(2000)).unwrap_or(2000));
         let retry = self
-            .resolve_over_pipe(ctx.url, ctx.player, ctx.format_arg, Some(window), true)
+            .resolve_over_pipe(
+                context.url,
+                context.player,
+                context.format_arg,
+                Some(window),
+                true,
+            )
             .await;
         let Some(url) = retry.url.filter(|url| !url.is_empty()) else {
             self.log(&format!(
@@ -98,8 +104,8 @@ impl Shim {
         timed: bool,
         reason: &str,
     ) -> i32 {
-        if let Some(ctx) = re_ask
-            && let Some(retry) = self.re_ask(ctx, reason).await
+        if let Some(context) = re_ask
+            && let Some(retry) = self.re_ask(context, reason).await
         {
             self.log(&format!(
                 "re-ask resolved without og host={}",
@@ -119,7 +125,7 @@ impl Shim {
         re_ask: Option<&ReAsk<'_>>,
         timed: bool,
     ) -> i32 {
-        let Some(og_path) = select_og(&self.cfg) else {
+        let Some(og_path) = select_og(&self.config) else {
             self.log("FALLBACK no-og: no usable vanilla yt-dlp found");
             return self
                 .re_ask_or_fail(args, url, re_ask, timed, "no_og_binary")
@@ -138,7 +144,7 @@ impl Shim {
         let og_budget = budget::og_window(elapsed, re_ask.is_some(), self.server_retry_at_ms);
         let working_dir = og_path
             .parent()
-            .map_or_else(|| self.cfg.exe_dir.clone(), PathBuf::from);
+            .map_or_else(|| self.config.exe_dir.clone(), PathBuf::from);
         let started = Instant::now();
         let run = match og::run(&og_path, args, &working_dir, og_budget).await {
             Ok(og_run) => og_run,
@@ -178,8 +184,8 @@ impl Shim {
             && let Some(url) = url.filter(|url| !url.is_empty())
         {
             self.notify_og_failed(url, failure, run.exit, og_ms).await;
-            if let Some(ctx) = re_ask
-                && let Some(retry) = self.re_ask(ctx, failure).await
+            if let Some(context) = re_ask
+                && let Some(retry) = self.re_ask(context, failure).await
             {
                 self.log(&format!(
                     "re-ask resolved after og failure host={} suppressed_og_stderr_bytes={}",

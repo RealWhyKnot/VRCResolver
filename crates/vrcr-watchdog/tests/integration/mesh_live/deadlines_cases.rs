@@ -35,15 +35,15 @@ async fn retry_after_discovery_in_progress_sends_a_smaller_wrapper_deadline() {
     let answers = Arc::new(AtomicU32::new(0));
     let shared_answers = Arc::clone(&answers);
     let server = Server::start(Options::new(policy(|_| Mode::Accept)).on_resolve(handler(
-        move |conn: Conn, id: String| {
+        move |connection: Connection, id: String| {
             let shared_answers = Arc::clone(&shared_answers);
             async move {
                 if shared_answers.fetch_add(1, Ordering::SeqCst) == 0 {
-                    conn.text(format!(
+                    connection.text(format!(
                         r#"{{"action":"fallback_native","id":"{id}","reason":"discovery_in_progress","retry_after_ms":800}}"#
                     ));
                 } else {
-                    conn.resolved(&id);
+                    connection.resolved(&id);
                 }
             }
         },

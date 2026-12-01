@@ -27,8 +27,8 @@ pub trait Host {
     fn file_version(&self, path: &Path) -> Option<String>;
     fn include_prereleases(&self) -> bool;
     fn get_text(&self, url: &str) -> Result<HttpText, String>;
-    fn download(&self, url: &str, dest: &Path) -> Result<(), String>;
-    fn extract(&self, zip: &Path, dest: &Path) -> Result<(), String>;
+    fn download(&self, url: &str, destination: &Path) -> Result<(), String>;
+    fn extract(&self, zip: &Path, destination: &Path) -> Result<(), String>;
     fn prompt(&self) -> bool;
     fn stop_watchdog(&self);
     fn launch_watchdog(&self, exe: &Path, dir: &Path) -> Result<(), String>;
@@ -67,19 +67,19 @@ pub fn fetch_latest(host: &dyn Host) -> Result<(LatestRelease, Option<String>), 
             ""
         }
     ));
-    let resp = host.get_text(url)?;
+    let response = host.get_text(url)?;
     host.log(&format!(
         "[updater] response status={} content-type={}",
-        resp.status,
-        resp.content_type.as_deref().unwrap_or("<none>")
+        response.status,
+        response.content_type.as_deref().unwrap_or("<none>")
     ));
-    if !is_success(resp.status) {
+    if !is_success(response.status) {
         return Err(format!(
             "GitHub releases API returned HTTP {}.",
-            resp.status
+            response.status
         ));
     }
-    let media = resp
+    let media = response
         .content_type
         .as_deref()
         .unwrap_or_default()
@@ -93,7 +93,7 @@ pub fn fetch_latest(host: &dyn Host) -> Result<(LatestRelease, Option<String>), 
             "GitHub releases API returned non-JSON content (Content-Type: {media}). This usually means GitHub is returning a maintenance/error page. Try again in a few minutes."
         ));
     }
-    let doc: Value = serde_json::from_str(&resp.body)
+    let doc: Value = serde_json::from_str(&response.body)
         .map_err(|error| format!("GitHub releases API returned invalid JSON: {error}"))?;
     let mut log = |line: String| host.log(&line);
     let release = select_release(&doc, include, &mut log)?;

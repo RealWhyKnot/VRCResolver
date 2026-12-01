@@ -28,7 +28,7 @@ pub fn route_failure_handler(
     cache: Arc<crate::resolve_cache::ResolveCache>,
     hint: Arc<crate::og_hint::OgFallbackHint>,
     emitted: Arc<crate::emitted::EmittedUrls>,
-    ux: vrcr_shared::console::Ux,
+    console: vrcr_shared::console::Console,
 ) -> Failer {
     Arc::new(move |failure| {
         let source = failure.source_url.clone().or_else(|| {
@@ -52,7 +52,7 @@ pub fn route_failure_handler(
         } else {
             crate::og_hint::lease_label(lease)
         };
-        ux.log_write(
+        console.log_write(
             vrcr_shared::console::Component::Relay,
             &format!(
                 "relay route failed host={} reason={} evicted={evicted} og_hint={next}",
@@ -188,10 +188,10 @@ pub fn key(playback: &str, target: &str, method: &Method, headers: &HeaderMap) -
         .iter()
         .filter(|(name, _)| name.as_str() != "x-request-id")
         .collect();
-    parts.sort_by(|(left, av), (right, bv)| {
+    parts.sort_by(|(left, left_value), (right, right_value)| {
         left.as_str()
             .cmp(right.as_str())
-            .then(av.as_bytes().cmp(bv.as_bytes()))
+            .then(left_value.as_bytes().cmp(right_value.as_bytes()))
     });
     for (name, value) in parts {
         hash.update([0]);

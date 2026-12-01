@@ -156,13 +156,13 @@ pub fn iso8601_utc(at: std::time::SystemTime) -> String {
     let secs = since.as_secs();
     let ticks = since.subsec_nanos() / 100;
     let days = i64::try_from(secs / 86_400).unwrap_or(0);
-    let rem = secs % 86_400;
+    let remainder = secs % 86_400;
     let (year, minutes, days) = civil_from_days(days);
     format!(
         "{year:04}-{minutes:02}-{days:02}T{:02}:{:02}:{:02}.{ticks:07}Z",
-        rem / 3600,
-        (rem % 3600) / 60,
-        rem % 60
+        remainder / 3600,
+        (remainder % 3600) / 60,
+        remainder % 60
     )
 }
 
@@ -181,15 +181,15 @@ impl UtcStamp {
     pub fn at(at: std::time::SystemTime) -> UtcStamp {
         let since = at.duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
         let secs = since.as_secs();
-        let rem = secs % 86_400;
+        let remainder = secs % 86_400;
         let (year, month, day) = civil_from_days(i64::try_from(secs / 86_400).unwrap_or(0));
         UtcStamp {
             year,
             month,
             day,
-            hour: rem / 3600,
-            minute: (rem % 3600) / 60,
-            second: rem % 60,
+            hour: remainder / 3600,
+            minute: (remainder % 3600) / 60,
+            second: remainder % 60,
             millis: since.subsec_millis(),
         }
     }
@@ -212,13 +212,19 @@ impl UtcStamp {
 fn civil_from_days(number: i64) -> (i64, u32, u32) {
     let number = number + 719_468;
     let era = number.div_euclid(146_097);
-    let doe = number.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let days = u32::try_from(doy - (153 * mp + 2) / 5 + 1).unwrap_or(1);
-    let minutes = u32::try_from(if mp < 10 { mp + 3 } else { mp - 9 }).unwrap_or(1);
-    let year = yoe + era * 400 + i64::from(minutes <= 2);
+    let day_of_era = number.rem_euclid(146_097);
+    let year_of_era =
+        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let month_index = (5 * day_of_year + 2) / 153;
+    let days = u32::try_from(day_of_year - (153 * month_index + 2) / 5 + 1).unwrap_or(1);
+    let minutes = u32::try_from(if month_index < 10 {
+        month_index + 3
+    } else {
+        month_index - 9
+    })
+    .unwrap_or(1);
+    let year = year_of_era + era * 400 + i64::from(minutes <= 2);
     (year, minutes, days)
 }
 
@@ -234,14 +240,22 @@ pub fn parse_iso8601_utc(text: &str) -> Option<std::time::SystemTime> {
     {
         return None;
     }
-    let num = |range: std::ops::Range<usize>| -> Option<i64> {
+    let parse_number = |range: std::ops::Range<usize>| -> Option<i64> {
         let text = text.get(range)?;
         text.bytes()
             .all(|byte| byte.is_ascii_digit())
             .then(|| text.parse().ok())?
     };
-    let (year, month, day) = (num(0..4)?, num(5..7)?, num(8..10)?);
-    let (hour, minute, second) = (num(11..13)?, num(14..16)?, num(17..19)?);
+    let (year, month, day) = (
+        parse_number(0..4)?,
+        parse_number(5..7)?,
+        parse_number(8..10)?,
+    );
+    let (hour, minute, second) = (
+        parse_number(11..13)?,
+        parse_number(14..16)?,
+        parse_number(17..19)?,
+    );
     if !(1..=12).contains(&month)
         || !(1..=31).contains(&day)
         || hour > 23
@@ -252,12 +266,12 @@ pub fn parse_iso8601_utc(text: &str) -> Option<std::time::SystemTime> {
     }
     let mut rest = &text[19..];
     let mut nanos: u64 = 0;
-    if let Some(frac) = rest.strip_prefix('.') {
-        let digits = frac.bytes().take_while(u8::is_ascii_digit).count();
+    if let Some(fraction) = rest.strip_prefix('.') {
+        let digits = fraction.bytes().take_while(u8::is_ascii_digit).count();
         if digits == 0 {
             return None;
         }
-        for (index, byte) in frac.bytes().take(digits).enumerate() {
+        for (index, byte) in fraction.bytes().take(digits).enumerate() {
             if index < 9 {
                 nanos = nanos * 10 + u64::from(byte - b'0');
             }
@@ -265,7 +279,7 @@ pub fn parse_iso8601_utc(text: &str) -> Option<std::time::SystemTime> {
         for _ in digits..9 {
             nanos *= 10;
         }
-        rest = &frac[digits..];
+        rest = &fraction[digits..];
     }
     let offset_secs: i64 = match rest {
         "" | "Z" | "z" => 0,
@@ -290,13 +304,13 @@ pub fn parse_iso8601_utc(text: &str) -> Option<std::time::SystemTime> {
 fn days_from_civil(year: i64, minutes: u32, days: u32) -> i64 {
     let year = if minutes <= 2 { year - 1 } else { year };
     let era = year.div_euclid(400);
-    let yoe = year.rem_euclid(400);
-    let mp = i64::from(if minutes > 2 {
+    let year_of_era = year.rem_euclid(400);
+    let month_index = i64::from(if minutes > 2 {
         minutes - 3
     } else {
         minutes + 9
     });
-    let doy = (153 * mp + 2) / 5 + i64::from(days) - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
+    let day_of_year = (153 * month_index + 2) / 5 + i64::from(days) - 1;
+    let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+    era * 146_097 + day_of_era - 719_468
 }

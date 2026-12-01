@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use vrcr_shared::console::{Component, Ux};
+use vrcr_shared::console::{Component, Console};
 pub use vrcr_shared::hosts::{
     ADD_ARG, MARKER_IP, REMOVE_ARG, contains_bypass_entry, hosts_path, line_is_bypass_entry,
 };
@@ -47,7 +47,7 @@ pub fn read_bypass_state(path: &Path) -> Result<bool, String> {
     Err(last)
 }
 
-pub fn run_add(path: &Path, ux: &Ux) -> i32 {
+pub fn run_add(path: &Path, console: &Console) -> i32 {
     if read_bypass_state(path) == Ok(true) {
         return 0;
     }
@@ -59,20 +59,20 @@ pub fn run_add(path: &Path, ux: &Ux) -> i32 {
     match appended {
         Ok(()) => 0,
         Err(error) => {
-            ux.event(vrcr_shared::console::Notice::HostsAddFailed);
-            ux.log_error(Component::Hosts, &format!("add failed: {error}"));
+            console.event(vrcr_shared::console::Notice::HostsAddFailed);
+            console.log_error(Component::Hosts, &format!("add failed: {error}"));
             1
         }
     }
 }
 
-pub fn run_remove(path: &Path, ux: &Ux) -> i32 {
+pub fn run_remove(path: &Path, console: &Console) -> i32 {
     let bytes = match fs::read(path) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return 0,
         Err(error) => {
-            ux.event(vrcr_shared::console::Notice::HostsRemoveFailed);
-            ux.log_error(Component::Hosts, &format!("remove failed: {error}"));
+            console.event(vrcr_shared::console::Notice::HostsRemoveFailed);
+            console.log_error(Component::Hosts, &format!("remove failed: {error}"));
             return 1;
         }
     };
@@ -92,8 +92,8 @@ pub fn run_remove(path: &Path, ux: &Ux) -> i32 {
     match fs::write(path, out) {
         Ok(()) => 0,
         Err(error) => {
-            ux.event(vrcr_shared::console::Notice::HostsRemoveFailed);
-            ux.log_error(Component::Hosts, &format!("remove failed: {error}"));
+            console.event(vrcr_shared::console::Notice::HostsRemoveFailed);
+            console.log_error(Component::Hosts, &format!("remove failed: {error}"));
             1
         }
     }
@@ -107,25 +107,25 @@ pub struct HostsManager {
     read: ReadState,
     elevate: Elevate,
     approve: Approve,
-    ux: Ux,
+    console: Console,
     prompt: Mutex<()>,
     declined: AtomicBool,
 }
 
 impl HostsManager {
-    pub fn new(read: ReadState, elevate: Elevate, ux: Ux) -> HostsManager {
+    pub fn new(read: ReadState, elevate: Elevate, console: Console) -> HostsManager {
         HostsManager {
             read,
             elevate,
             approve: Box::new(|| true),
-            ux,
+            console,
             prompt: Mutex::new(()),
             declined: AtomicBool::new(false),
         }
     }
 
     #[cfg(windows)]
-    pub(crate) fn system(ux: Ux, approve: Approve) -> HostsManager {
+    pub(crate) fn system(console: Console, approve: Approve) -> HostsManager {
         let path = hosts_path();
         let mut manager = HostsManager::new(
             Box::new(move || read_bypass_state(&path)),
@@ -133,7 +133,7 @@ impl HostsManager {
                 Ok(exe) => vrcr_shared::win::run_elevated(&exe, arg, ELEVATION_TIMEOUT),
                 Err(error) => Elevated::Failed(format!("find watchdog executable: {error}")),
             }),
-            ux,
+            console,
         );
         manager.approve = approve;
         manager
@@ -163,29 +163,30 @@ impl HostsManager {
             Elevated::Exited(_) => {}
             Elevated::TimedOut => {
                 if !repair {
-                    self.ux.event(vrcr_shared::console::Notice::HostsSetupSlow);
+                    self.console
+                        .event(vrcr_shared::console::Notice::HostsSetupSlow);
                 }
-                self.ux.log_warn(
+                self.console.log_warn(
                     Component::Hosts,
                     "elevation child still running after 60s -- continuing without hosts entry.",
                 );
             }
             Elevated::Declined => {
                 if !repair {
-                    self.ux
+                    self.console
                         .event(vrcr_shared::console::Notice::HostsPermissionDeclined);
                 }
-                self.ux.log_write(
+                self.console.log_write(
                     Component::Hosts,
                     "Permission declined. The hosts entry was left unchanged.",
                 );
             }
             Elevated::Failed(text) => {
                 if !repair {
-                    self.ux
+                    self.console
                         .event(vrcr_shared::console::Notice::HostsSetupLaunchFailed);
                 }
-                self.ux
+                self.console
                     .log_warn(Component::Hosts, &format!("elevation error: {text}"));
             }
         }
@@ -226,10 +227,10 @@ impl HostsManager {
             Ok(false) => {}
             Err(text) => {
                 if !repair {
-                    self.ux
+                    self.console
                         .event(vrcr_shared::console::Notice::HostsSetupIncomplete);
                 }
-                self.ux.log_warn(
+                self.console.log_warn(
                     Component::Hosts,
                     &format!("could not read hosts file: {text}"),
                 );
@@ -245,7 +246,7 @@ impl HostsManager {
         let launched = matches!(outcome, Elevated::Exited(_) | Elevated::TimedOut);
         if self.is_active() {
             if launched {
-                self.ux.log_write(
+                self.console.log_write(
                     Component::Hosts,
                     &format!("added {MARKER_IP} {GATEWAY_HOST}"),
                 );
@@ -255,10 +256,10 @@ impl HostsManager {
         self.declined.store(true, Ordering::Release);
         if launched {
             if !repair {
-                self.ux
+                self.console
                     .event(vrcr_shared::console::Notice::HostsSetupIncomplete);
             }
-            self.ux.log_warn(
+            self.console.log_warn(
                 Component::Hosts,
                 "entry not present after elevation -- public-instance support may not work.",
             );
@@ -316,74 +317,74 @@ struct TickState {
 pub struct HostsTicker {
     hosts: Arc<dyn HostsControl>,
     now: Now,
-    ux: Ux,
+    console: Console,
     log: Log,
     state: Mutex<TickState>,
 }
 
 impl HostsTicker {
-    pub fn new(hosts: Arc<dyn HostsControl>, now: Now, ux: Ux, log: Log) -> HostsTicker {
+    pub fn new(hosts: Arc<dyn HostsControl>, now: Now, console: Console, log: Log) -> HostsTicker {
         HostsTicker {
             hosts,
             now,
-            ux,
+            console,
             log,
             state: Mutex::new(TickState::default()),
         }
     }
 
     pub fn tick(&self) {
-        let mut st = self
+        let mut state = self
             .state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let present = match self.hosts.read_state() {
             Ok(flag) => flag,
             Err(text) => {
-                if st.last_present.is_some() {
-                    self.ux.log_warn(
+                if state.last_present.is_some() {
+                    self.console.log_warn(
                         Component::Hosts,
                         &format!("tick: hosts file unreadable ({text}) -- skipping check"),
                     );
-                    st.last_present = None;
+                    state.last_present = None;
                 }
                 return;
             }
         };
         if present {
-            st.gave_up = false;
-            if st.last_present != Some(true) {
-                self.ux.log_write(
+            state.gave_up = false;
+            if state.last_present != Some(true) {
+                self.console.log_write(
                     Component::Hosts,
                     &format!("tick: {GATEWAY_HOST} entry present"),
                 );
-                st.last_present = Some(true);
+                state.last_present = Some(true);
             }
             return;
         }
-        if st.gave_up {
-            st.last_present = Some(false);
+        if state.gave_up {
+            state.last_present = Some(false);
             return;
         }
         if self.hosts.prompt_in_flight() {
             return;
         }
         if self.hosts.declined_this_session() {
-            st.last_present = Some(false);
-            self.give_up(&mut st, DECLINED_REASON);
+            state.last_present = Some(false);
+            self.give_up(&mut state, DECLINED_REASON);
             return;
         }
-        if st.last_present != Some(false) {
-            self.ux.log_write(
+        if state.last_present != Some(false) {
+            self.console.log_write(
                 Component::Hosts,
                 &format!("tick: {GATEWAY_HOST} missing -- re-adding"),
             );
-            st.last_present = Some(false);
+            state.last_present = Some(false);
         }
         let started = (self.now)();
         if let Err(text) = self.hosts.ensure_entry() {
             self.log.line(&format!("[hosts] re-add threw: {text}"));
-            self.give_up(&mut st, &text);
+            self.give_up(&mut state, &text);
             return;
         }
         if self.hosts.is_active() {
@@ -391,23 +392,23 @@ impl HostsTicker {
                 .duration_since(started)
                 .unwrap_or_default()
                 .as_millis();
-            self.ux.log_write(
+            self.console.log_write(
                 Component::Hosts,
                 &format!("tick: re-add succeeded in {ms} ms"),
             );
-            st.last_present = Some(true);
+            state.last_present = Some(true);
             return;
         }
         if self.hosts.prompt_in_flight() {
             return;
         }
-        self.give_up(&mut st, DECLINED_REASON);
-        drop(st);
+        self.give_up(&mut state, DECLINED_REASON);
+        drop(state);
     }
 
-    fn give_up(&self, st: &mut TickState, reason: &str) {
-        st.gave_up = true;
-        self.ux.log_warn(
+    fn give_up(&self, state: &mut TickState, reason: &str) {
+        state.gave_up = true;
+        self.console.log_warn(
             Component::Hosts,
             &format!("tick: re-add failed ({reason}). Run repair to try again."),
         );

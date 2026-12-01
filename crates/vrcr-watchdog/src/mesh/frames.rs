@@ -1,7 +1,7 @@
 use std::fmt::Write as _;
 use std::time::SystemTime;
 
-use rmpv::Value as Mp;
+use rmpv::Value as MessagePack;
 use serde_json::Value;
 use tokio::time::Instant;
 
@@ -90,9 +90,9 @@ pub fn i32_field(root: &Value, name: &str) -> Option<i32> {
 
 pub fn playback_quality_line(root: &Value) -> String {
     let mut line = String::from("[mesh] playback quality");
-    if let Some(cid) = str_field(root, "correlation_id") {
+    if let Some(correlation_id) = str_field(root, "correlation_id") {
         line.push_str(" cid=");
-        line.push_str(&sanitize_for_console(cid, 32));
+        line.push_str(&sanitize_for_console(correlation_id, 32));
     }
     if let Some(height) = i32_field(root, "delivered_height") {
         let _ = write!(line, " delivered={height}p");
@@ -231,15 +231,15 @@ pub fn decode_binary(payload: &[u8]) -> Result<BinaryFrame, String> {
     let mut cursor = payload;
     let value =
         rmpv::decode::read_value(&mut cursor).map_err(|error| format!("action peek: {error}"))?;
-    let Mp::Array(items) = value else {
+    let MessagePack::Array(items) = value else {
         return Err("action peek: expected a msgpack array".to_owned());
     };
     let Some(head) = items.first() else {
         return Err("empty msgpack array (count=0)".to_owned());
     };
     let name = match head {
-        Mp::Nil => String::new(),
-        Mp::String(utf8_string) => utf8_string
+        MessagePack::Nil => String::new(),
+        MessagePack::String(utf8_string) => utf8_string
             .as_str()
             .map(str::to_owned)
             .ok_or_else(|| "action peek: action is not valid utf-8".to_owned())?,
@@ -277,7 +277,7 @@ pub fn decode_binary(payload: &[u8]) -> Result<BinaryFrame, String> {
                 items: &items,
                 what: "fallback_native",
             };
-            let mut resp = ResolveResponse {
+            let mut response = ResolveResponse {
                 action: action::FALLBACK_NATIVE.to_owned(),
                 id: fields.text(1)?.unwrap_or_default(),
                 reason: fields.text(2)?,
@@ -286,11 +286,12 @@ pub fn decode_binary(payload: &[u8]) -> Result<BinaryFrame, String> {
                 url: fields.text(6)?,
                 ..Default::default()
             };
-            if let Some(cid) = fields.text(5)? {
-                resp.extra
-                    .insert(CORRELATION_ID.to_owned(), Value::String(cid));
+            if let Some(correlation_id) = fields.text(5)? {
+                response
+                    .extra
+                    .insert(CORRELATION_ID.to_owned(), Value::String(correlation_id));
             }
-            Ok(BinaryFrame::FallbackNative(resp))
+            Ok(BinaryFrame::FallbackNative(response))
         }
         action::RESOLVE_LOG => {
             let fields = Fields {
@@ -309,15 +310,15 @@ pub fn decode_binary(payload: &[u8]) -> Result<BinaryFrame, String> {
 }
 
 struct Fields<'a> {
-    items: &'a [Mp],
+    items: &'a [MessagePack],
     what: &'static str,
 }
 
 impl Fields<'_> {
     fn text(&self, index: usize) -> Result<Option<String>, String> {
         match self.items.get(index) {
-            None | Some(Mp::Nil) => Ok(None),
-            Some(Mp::String(utf8_string)) => utf8_string
+            None | Some(MessagePack::Nil) => Ok(None),
+            Some(MessagePack::String(utf8_string)) => utf8_string
                 .as_str()
                 .map(|text| Some(text.to_owned()))
                 .ok_or_else(|| {
@@ -335,8 +336,8 @@ impl Fields<'_> {
 
     fn boolean(&self, index: usize) -> Result<Option<bool>, String> {
         match self.items.get(index) {
-            None | Some(Mp::Nil) => Ok(None),
-            Some(Mp::Boolean(flag)) => Ok(Some(*flag)),
+            None | Some(MessagePack::Nil) => Ok(None),
+            Some(MessagePack::Boolean(flag)) => Ok(Some(*flag)),
             Some(_) => Err(format!(
                 "{} deserialize: field {index} is not a boolean",
                 self.what
@@ -346,8 +347,8 @@ impl Fields<'_> {
 
     fn int64(&self, index: usize) -> Result<Option<i64>, String> {
         match self.items.get(index) {
-            None | Some(Mp::Nil) => Ok(None),
-            Some(Mp::Integer(integer)) => integer
+            None | Some(MessagePack::Nil) => Ok(None),
+            Some(MessagePack::Integer(integer)) => integer
                 .as_i64()
                 .map(Some)
                 .ok_or_else(|| format!("{} deserialize: field {index} is out of range", self.what)),

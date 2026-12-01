@@ -6,7 +6,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use tempfile::TempDir;
 use vrcr_shared::console::{
-    self, Banner, Color, Component, Outcome, Overlay, ResolveStatus, Style, Ux,
+    self, Banner, Color, Component, Console, Outcome, Overlay, ResolveStatus, Style,
 };
 use vrcr_shared::crash::{self, Report};
 use vrcr_shared::log::{self, Log};
@@ -14,9 +14,9 @@ use vrcr_shared::logutil::UtcStamp;
 use vrcr_shared::wininet::{self, DwordStore};
 
 #[derive(Clone, Default)]
-struct Buf(Arc<Mutex<Vec<u8>>>);
+struct Buffer(Arc<Mutex<Vec<u8>>>);
 
-impl Write for Buf {
+impl Write for Buffer {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         self.0
             .lock()
@@ -29,7 +29,7 @@ impl Write for Buf {
     }
 }
 
-impl Buf {
+impl Buffer {
     fn text(&self) -> String {
         self.0
             .lock()
@@ -42,9 +42,12 @@ fn fixed_clock() -> String {
     "12:34:56".to_owned()
 }
 
-fn ux(style: Style) -> (Ux, Buf) {
-    let buf = Buf::default();
-    (Ux::new(Box::new(buf.clone()), style, fixed_clock), buf)
+fn console(style: Style) -> (Console, Buffer) {
+    let buffer = Buffer::default();
+    (
+        Console::new(Box::new(buffer.clone()), style, fixed_clock),
+        buffer,
+    )
 }
 
 #[derive(Default)]
@@ -81,7 +84,7 @@ impl Overlay for Broken {
     }
 }
 
-fn sp(count: usize) -> String {
+fn spaces(count: usize) -> String {
     " ".repeat(count)
 }
 

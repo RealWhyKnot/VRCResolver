@@ -39,7 +39,7 @@ impl PlaybackLog {
             .map(|play| play.source_url.clone())
     }
 
-    pub fn playback_error(&self, path: &str, error: &PlaybackError, ux: &Ux) {
+    pub fn playback_error(&self, path: &str, error: &PlaybackError, console: &Console) {
         let Some(playback) = crate::relay::activity::play_id(path) else {
             return;
         };
@@ -59,7 +59,7 @@ impl PlaybackLog {
         .then(|| play.host.clone());
         drop(plays);
         if let Some(host) = host {
-            ux.playback_error(&host, error);
+            console.playback_error(&host, error);
         }
     }
 
@@ -69,7 +69,7 @@ impl PlaybackLog {
         target: &str,
         request_id: &str,
         now: SystemTime,
-        ux: &Ux,
+        console: &Console,
     ) {
         let target_key = url_key(target);
         let playback = crate::relay::activity::play_id(path)
@@ -94,10 +94,16 @@ impl PlaybackLog {
         play.seen = now;
         play.active.insert(request_id.to_owned());
         drop(plays);
-        emit(ux, lines);
+        emit(console, lines);
     }
 
-    pub fn request(&self, sample: &TimingSample, reasons: &str, now: SystemTime, ux: &Ux) {
+    pub fn request(
+        &self,
+        sample: &TimingSample,
+        reasons: &str,
+        now: SystemTime,
+        console: &Console,
+    ) {
         let target = url_key(&sample.target_url);
         let playback = crate::relay::activity::play_id(&sample.local_path)
             .map(token)
@@ -290,6 +296,6 @@ impl PlaybackLog {
             lines.extend(play.close(&reason, now));
         }
         drop(plays);
-        emit(ux, lines);
+        emit(console, lines);
     }
 }

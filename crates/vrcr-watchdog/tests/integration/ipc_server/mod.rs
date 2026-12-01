@@ -7,7 +7,7 @@ use serde_json::Value;
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::time::Instant;
-use vrcr_shared::console::Ux;
+use vrcr_shared::console::Console;
 use vrcr_shared::log::Log;
 use vrcr_shared::logutil::iso8601_utc;
 use vrcr_shared::wire::{
@@ -118,13 +118,13 @@ impl Mesh for FakeMesh {
 
     async fn resolve(
         &self,
-        req: &ResolveRequest,
+        request: &ResolveRequest,
         _deadline: Instant,
     ) -> Result<MeshResult, String> {
         self.resolves
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .push(req.clone());
+            .push(request.clone());
         self.started.notify_one();
         let step = if !self.connected {
             fallback_step(fallback::SERVER_UNREACHABLE)
@@ -145,13 +145,13 @@ impl Mesh for FakeMesh {
         match step {
             Step::Hang => std::future::pending().await,
             Step::Fail => Err("boom".to_owned()),
-            Step::Raw(mut resp) => {
-                resp.id.clone_from(&req.id);
+            Step::Raw(mut response) => {
+                response.id.clone_from(&request.id);
                 Ok(MeshResult {
-                    frame: serde_json::to_vec(&resp).unwrap_or_default(),
-                    action: resp.action.clone(),
-                    reason: resp.reason.clone(),
-                    retry_after_ms: resp.retry_after_ms,
+                    frame: serde_json::to_vec(&response).unwrap_or_default(),
+                    action: response.action.clone(),
+                    reason: response.reason.clone(),
+                    retry_after_ms: response.retry_after_ms,
                 })
             }
             Step::Reply {
@@ -161,20 +161,21 @@ impl Mesh for FakeMesh {
                 extra,
                 retry_after_ms,
             } => {
-                let mut resp = ResolveResponse {
+                let mut response = ResolveResponse {
                     action: action.to_owned(),
-                    id: req.id.clone(),
+                    id: request.id.clone(),
                     reason: reason.map(str::to_owned),
                     url: url.map(str::to_owned),
                     retry_after_ms,
                     ..ResolveResponse::default()
                 };
                 if let Some((key, value)) = extra {
-                    resp.extra
+                    response
+                        .extra
                         .insert(key.to_owned(), Value::String(value.to_owned()));
                 }
                 Ok(MeshResult {
-                    frame: serde_json::to_vec(&resp).unwrap_or_default(),
+                    frame: serde_json::to_vec(&response).unwrap_or_default(),
                     action: action.to_owned(),
                     reason: reason.map(str::to_owned),
                     retry_after_ms,
@@ -217,7 +218,7 @@ async fn ask(ipc: &Ipc<FakeMesh>, line: &str) -> Value {
     serde_json::from_str(first).unwrap_or_else(|error| panic!("{error}: {first}"))
 }
 
-fn req(player: &str, extra: &str) -> String {
+fn request(player: &str, extra: &str) -> String {
     format!(
         "{{\"action\":\"resolve\",\"id\":\"x1\",\"url\":\"{URL}\",\"player\":\"{player}\"{extra}}}"
     )
@@ -311,14 +312,14 @@ mod pipe {
         let path = directory.path().join("ipc.log");
         let log = Log::to_file(&path);
         let mesh = FakeMesh::always(Step::Hang);
-        let ipc = Ipc::builder(Arc::clone(&mesh), Ux::sink(), log.clone()).build();
+        let ipc = Ipc::builder(Arc::clone(&mesh), Console::sink(), log.clone()).build();
         let server = ipc.serve(&name);
         let mut clients = Vec::new();
         for _ in 0..128 {
             let started = mesh.started.notified();
             let mut client = connect(&name).await;
             client
-                .write_all(format!("{}\n", req("avpro", "")).as_bytes())
+                .write_all(format!("{}\n", request("avpro", "")).as_bytes())
                 .await
                 .expect("request written");
             started.await;
@@ -343,7 +344,12 @@ mod pipe {
     async fn the_named_pipe_serves_concurrent_clients() {
         let name = format!("vrcresolver.test.{}", uuid::Uuid::new_v4().simple());
         let mesh = FakeMesh::always(resolved_step());
-        let ipc = Ipc::builder(std::sync::Arc::clone(&mesh), Ux::sink(), Log::disabled()).build();
+        let ipc = Ipc::builder(
+            std::sync::Arc::clone(&mesh),
+            Console::sink(),
+            Log::disabled(),
+        )
+        .build();
         let server = ipc.serve(&name);
 
         let mut tasks = Vec::new();
@@ -394,7 +400,7 @@ mod pipe {
     async fn stopping_the_pipe_server_cancels_its_active_clients() {
         let name = format!("vrcresolver.test.{}", uuid::Uuid::new_v4().simple());
         let mesh = FakeMesh::always(Step::Hang);
-        let ipc = Ipc::builder(Arc::clone(&mesh), Ux::sink(), Log::disabled()).build();
+        let ipc = Ipc::builder(Arc::clone(&mesh), Console::sink(), Log::disabled()).build();
         let server = ipc.serve(&name);
         let mut client = connect(&name).await;
         client.write_all(format!("{{\"action\":\"resolve\",\"id\":\"cancel\",\"url\":\"{URL}\",\"player\":\"avpro\"}}\n").as_bytes())

@@ -3,7 +3,7 @@ use super::*;
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn hls_manifest_then_every_segment() {
     let harness = harness(None).await;
-    let mut connection = Conn::open(harness.server.port()).await;
+    let mut connection = Connection::open(harness.server.port()).await;
     let reply = connection
         .get(&play(
             "hls1",
@@ -24,14 +24,14 @@ async fn hls_manifest_then_every_segment() {
         .filter(|line| !line.starts_with('#') && !line.trim().is_empty())
         .collect();
     assert_eq!(segments.len(), 3, "{text}");
-    for seg in &segments {
+    for segment in &segments {
         let reply = connection
-            .get(&local_child("/play/hls1/manifest.m3u8", seg))
+            .get(&local_child("/play/hls1/manifest.m3u8", segment))
             .await;
         assert_eq!(
             (reply.status, reply.body.len(), reply.complete),
             (200, 1000, true),
-            "{seg}"
+            "{segment}"
         );
     }
     let urls = harness.script.seen_urls();
@@ -59,7 +59,7 @@ async fn redirected_manifest_children_use_the_final_directory() {
     let origin = stub_origin().await;
     let upstream = ReqwestUpstream::with_overrides(tls(), &[("us1.vrcresolver.com", origin.addr)])
         .expect("upstream");
-    let (dependencies, _, _) = deps(Arc::new(upstream), &Capture::default());
+    let (dependencies, _, _) = dependencies(Arc::new(upstream), &Capture::default());
     let server = RelayServer::start(RelayConfig::http(0), dependencies)
         .await
         .expect("relay");
@@ -68,7 +68,7 @@ async fn redirected_manifest_children_use_the_final_directory() {
         origin.addr.port()
     );
     let path = play("redirected", "index.m3u8", &target);
-    let mut client = Conn::open(server.port()).await;
+    let mut client = Connection::open(server.port()).await;
     let manifest = client.get(&path).await;
     assert_eq!(manifest.status, 200);
     assert!(manifest.complete);
@@ -118,11 +118,11 @@ async fn partial_manifest_bytes_and_range_headers_pass_through_together() {
     let origin = stub_origin().await;
     let upstream = ReqwestUpstream::with_overrides(tls(), &[("us1.vrcresolver.com", origin.addr)])
         .expect("upstream");
-    let (dependencies, _, _) = deps(Arc::new(upstream), &Capture::default());
+    let (dependencies, _, _) = dependencies(Arc::new(upstream), &Capture::default());
     let server = RelayServer::start(RelayConfig::http(0), dependencies)
         .await
         .expect("relay");
-    let mut client = Conn::open(server.port()).await;
+    let mut client = Connection::open(server.port()).await;
     let full = b"#EXTM3U\n#EXTINF:2,\nseg.ts?q=fixture\n#EXT-X-ENDLIST\n";
     let expected = &full[..16];
     for directory in ["hls", "redirect"] {

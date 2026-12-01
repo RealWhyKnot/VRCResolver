@@ -79,10 +79,10 @@ fn manifest_paths_reject_windows_aliases_and_control_characters() {
         "data/name?.txt",
         "data/name*.txt",
     ] {
-        assert_eq!(install_manifest::normalize_rel(path), None, "{path:?}");
+        assert_eq!(install_manifest::normalize_relative(path), None, "{path:?}");
     }
     assert_eq!(
-        install_manifest::normalize_rel("data/complete.txt"),
+        install_manifest::normalize_relative("data/complete.txt"),
         Some(std::path::PathBuf::from("data/complete.txt"))
     );
 }
@@ -115,7 +115,7 @@ fn gateway_paths_end_in_the_handler_extension_and_keep_the_original_target() {
         assert_eq!(
             std::path::Path::new(segment)
                 .extension()
-                .and_then(|ext| ext.to_str()),
+                .and_then(|actual| actual.to_str()),
             Some(extension)
         );
         assert_eq!(parsed.fragment(), None);

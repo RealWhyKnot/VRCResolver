@@ -7,8 +7,8 @@ use vrcr_shared::crash::Crash;
 use vrcr_shared::log::Log;
 use vrcr_shared::logutil::UtcStamp;
 use vrcr_shared::paths::AppPaths;
-use vrcr_shared::stop::{self, SystemOps};
-use vrcr_shared::tools::{self, RealOps, RestoreOutcome};
+use vrcr_shared::stop::{self, SystemOperations};
+use vrcr_shared::tools::{self, RealOperations, RestoreOutcome};
 use vrcr_shared::win::{self, Elevated};
 use vrcr_shared::{hosts, wininet};
 use vrcr_uninstaller::flow::{self, Host};
@@ -25,7 +25,7 @@ const CHECK_POLL: Duration = Duration::from_millis(50);
 struct RealHost {
     log: Log,
     paths: AppPaths,
-    ops: SystemOps,
+    operations: SystemOperations,
 }
 
 impl RealHost {
@@ -40,15 +40,16 @@ impl RealHost {
     }
 }
 
-fn hidden(cmd: &mut Command) -> &mut Command {
+fn hidden(command: &mut Command) -> &mut Command {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        cmd.creation_flags(CREATE_NO_WINDOW);
+        command.creation_flags(CREATE_NO_WINDOW);
     }
     #[cfg(not(windows))]
     let _ = CREATE_NO_WINDOW;
-    cmd.stdin(Stdio::null())
+    command
+        .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
 }
@@ -79,7 +80,7 @@ impl Host for RealHost {
     }
 
     fn stop(&self, pid: u32) -> bool {
-        stop::stop(&self.ops, pid)
+        stop::stop(&self.operations, pid)
     }
 
     fn settle(&self) {
@@ -95,7 +96,7 @@ impl Host for RealHost {
     }
 
     fn restore_tools(&self, dir: &Path) -> (RestoreOutcome, String) {
-        tools::restore(dir, None, &RealOps)
+        tools::restore(dir, None, &RealOperations)
     }
 
     fn hosts_has_entry(&self) -> bool {
@@ -130,7 +131,7 @@ impl Host for RealHost {
         }
         let key = win::HkcuKey::create(wininet::KEY_PATH)
             .map_err(|error| format!("open WinINet registry key: {error}"))?;
-        let mut store = win::RegDword {
+        let mut store = win::RegistryDword {
             key: &key,
             name: wininet::VALUE_NAME,
         };
@@ -172,16 +173,16 @@ impl Host for RealHost {
         UtcStamp::at(SystemTime::now())
     }
 
-    fn spawn_hidden_cmd(&self, args: &str, cwd: &Path) -> Result<(), String> {
-        let mut cmd = Command::new("cmd.exe");
+    fn spawn_hidden_command(&self, args: &str, cwd: &Path) -> Result<(), String> {
+        let mut command = Command::new("cmd.exe");
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
-            cmd.raw_arg(args);
+            command.raw_arg(args);
         }
         #[cfg(not(windows))]
-        cmd.arg(args);
-        hidden(&mut cmd)
+        command.arg(args);
+        hidden(&mut command)
             .current_dir(cwd)
             .spawn()
             .map(drop)
@@ -207,7 +208,7 @@ fn main() {
     let host = RealHost {
         log,
         paths,
-        ops: SystemOps::new(exe.clone()),
+        operations: SystemOperations::new(exe.clone()),
     };
     std::process::exit(flow::run(&host, &exe, &roots));
 }

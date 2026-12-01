@@ -139,13 +139,13 @@ impl VrcLogMonitor {
         now: SystemTime,
     ) -> bool {
         let is_recent = |source: &str| {
-            self.deps
+            self.dependencies
                 .stats
                 .as_ref()
                 .is_some_and(|stats| stats.playback.recently_requested(source, now))
         };
         let current_unity = self
-            .deps
+            .dependencies
             .og_hint
             .as_ref()
             .and_then(|hint| hint.record_current_unity_rejection(url, is_recent));
@@ -165,13 +165,13 @@ impl VrcLogMonitor {
                 .or_else(|| self.source_of(url))
                 .unwrap_or_else(|| url.to_owned());
             if !is_recent(&source) || self.opened_by_avpro(&source, now) {
-                self.deps.log.line(&format!(
+                self.dependencies.log.line(&format!(
                     "[vrclog] world player error for another video url={} error={kind}",
                     redact_url(&source)
                 ));
                 return true;
             }
-            let (next, delivery) = if let Some(hint) = &self.deps.og_hint {
+            let (next, delivery) = if let Some(hint) = &self.dependencies.og_hint {
                 let request_id = self.origin(url).and_then(|origin| origin.correlation_id);
                 let Some((next, delivery)) =
                     hint.record_player_rejection(&source, Some(url), request_id.as_deref())
@@ -194,30 +194,30 @@ impl VrcLogMonitor {
             return true;
         }
         let first_failure = self
-            .deps
+            .dependencies
             .stats
             .as_ref()
             .is_none_or(|stats| stats.playback.first_video_failure(&source, now));
         if first_failure {
-            self.deps.ux.video(
+            self.dependencies.console.video(
                 vrcr_shared::console::VideoStatus::Failed,
                 &source,
                 "VRChat couldn't load the video.",
             );
         }
         let (correlation_id, evicted) = if let Some(served) = delivery {
-            let evicted = served.evict(self.deps.cache.as_deref());
+            let evicted = served.evict(self.dependencies.cache.as_deref());
             (served.correlation_id, evicted)
         } else {
             let origin = self.origin(&canonical).or_else(|| self.origin(url));
             let evicted = self
-                .deps
+                .dependencies
                 .cache
                 .as_ref()
                 .map_or(0, |cache| cache.evict_by_url(&source));
             (origin.and_then(|origin| origin.correlation_id), evicted)
         };
-        self.deps.mesh.send_playback_feedback(Feedback {
+        self.dependencies.mesh.send_playback_feedback(Feedback {
             url: canonical,
             kind: feedback::LOAD_FAILURE,
             ms_since_open: 0,
@@ -233,7 +233,7 @@ impl VrcLogMonitor {
             }
             None => "none".to_owned(),
         };
-        self.deps.ux.log_write(
+        self.dependencies.console.log_write(
             Component::VrcLog,
             &format!(
                 "load_failure player=non_avpro url={} evicted={evicted} next={next} error={kind}",

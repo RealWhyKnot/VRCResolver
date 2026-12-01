@@ -49,16 +49,16 @@ pub struct KeyDecoder {
 }
 
 impl KeyDecoder {
-    pub fn decode(&mut self, ev: KeyEvent) -> Key {
-        if ev.ctrl {
-            match ev.vk {
+    pub fn decode(&mut self, event: KeyEvent) -> Key {
+        if event.ctrl {
+            match event.vk {
                 0x55 => return Key::CtrlU,
                 0x4C => return Key::CtrlL,
                 0x43 => return Key::CtrlC,
                 _ => {}
             }
         }
-        match ev.vk {
+        match event.vk {
             0x0D => return Key::Enter,
             0x08 => return Key::Backspace,
             0x2E => return Key::Delete,
@@ -72,13 +72,13 @@ impl KeyDecoder {
             0x28 => return Key::Down,
             _ => {}
         }
-        match ev.ch {
+        match event.character {
             0xD800..=0xDBFF => {
-                self.high = Some(ev.ch);
+                self.high = Some(event.character);
                 Key::Ignored
             }
             0xDC00..=0xDFFF => match self.high.take() {
-                Some(high) => char::decode_utf16([high, ev.ch])
+                Some(high) => char::decode_utf16([high, event.character])
                     .next()
                     .and_then(Result::ok)
                     .map_or(Key::Ignored, Key::Char),
@@ -156,8 +156,8 @@ impl Core {
             Key::Left => self.edit(InputBuffer::move_left, false),
             Key::Right => {
                 let accept = {
-                    let st = self.renderer.input();
-                    st.buffer.at_end() && !st.ghost.is_empty()
+                    let state = self.renderer.input();
+                    state.buffer.at_end() && !state.ghost.is_empty()
                 };
                 if accept {
                     self.complete(false);
@@ -175,10 +175,10 @@ impl Core {
     }
 
     fn edit_quiet(&self, callback: impl FnOnce(&mut InputBuffer), suggest: bool) {
-        let mut st = self.renderer.input();
-        callback(&mut st.buffer);
-        st.ghost = if suggest && st.buffer.at_end() {
-            self.commands.suggest(&st.buffer.text())
+        let mut state = self.renderer.input();
+        callback(&mut state.buffer);
+        state.ghost = if suggest && state.buffer.at_end() {
+            self.commands.suggest(&state.buffer.text())
         } else {
             String::new()
         };
@@ -215,11 +215,11 @@ impl Core {
 
     fn submit(&self) {
         let command_text = {
-            let mut st = self.renderer.input();
-            st.ghost.clear();
-            let text = st.buffer.take().trim().to_owned();
+            let mut state = self.renderer.input();
+            state.ghost.clear();
+            let text = state.buffer.take().trim().to_owned();
             if !text.is_empty() {
-                st.buffer.remember(&text);
+                state.buffer.remember(&text);
             }
             text
         };
@@ -235,11 +235,11 @@ impl Core {
                 .render_unknown_command(&parsed.verb, &self.commands.nearest(&parsed.verb, 3));
             return;
         };
-        let ctx = Context {
+        let context = Context {
             renderer: &self.renderer,
             commands: &self.commands,
         };
-        if let Err(panic) = catch_unwind(AssertUnwindSafe(|| command.run(&ctx, &parsed.args))) {
+        if let Err(panic) = catch_unwind(AssertUnwindSafe(|| command.run(&context, &parsed.args))) {
             let reason = panic
                 .downcast_ref::<&str>()
                 .map(|text| (*text).to_owned())
@@ -330,19 +330,19 @@ impl Terminal {
     }
 
     fn spawn(&self, name: &str, body: fn(&Core, &StopSignal)) -> Receiver<()> {
-        let (tx, rx) = channel();
+        let (sender, receiver) = channel();
         let core = std::sync::Arc::clone(&self.core);
         let signal = std::sync::Arc::clone(&self.signal);
         let spawned = thread::Builder::new().name(name.to_owned()).spawn(move || {
             body(&core, &signal);
-            let _ = tx.send(());
+            let _ = sender.send(());
         });
         if spawned.is_err() {
-            let (tx, rx) = channel();
-            let _ = tx.send(());
-            return rx;
+            let (sender, receiver) = channel();
+            let _ = sender.send(());
+            return receiver;
         }
-        rx
+        receiver
     }
 
     pub fn stop(&self) {
@@ -360,8 +360,8 @@ impl Terminal {
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner()),
         );
-        for rx in waiting {
-            let _ = rx.recv_timeout(STOP_WAIT);
+        for receiver in waiting {
+            let _ = receiver.recv_timeout(STOP_WAIT);
         }
     }
 }
@@ -388,11 +388,11 @@ fn input_loop(core: &Core, signal: &StopSignal) {
         let mut decoder = KeyDecoder::default();
         while !signal.is_set() {
             match reader.read(INPUT_POLL) {
-                Ok(Some(ev)) => {
+                Ok(Some(event)) => {
                     if signal.is_set() {
                         return;
                     }
-                    core.handle_key(decoder.decode(ev));
+                    core.handle_key(decoder.decode(event));
                 }
                 Ok(None) => {}
                 Err(_) => return,

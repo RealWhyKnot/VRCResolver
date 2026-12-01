@@ -11,7 +11,7 @@ pub(super) fn unix(time: SystemTime) -> i64 {
     }
 }
 
-pub(super) fn ymd(time: SystemTime) -> Result<(i32, u8, u8), String> {
+pub(super) fn year_month_day(time: SystemTime) -> Result<(i32, u8, u8), String> {
     let utc_stamp = UtcStamp::at(time);
     let year = i32::try_from(utc_stamp.year)
         .map_err(|error| format!("convert certificate year: {error}"))?;
@@ -36,9 +36,10 @@ pub fn generate(now: SystemTime) -> Result<CertMaterial, String> {
     params.is_ca = IsCa::ExplicitNoCa;
     params.key_usages = vec![KeyUsagePurpose::DigitalSignature];
     params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
-    let (year, month, day) = ymd(now - DAY)?;
+    let (year, month, day) = year_month_day(now - DAY)?;
     params.not_before = date_time_ymd(year, month, day);
-    let (year, month, day) = ymd(now + DAY * u32::try_from(VALIDITY_DAYS).unwrap_or(u32::MAX))?;
+    let (year, month, day) =
+        year_month_day(now + DAY * u32::try_from(VALIDITY_DAYS).unwrap_or(u32::MAX))?;
     params.not_after = date_time_ymd(year, month, day);
     let cert = params
         .self_signed(&key)

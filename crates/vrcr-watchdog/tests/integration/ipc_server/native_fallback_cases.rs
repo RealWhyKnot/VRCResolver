@@ -71,7 +71,7 @@ fn rig(mesh: Arc<FakeMesh>, hosts: &[&str]) -> Rig {
     let reports: Reports = Arc::default();
     let sink = Arc::clone(&reports);
     let step: Arc<dyn local::Step> = Arc::<CountingStep>::clone(&local);
-    let ipc = Ipc::builder(Arc::clone(&mesh), out.ux(), Log::disabled())
+    let ipc = Ipc::builder(Arc::clone(&mesh), out.console(), Log::disabled())
         .cache(seeded_cache(&dir))
         .og_hint(Arc::clone(&hint))
         .health(Arc::clone(&gate))
@@ -170,7 +170,7 @@ async fn wildcard_entries_cover_subdomains_but_not_the_apex() {
         &["*.native.example.test"],
     );
 
-    let sub = ask(
+    let subdomain_reply = ask(
         &rig.ipc,
         &resolve_line("w1", "https://cdn.native.example.test/a", ""),
     )
@@ -181,7 +181,7 @@ async fn wildcard_entries_cover_subdomains_but_not_the_apex() {
     )
     .await;
 
-    assert_eq!(reason(&sub), fallback::NATIVE_FALLBACK_HOST);
+    assert_eq!(reason(&subdomain_reply), fallback::NATIVE_FALLBACK_HOST);
     assert_eq!(apex["url"], MESH_MEDIA);
     assert_eq!(rig.mesh.resolves().len(), 1);
 }

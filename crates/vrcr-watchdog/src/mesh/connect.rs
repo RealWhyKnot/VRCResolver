@@ -216,13 +216,13 @@ async fn handshake(
     stream.write_all(request.as_bytes()).await.map_err(io_err)?;
     stream.flush().await.map_err(io_err)?;
 
-    let mut buf = Vec::with_capacity(1024);
+    let mut buffer = Vec::with_capacity(1024);
     let mut chunk = [0u8; 1024];
     let head_end = loop {
-        if let Some(end) = find_head_end(&buf) {
+        if let Some(end) = find_head_end(&buffer) {
             break end;
         }
-        if buf.len() > MAX_RESPONSE_HEAD_BYTES {
+        if buffer.len() > MAX_RESPONSE_HEAD_BYTES {
             return Err(ConnectError::Handshake(
                 "upgrade response headers too large".to_owned(),
             ));
@@ -233,16 +233,17 @@ async fn handshake(
                 "connection closed during the upgrade".to_owned(),
             ));
         }
-        buf.extend_from_slice(&chunk[..count]);
+        buffer.extend_from_slice(&chunk[..count]);
     };
-    let leftover = buf.split_off(head_end);
-    let head = String::from_utf8_lossy(&buf).into_owned();
+    let leftover = buffer.split_off(head_end);
+    let head = String::from_utf8_lossy(&buffer).into_owned();
     let subprotocol = check_upgrade_response(&head, &key).map_err(ConnectError::Handshake)?;
     Ok((stream, leftover, subprotocol))
 }
 
-fn find_head_end(buf: &[u8]) -> Option<usize> {
-    buf.windows(4)
+fn find_head_end(buffer: &[u8]) -> Option<usize> {
+    buffer
+        .windows(4)
         .position(|bytes| bytes == b"\r\n\r\n")
         .map(|position| position + 4)
 }

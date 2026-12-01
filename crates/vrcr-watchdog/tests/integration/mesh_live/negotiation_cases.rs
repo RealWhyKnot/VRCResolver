@@ -2,10 +2,10 @@ use super::*;
 
 #[tokio::test]
 async fn v3_link_sends_client_hello_and_reuses_the_cached_welcome_on_reconnect() {
-    let mut opts = Options::new(policy(|_| Mode::Accept));
-    opts.v3 = true;
-    opts.welcome = v3_welcome(false);
-    let server = Server::start(opts).await;
+    let mut options = Options::new(policy(|_| Mode::Accept));
+    options.v3 = true;
+    options.welcome = v3_welcome(false);
+    let server = Server::start(options).await;
     let rig = client_for(&server, |config| config.next_backoff_ms = fixed_backoff(50));
     rig.client.start();
     wait_until(
@@ -49,10 +49,10 @@ async fn v3_link_sends_client_hello_and_reuses_the_cached_welcome_on_reconnect()
 
 #[tokio::test]
 async fn v3_client_id_survives_a_restart() {
-    let mut opts = Options::new(policy(|_| Mode::Accept));
-    opts.v3 = true;
-    opts.welcome = v3_welcome(false);
-    let server = Server::start(opts).await;
+    let mut options = Options::new(policy(|_| Mode::Accept));
+    options.v3 = true;
+    options.welcome = v3_welcome(false);
+    let server = Server::start(options).await;
     let dir = tempfile::TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let path = dir.path().to_path_buf();
     let rig = client_in(dir, &server, |_| {});
@@ -65,8 +65,8 @@ async fn v3_client_id_survives_a_restart() {
 
 #[tokio::test]
 async fn msgpack_link_decodes_binary_answers() {
-    let mut opts = Options::new(policy(|_| Mode::Accept)).on_resolve(handler(
-        |conn: Conn, id: String| async move {
+    let mut options = Options::new(policy(|_| Mode::Accept)).on_resolve(handler(
+        |connection: Connection, id: String| async move {
             let mut out = Vec::new();
             let frame = rmpv::Value::Array(vec![
                 rmpv::Value::from(action::RESOLVED),
@@ -74,12 +74,12 @@ async fn msgpack_link_decodes_binary_answers() {
                 rmpv::Value::from(MEDIA),
             ]);
             rmpv::encode::write_value(&mut out, &frame).unwrap_or_else(|error| panic!("{error}"));
-            conn.binary(out);
+            connection.binary(out);
         },
     ));
-    opts.v3 = true;
-    opts.welcome = v3_welcome(true);
-    let server = Server::start(opts).await;
+    options.v3 = true;
+    options.welcome = v3_welcome(true);
+    let server = Server::start(options).await;
     let rig = client_for(&server, |_| {});
     rig.client.start();
     wait_until(
@@ -102,11 +102,11 @@ async fn msgpack_link_decodes_binary_answers() {
 #[tokio::test]
 async fn binary_frame_on_a_json_link_drops_the_connection() {
     let server = Server::start(Options::new(policy(|_| Mode::Accept)).on_resolve(handler(
-        |conn: Conn, id: String| async move {
-            if conn.index == 1 {
-                conn.binary(vec![0x91, 0xA4, b'p', b'o', b'n', b'g']);
+        |connection: Connection, id: String| async move {
+            if connection.index == 1 {
+                connection.binary(vec![0x91, 0xA4, b'p', b'o', b'n', b'g']);
             } else {
-                conn.resolved(&id);
+                connection.resolved(&id);
             }
         },
     )))
@@ -128,17 +128,17 @@ async fn binary_frame_on_a_json_link_drops_the_connection() {
 
 #[tokio::test]
 async fn playback_feedback_honours_the_advertised_features() {
-    let mut opts = Options::new(policy(|_| Mode::Accept));
-    opts.welcome = Arc::new(|_, _| {
+    let mut options = Options::new(policy(|_| Mode::Accept));
+    options.welcome = Arc::new(|_, _| {
         format!(
             r#"{{"action":"welcome","protocol_version":3,"node":"node1","features":["{}"]}}"#,
             feature::PLAYBACK_FEEDBACK
         )
     });
-    let server = Server::start(opts).await;
+    let server = Server::start(options).await;
     let rig = connected(&server).await;
     let _ = resolve(&rig.client, "r1", Duration::from_secs(10)).await;
-    let fb = |kind: &'static str| Feedback {
+    let playback_feedback = |kind: &'static str| Feedback {
         url: MEDIA.to_owned(),
         kind,
         ms_since_open: 1_200,
@@ -148,8 +148,10 @@ async fn playback_feedback_honours_the_advertised_features() {
         source_url: None,
     };
 
-    rig.client.send_playback_feedback(fb(feedback::CACHE_PLAY));
-    rig.client.send_playback_feedback(fb(feedback::PLAYING));
+    rig.client
+        .send_playback_feedback(playback_feedback(feedback::CACHE_PLAY));
+    rig.client
+        .send_playback_feedback(playback_feedback(feedback::PLAYING));
     wait_until(
         || {
             server.record(|record| {

@@ -39,7 +39,9 @@ pub fn file_version(version: &str) -> String {
 pub fn packed_version(version: &str) -> u64 {
     numeric_version(version)
         .iter()
-        .fold(0u64, |acc, part| (acc << 16) | u64::from(*part))
+        .fold(0u64, |accumulator, part| {
+            (accumulator << 16) | u64::from(*part)
+        })
 }
 
 pub fn rustc_version() -> String {
@@ -72,8 +74,8 @@ pub fn export_rustc_version() {
 pub fn stamp(exe: &Exe<'_>) {
     writeln!(std::io::stdout(), "cargo::rerun-if-changed=app.manifest")
         .expect("build-script output must remain writable");
-    for var in BUILD_VARS {
-        writeln!(std::io::stdout(), "cargo::rerun-if-env-changed={var}")
+    for variable in BUILD_VARS {
+        writeln!(std::io::stdout(), "cargo::rerun-if-env-changed={variable}")
             .expect("build-script output must remain writable");
     }
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
@@ -82,8 +84,9 @@ pub fn stamp(exe: &Exe<'_>) {
     let version = std::env::var("VRCR_VERSION").unwrap_or_else(|_| "0.0.0.0".to_owned());
     let numeric = file_version(&version);
     let packed = packed_version(&version);
-    let mut res = winresource::WindowsResource::new();
-    res.set("CompanyName", "RealWhyKnot")
+    let mut resource = winresource::WindowsResource::new();
+    resource
+        .set("CompanyName", "RealWhyKnot")
         .set("ProductName", "VRCResolver")
         .set("FileDescription", exe.description)
         .set("InternalName", exe.internal_name)
@@ -93,7 +96,7 @@ pub fn stamp(exe: &Exe<'_>) {
         .set_version_info(winresource::VersionInfo::FILEVERSION, packed)
         .set_version_info(winresource::VersionInfo::PRODUCTVERSION, packed)
         .set_manifest_file("app.manifest");
-    if let Err(error) = res.compile() {
+    if let Err(error) = resource.compile() {
         writeln!(std::io::stderr(), "version resource failed: {error}")
             .expect("build-script output must remain writable");
         std::process::exit(1);

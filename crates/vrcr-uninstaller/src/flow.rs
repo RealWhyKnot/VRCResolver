@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use vrcr_shared::install_manifest::MANIFEST_REL;
+use vrcr_shared::install_manifest::MANIFEST_RELATIVE_PATH;
 use vrcr_shared::tools::RestoreOutcome;
 use vrcr_shared::win::Elevated;
 use vrcr_shared::{hosts, relay_tls};
@@ -35,7 +35,7 @@ pub trait Host {
     fn remove_empty_dir(&self, dir: &Path) -> bool;
     fn temp_dir(&self) -> PathBuf;
     fn utc_stamp(&self) -> vrcr_shared::logutil::UtcStamp;
-    fn spawn_hidden_cmd(&self, args: &str, cwd: &Path) -> Result<(), String>;
+    fn spawn_hidden_command(&self, args: &str, cwd: &Path) -> Result<(), String>;
 }
 
 fn run_step(host: &dyn Host, step: &str, body: impl FnOnce() -> Result<(), String>) -> u32 {
@@ -186,13 +186,13 @@ pub fn wipe_state(host: &dyn Host, roots: &[PathBuf]) -> Result<(), String> {
 }
 
 pub fn remove_install_files(host: &dyn Host, install_dir: &Path, exe: &Path) -> Result<(), String> {
-    let manifest = std::fs::read_to_string(install_dir.join(MANIFEST_REL)).ok();
+    let manifest = std::fs::read_to_string(install_dir.join(MANIFEST_RELATIVE_PATH)).ok();
     let files = install_files(manifest.as_deref());
     let running = comparable(exe);
     let mut removed = 0;
     let mut failed = 0;
-    for rel in &files {
-        let path = install_dir.join(rel);
+    for relative in &files {
+        let path = install_dir.join(relative);
         if comparable(&path) == running {
             continue;
         }
@@ -231,7 +231,7 @@ pub fn schedule_self_delete(host: &dyn Host, install_dir: &Path, exe: &Path) -> 
     let temp = host.temp_dir();
     let log = temp.join(rmdir_log_name(&host.utc_stamp()));
     let args = self_delete_args(install_dir, exe, &log)?;
-    host.spawn_hidden_cmd(&args, &temp)?;
+    host.spawn_hidden_command(&args, &temp)?;
     host.say(&format!(
         "[uninstall] schedule-self-delete cmd-log={}",
         log.display()

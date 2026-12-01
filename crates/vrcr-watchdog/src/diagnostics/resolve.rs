@@ -1,6 +1,6 @@
 use std::time::{Instant, SystemTime};
 
-use vrcr_shared::console::{Component, Ux};
+use vrcr_shared::console::{Component, Console};
 use vrcr_shared::wire::{ResolveRequest, ResolveResponse};
 
 use super::{PlaybackLog, host, token};
@@ -13,12 +13,12 @@ pub struct ResolveTrace<'a> {
     pub finished: bool,
     started: Instant,
     playback: &'a PlaybackLog,
-    ux: &'a Ux,
+    console: &'a Console,
 }
 
 impl<'a> ResolveTrace<'a> {
-    pub fn new(request: &ResolveRequest, playback: &'a PlaybackLog, ux: &'a Ux) -> Self {
-        playback.resolving(request, SystemTime::now(), ux);
+    pub fn new(request: &ResolveRequest, playback: &'a PlaybackLog, console: &'a Console) -> Self {
+        playback.resolving(request, SystemTime::now(), console);
         Self {
             request: request.clone(),
             reason: "request_cancelled",
@@ -27,7 +27,7 @@ impl<'a> ResolveTrace<'a> {
             finished: false,
             started: Instant::now(),
             playback,
-            ux,
+            console,
         }
     }
 
@@ -35,7 +35,7 @@ impl<'a> ResolveTrace<'a> {
         self.reason = reason;
         self.sent = "fallback_native";
         self.finished = true;
-        self.ux.log_write(
+        self.console.log_write(
             Component::Ipc,
             &format!(
                 "resolve fallback req={} kind=resolve host={} decision=fallback_native reason={} elapsed_ms={} retry={}",
@@ -50,7 +50,7 @@ impl<'a> ResolveTrace<'a> {
             &self.request.id,
             "resolve_fallback",
             SystemTime::now(),
-            self.ux,
+            self.console,
         );
     }
 
@@ -66,7 +66,7 @@ impl<'a> ResolveTrace<'a> {
                         bytes: frame.len(),
                     },
                     SystemTime::now(),
-                    self.ux,
+                    self.console,
                 );
                 self.finished = true;
                 if response.action != "resolved" {
@@ -74,7 +74,7 @@ impl<'a> ResolveTrace<'a> {
                         &self.request.id,
                         "resolve_fallback",
                         SystemTime::now(),
-                        self.ux,
+                        self.console,
                     );
                 }
             }
@@ -91,7 +91,7 @@ impl Drop for ResolveTrace<'_> {
         if self.finished {
             return;
         }
-        self.ux.log_write(Component::Ipc, &format!(
+        self.console.log_write(Component::Ipc, &format!(
             "resolve failed req={} kind=resolve host={} status=unknown elapsed_ms={} bytes=0 retry={} sent={} reason={}",
             token(&self.request.id), host(&self.request.url), self.started.elapsed().as_millis(), self.retried, self.sent, self.reason,
         ));
@@ -99,7 +99,7 @@ impl Drop for ResolveTrace<'_> {
             &self.request.id,
             "resolve_error",
             SystemTime::now(),
-            self.ux,
+            self.console,
         );
     }
 }

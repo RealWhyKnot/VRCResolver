@@ -180,24 +180,24 @@ impl<'a> Playlist<'a> {
                     pending = Some(duration(value)?);
                 }
                 "EXT-X-KEY" => {
-                    let attrs = attributes(value)?;
-                    if attrs
+                    let attributes = attributes(value)?;
+                    if attributes
                         .get("KEYFORMAT")
                         .is_some_and(|format| *format != "identity")
                     {
                         playlist.safe = false;
                     }
-                    let method = *attrs.get("METHOD")?;
-                    if method != "NONE" && !attrs.contains_key("URI") {
+                    let method = *attributes.get("METHOD")?;
+                    if method != "NONE" && !attributes.contains_key("URI") {
                         return None;
                     }
                     if !matches!(method, "NONE" | "AES-128" | "SAMPLE-AES" | "SAMPLE-AES-CTR") {
                         return None;
                     }
-                    if method == "NONE" && attrs.len() != 1 {
+                    if method == "NONE" && attributes.len() != 1 {
                         return None;
                     }
-                    if let Some(iv) = attrs.get("IV") {
+                    if let Some(iv) = attributes.get("IV") {
                         let hex = iv.strip_prefix("0x").or_else(|| iv.strip_prefix("0X"))?;
                         if hex.is_empty()
                             || hex.len() > 32
@@ -209,9 +209,9 @@ impl<'a> Playlist<'a> {
                     key = Some(line);
                 }
                 "EXT-X-MAP" => {
-                    let attrs = attributes(value)?;
-                    attrs.get("URI")?;
-                    if let Some(value) = attrs.get("BYTERANGE") {
+                    let attributes = attributes(value)?;
+                    attributes.get("URI")?;
+                    if let Some(value) = attributes.get("BYTERANGE") {
                         let (_, offset) = range(value)?;
                         if offset.is_none() {
                             playlist.safe = false;

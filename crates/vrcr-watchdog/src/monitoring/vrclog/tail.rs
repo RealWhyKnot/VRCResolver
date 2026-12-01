@@ -128,7 +128,7 @@ impl VrcLogMonitor {
         self.audio_missing = false;
         if !seen_before
             && !first_file
-            && let Some(on_new_session) = &self.deps.on_new_session
+            && let Some(on_new_session) = &self.dependencies.on_new_session
         {
             on_new_session();
         }

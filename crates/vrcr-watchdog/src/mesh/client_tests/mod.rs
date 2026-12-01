@@ -8,11 +8,11 @@ use tempfile::TempDir;
 use tokio::sync::oneshot;
 use tokio::time::Instant;
 
-use vrcr_shared::console::{Style, Ux};
+use vrcr_shared::console::{Console, Style};
 use vrcr_shared::log::Log;
 use vrcr_shared::wire::{ResolveRequest, ResolveResponse, WelcomeFrame, action, fallback, feature};
 
-use super::{Config, MeshClient, PROXY_HOST, RECENT_CIDS_TTL};
+use super::{Config, MeshClient, PROXY_HOST, RECENT_CORRELATION_IDS_TTL};
 use crate::ipc::{Mesh, MeshResult};
 use crate::mesh::welcome_cache::WelcomeCache;
 use crate::stats::Stats;
@@ -21,12 +21,12 @@ use crate::stats::Stats;
 struct Capture(Arc<Mutex<Vec<u8>>>);
 
 impl Write for Capture {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+    fn write(&mut self, buffer: &[u8]) -> std::io::Result<usize> {
         self.0
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .extend_from_slice(buf);
-        Ok(buf.len())
+            .extend_from_slice(buffer);
+        Ok(buffer.len())
     }
 
     fn flush(&mut self) -> std::io::Result<()> {
@@ -57,13 +57,13 @@ impl Harness {
     fn new() -> Harness {
         let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
         let out = Capture::default();
-        let ux = Ux::new(Box::new(out.clone()), Style::plain(), String::new);
+        let console = Console::new(Box::new(out.clone()), Style::plain(), String::new);
         let log_path = dir.path().join("watchdog.log");
-        ux.tee_to(Log::to_file(&log_path));
-        let cfg = Config::new(dir.path(), "test");
+        console.tee_to(Log::to_file(&log_path));
+        let config = Config::new(dir.path(), "test");
         let client = MeshClient::new(
-            cfg,
-            ux,
+            config,
+            console,
             Log::to_file(&log_path),
             Arc::new(Stats::new(SystemTime::now())),
         );
@@ -78,7 +78,7 @@ impl Harness {
     fn v3(cache_has_node: bool) -> Harness {
         let harness = Harness::new();
         if cache_has_node {
-            seed_cache(&harness.client.inner.cfg.welcome_cache_path);
+            seed_cache(&harness.client.inner.config.welcome_cache_path);
         }
         {
             let mut guard = super::lock(&harness.client.inner.server);
@@ -97,9 +97,9 @@ impl Harness {
     }
 
     fn pending(&self, id: &str) -> oneshot::Receiver<MeshResult> {
-        let (tx, rx) = oneshot::channel();
-        super::lock(&self.client.inner.pending).insert(id.to_owned(), tx);
-        rx
+        let (sender, receiver) = oneshot::channel();
+        super::lock(&self.client.inner.pending).insert(id.to_owned(), sender);
+        receiver
     }
 
     fn log(&self) -> String {
@@ -128,19 +128,19 @@ fn seed_cache(path: &Path) {
     cache.store(PROXY_HOST, &welcome, "hash1");
 }
 
-fn mp_frame(items: Vec<rmpv::Value>) -> Vec<u8> {
+fn message_pack_frame(items: Vec<rmpv::Value>) -> Vec<u8> {
     let mut out = Vec::new();
     rmpv::encode::write_value(&mut out, &rmpv::Value::Array(items))
         .unwrap_or_else(|error| panic!("{error}"));
     out
 }
 
-fn mp_str(text: &str) -> rmpv::Value {
+fn message_pack_string(text: &str) -> rmpv::Value {
     rmpv::Value::from(text)
 }
 
-fn done(rx: &mut oneshot::Receiver<MeshResult>) -> Option<MeshResult> {
-    rx.try_recv().ok()
+fn done(receiver: &mut oneshot::Receiver<MeshResult>) -> Option<MeshResult> {
+    receiver.try_recv().ok()
 }
 
 mod console_outcomes;

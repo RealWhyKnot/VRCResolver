@@ -5,8 +5,8 @@ use vrcr_shared::budget::retry;
 use vrcr_shared::wire::og_reason;
 use vrcr_watchdog::health::{self, HealthGate, Transition};
 
-const ABC: &str = "https://www.youtube.com/watch?v=abcdefghijk";
-const DEF: &str = "https://www.youtube.com/watch?v=defghijklmn";
+const FIRST_VIDEO: &str = "https://www.youtube.com/watch?v=abcdefghijk";
+const SECOND_VIDEO: &str = "https://www.youtube.com/watch?v=defghijklmn";
 const CDN4: &str = "https://live.cdn4.io/ttfcvr/index.m3u8";
 const SECS: fn(u64) -> Duration = Duration::from_secs;
 
@@ -21,14 +21,14 @@ fn gate() -> (ManualClock, HealthGate) {
 
 fn open(health_gate: &HealthGate) {
     health_gate.record_resolve_outcome(
-        ABC,
+        FIRST_VIDEO,
         vrcr_watchdog::health::ResolveOutcome {
             healthy: false,
             resolved: false,
         },
     );
     health_gate.record_resolve_outcome(
-        ABC,
+        FIRST_VIDEO,
         vrcr_watchdog::health::ResolveOutcome {
             healthy: false,
             resolved: false,
@@ -36,7 +36,7 @@ fn open(health_gate: &HealthGate) {
     );
     assert_eq!(
         health_gate.record_resolve_outcome(
-            ABC,
+            FIRST_VIDEO,
             vrcr_watchdog::health::ResolveOutcome {
                 healthy: false,
                 resolved: false
@@ -47,7 +47,7 @@ fn open(health_gate: &HealthGate) {
 }
 
 fn short(health_gate: &HealthGate, connected: bool) -> bool {
-    health_gate.should_short_circuit(connected, ABC).0
+    health_gate.should_short_circuit(connected, FIRST_VIDEO).0
 }
 
 fn past_cooldown(clock: &ManualClock) {
@@ -59,7 +59,7 @@ fn opens_on_third_consecutive_resolve_failure() {
     let (_, health_gate) = gate();
     assert_eq!(
         health_gate.record_resolve_outcome(
-            ABC,
+            FIRST_VIDEO,
             vrcr_watchdog::health::ResolveOutcome {
                 healthy: false,
                 resolved: false
@@ -69,7 +69,7 @@ fn opens_on_third_consecutive_resolve_failure() {
     );
     assert_eq!(
         health_gate.record_resolve_outcome(
-            ABC,
+            FIRST_VIDEO,
             vrcr_watchdog::health::ResolveOutcome {
                 healthy: false,
                 resolved: false
@@ -80,7 +80,7 @@ fn opens_on_third_consecutive_resolve_failure() {
     assert!(!short(&health_gate, true));
     assert_eq!(
         health_gate.record_resolve_outcome(
-            ABC,
+            FIRST_VIDEO,
             vrcr_watchdog::health::ResolveOutcome {
                 healthy: false,
                 resolved: false
@@ -95,35 +95,35 @@ fn opens_on_third_consecutive_resolve_failure() {
 fn healthy_verdict_resets_resolve_streak() {
     let (_, health_gate) = gate();
     health_gate.record_resolve_outcome(
-        ABC,
+        FIRST_VIDEO,
         vrcr_watchdog::health::ResolveOutcome {
             healthy: false,
             resolved: false,
         },
     );
     health_gate.record_resolve_outcome(
-        ABC,
+        FIRST_VIDEO,
         vrcr_watchdog::health::ResolveOutcome {
             healthy: false,
             resolved: false,
         },
     );
     health_gate.record_resolve_outcome(
-        ABC,
+        FIRST_VIDEO,
         vrcr_watchdog::health::ResolveOutcome {
             healthy: true,
             resolved: true,
         },
     );
     health_gate.record_resolve_outcome(
-        ABC,
+        FIRST_VIDEO,
         vrcr_watchdog::health::ResolveOutcome {
             healthy: false,
             resolved: false,
         },
     );
     health_gate.record_resolve_outcome(
-        ABC,
+        FIRST_VIDEO,
         vrcr_watchdog::health::ResolveOutcome {
             healthy: false,
             resolved: false,
@@ -132,7 +132,7 @@ fn healthy_verdict_resets_resolve_streak() {
     assert!(!short(&health_gate, true));
     assert_eq!(
         health_gate.record_resolve_outcome(
-            ABC,
+            FIRST_VIDEO,
             vrcr_watchdog::health::ResolveOutcome {
                 healthy: false,
                 resolved: false
@@ -169,7 +169,7 @@ fn unhealthy_probe_reopens_with_fresh_cooldown() {
     assert!(!short(&health_gate, true));
     assert_eq!(
         health_gate.record_resolve_outcome(
-            ABC,
+            FIRST_VIDEO,
             vrcr_watchdog::health::ResolveOutcome {
                 healthy: false,
                 resolved: false
@@ -191,7 +191,7 @@ fn healthy_fallback_probe_closes_immediately() {
     assert!(!short(&health_gate, true));
     assert_eq!(
         health_gate.record_resolve_outcome(
-            ABC,
+            FIRST_VIDEO,
             vrcr_watchdog::health::ResolveOutcome {
                 healthy: true,
                 resolved: false
@@ -210,7 +210,7 @@ fn resolved_probe_waits_for_playback_confirmation() {
     assert!(!short(&health_gate, true));
     assert_eq!(
         health_gate.record_resolve_outcome(
-            ABC,
+            FIRST_VIDEO,
             vrcr_watchdog::health::ResolveOutcome {
                 healthy: true,
                 resolved: true
@@ -230,13 +230,16 @@ fn resolved_probe_playback_failure_reopens() {
     past_cooldown(&clock);
     assert!(!short(&health_gate, true));
     health_gate.record_resolve_outcome(
-        ABC,
+        FIRST_VIDEO,
         vrcr_watchdog::health::ResolveOutcome {
             healthy: true,
             resolved: true,
         },
     );
-    assert_eq!(health_gate.record_playback_failure(ABC), Transition::None);
+    assert_eq!(
+        health_gate.record_playback_failure(FIRST_VIDEO),
+        Transition::None
+    );
     assert!(short(&health_gate, true));
     past_cooldown(&clock);
     assert!(!short(&health_gate, true));
@@ -249,7 +252,7 @@ fn verdict_timeout_closes_the_gate() {
     past_cooldown(&clock);
     assert!(!short(&health_gate, true));
     health_gate.record_resolve_outcome(
-        ABC,
+        FIRST_VIDEO,
         vrcr_watchdog::health::ResolveOutcome {
             healthy: true,
             resolved: true,
@@ -258,7 +261,7 @@ fn verdict_timeout_closes_the_gate() {
     assert!(short(&health_gate, true));
     clock.advance(VERDICT + SECS(1));
     assert_eq!(
-        health_gate.should_short_circuit(true, ABC),
+        health_gate.should_short_circuit(true, FIRST_VIDEO),
         (false, Transition::Closed)
     );
 }
@@ -267,23 +270,29 @@ fn verdict_timeout_closes_the_gate() {
 fn playback_streak_opens_despite_healthy_resolves() {
     let (_, health_gate) = gate();
     health_gate.record_resolve_outcome(
-        ABC,
+        FIRST_VIDEO,
         vrcr_watchdog::health::ResolveOutcome {
             healthy: true,
             resolved: true,
         },
     );
-    assert_eq!(health_gate.record_playback_failure(ABC), Transition::None);
+    assert_eq!(
+        health_gate.record_playback_failure(FIRST_VIDEO),
+        Transition::None
+    );
     health_gate.record_resolve_outcome(
-        ABC,
+        FIRST_VIDEO,
         vrcr_watchdog::health::ResolveOutcome {
             healthy: true,
             resolved: true,
         },
     );
-    assert_eq!(health_gate.record_playback_failure(DEF), Transition::None);
+    assert_eq!(
+        health_gate.record_playback_failure(SECOND_VIDEO),
+        Transition::None
+    );
     health_gate.record_resolve_outcome(
-        ABC,
+        FIRST_VIDEO,
         vrcr_watchdog::health::ResolveOutcome {
             healthy: true,
             resolved: true,
@@ -299,11 +308,11 @@ fn playback_streak_opens_despite_healthy_resolves() {
 #[test]
 fn confirmed_playback_resets_playback_streak() {
     let (_, health_gate) = gate();
-    health_gate.record_playback_failure(ABC);
-    health_gate.record_playback_failure(DEF);
+    health_gate.record_playback_failure(FIRST_VIDEO);
+    health_gate.record_playback_failure(SECOND_VIDEO);
     assert_eq!(health_gate.record_playback_confirmed(), Transition::None);
-    health_gate.record_playback_failure(ABC);
-    health_gate.record_playback_failure(DEF);
+    health_gate.record_playback_failure(FIRST_VIDEO);
+    health_gate.record_playback_failure(SECOND_VIDEO);
     assert!(!short(&health_gate, true));
     assert_eq!(
         health_gate.record_playback_failure(CDN4),
@@ -315,17 +324,20 @@ fn confirmed_playback_resets_playback_streak() {
 fn one_video_failing_over_and_over_never_pauses_the_resolver() {
     let (clock, health_gate) = gate();
     for _ in 0..10 {
-        assert_eq!(health_gate.record_playback_failure(ABC), Transition::None);
+        assert_eq!(
+            health_gate.record_playback_failure(FIRST_VIDEO),
+            Transition::None
+        );
         clock.advance(SECS(15));
     }
-    assert!(!health_gate.should_short_circuit(true, ABC).0);
-    assert!(!health_gate.should_short_circuit(true, DEF).0);
+    assert!(!health_gate.should_short_circuit(true, FIRST_VIDEO).0);
+    assert!(!health_gate.should_short_circuit(true, SECOND_VIDEO).0);
 }
 
 #[test]
 fn the_same_video_under_another_link_form_counts_once() {
     let (_, health_gate) = gate();
-    health_gate.record_playback_failure(ABC);
+    health_gate.record_playback_failure(FIRST_VIDEO);
     health_gate.record_playback_failure("https://youtu.be/abcdefghijk");
     assert_eq!(
         health_gate.record_playback_failure("https://www.youtube.com/watch?v=abcdefghijk&t=30"),
@@ -336,16 +348,16 @@ fn the_same_video_under_another_link_form_counts_once() {
 #[test]
 fn failed_videos_spread_past_the_window_do_not_add_up() {
     let (clock, health_gate) = gate();
-    health_gate.record_playback_failure(ABC);
-    health_gate.record_playback_failure(DEF);
+    health_gate.record_playback_failure(FIRST_VIDEO);
+    health_gate.record_playback_failure(SECOND_VIDEO);
     clock.advance(health::PLAYBACK_FAILURE_WINDOW + SECS(1));
     assert_eq!(health_gate.record_playback_failure(CDN4), Transition::None);
     assert!(!short(&health_gate, true));
 }
 
 fn opened_by_playback(health_gate: &HealthGate) {
-    health_gate.record_playback_failure(ABC);
-    health_gate.record_playback_failure(DEF);
+    health_gate.record_playback_failure(FIRST_VIDEO);
+    health_gate.record_playback_failure(SECOND_VIDEO);
     assert_eq!(
         health_gate.record_playback_failure(CDN4),
         Transition::Opened
@@ -360,11 +372,11 @@ fn half_open_after_failed_plays_lets_other_videos_through() {
     opened_by_playback(&health_gate);
     assert!(health_gate.should_short_circuit(true, OTHER).0);
     past_cooldown(&clock);
-    assert!(!health_gate.should_short_circuit(true, ABC).0);
-    assert!(health_gate.awaiting_probe_verdict(ABC));
+    assert!(!health_gate.should_short_circuit(true, FIRST_VIDEO).0);
+    assert!(health_gate.awaiting_probe_verdict(FIRST_VIDEO));
     assert!(!health_gate.should_short_circuit(true, OTHER).0);
     assert!(!health_gate.awaiting_probe_verdict(OTHER));
-    assert!(health_gate.should_short_circuit(true, ABC).0);
+    assert!(health_gate.should_short_circuit(true, FIRST_VIDEO).0);
 }
 
 #[test]
@@ -372,7 +384,7 @@ fn other_videos_in_half_open_do_not_decide_the_probe() {
     let (clock, health_gate) = gate();
     opened_by_playback(&health_gate);
     past_cooldown(&clock);
-    assert!(!health_gate.should_short_circuit(true, ABC).0);
+    assert!(!health_gate.should_short_circuit(true, FIRST_VIDEO).0);
     assert_eq!(
         health_gate.record_resolve_outcome(
             OTHER,
@@ -384,10 +396,13 @@ fn other_videos_in_half_open_do_not_decide_the_probe() {
         Transition::None
     );
     assert_eq!(health_gate.record_playback_failure(OTHER), Transition::None);
-    assert!(health_gate.awaiting_probe_verdict(ABC));
-    assert!(!health_gate.should_short_circuit(true, DEF).0);
-    assert_eq!(health_gate.record_playback_failure(ABC), Transition::None);
-    assert!(health_gate.should_short_circuit(true, DEF).0);
+    assert!(health_gate.awaiting_probe_verdict(FIRST_VIDEO));
+    assert!(!health_gate.should_short_circuit(true, SECOND_VIDEO).0);
+    assert_eq!(
+        health_gate.record_playback_failure(FIRST_VIDEO),
+        Transition::None
+    );
+    assert!(health_gate.should_short_circuit(true, SECOND_VIDEO).0);
 }
 
 #[test]
@@ -395,7 +410,7 @@ fn half_open_after_failed_resolves_still_holds_other_videos() {
     let (clock, health_gate) = gate();
     open(&health_gate);
     past_cooldown(&clock);
-    assert!(!health_gate.should_short_circuit(true, ABC).0);
+    assert!(!health_gate.should_short_circuit(true, FIRST_VIDEO).0);
     assert!(health_gate.should_short_circuit(true, OTHER).0);
 }
 
@@ -421,15 +436,15 @@ fn gate_reasons_are_not_retryable() {
 #[test]
 fn awaiting_probe_verdict_is_false_until_the_probe_is_admitted() {
     let (clock, health_gate) = gate();
-    assert!(!health_gate.awaiting_probe_verdict(ABC));
+    assert!(!health_gate.awaiting_probe_verdict(FIRST_VIDEO));
     open(&health_gate);
-    assert!(!health_gate.awaiting_probe_verdict(ABC));
+    assert!(!health_gate.awaiting_probe_verdict(FIRST_VIDEO));
     past_cooldown(&clock);
-    assert!(!health_gate.awaiting_probe_verdict(ABC));
+    assert!(!health_gate.awaiting_probe_verdict(FIRST_VIDEO));
     assert!(short(&health_gate, false));
-    assert!(!health_gate.awaiting_probe_verdict(ABC));
+    assert!(!health_gate.awaiting_probe_verdict(FIRST_VIDEO));
     assert!(!short(&health_gate, true));
-    assert!(health_gate.awaiting_probe_verdict(ABC));
+    assert!(health_gate.awaiting_probe_verdict(FIRST_VIDEO));
 }
 
 #[test]
@@ -439,15 +454,15 @@ fn awaiting_probe_verdict_stays_true_until_playback_is_confirmed() {
     past_cooldown(&clock);
     assert!(!short(&health_gate, true));
     health_gate.record_resolve_outcome(
-        ABC,
+        FIRST_VIDEO,
         vrcr_watchdog::health::ResolveOutcome {
             healthy: true,
             resolved: true,
         },
     );
-    assert!(health_gate.awaiting_probe_verdict(ABC));
+    assert!(health_gate.awaiting_probe_verdict(FIRST_VIDEO));
     health_gate.record_playback_confirmed();
-    assert!(!health_gate.awaiting_probe_verdict(ABC));
+    assert!(!health_gate.awaiting_probe_verdict(FIRST_VIDEO));
 }
 
 #[test]
@@ -457,30 +472,30 @@ fn awaiting_probe_verdict_ends_when_the_probe_outcome_arrives() {
     past_cooldown(&clock);
     assert!(!short(&health_gate, true));
     health_gate.record_resolve_outcome(
-        ABC,
+        FIRST_VIDEO,
         vrcr_watchdog::health::ResolveOutcome {
             healthy: false,
             resolved: false,
         },
     );
-    assert!(!health_gate.awaiting_probe_verdict(ABC));
+    assert!(!health_gate.awaiting_probe_verdict(FIRST_VIDEO));
 
     past_cooldown(&clock);
     assert!(!short(&health_gate, true));
     health_gate.record_resolve_outcome(
-        ABC,
+        FIRST_VIDEO,
         vrcr_watchdog::health::ResolveOutcome {
             healthy: true,
             resolved: false,
         },
     );
-    assert!(!health_gate.awaiting_probe_verdict(ABC));
+    assert!(!health_gate.awaiting_probe_verdict(FIRST_VIDEO));
 
     open(&health_gate);
     past_cooldown(&clock);
     assert!(!short(&health_gate, true));
-    health_gate.record_playback_failure(ABC);
-    assert!(!health_gate.awaiting_probe_verdict(ABC));
+    health_gate.record_playback_failure(FIRST_VIDEO);
+    assert!(!health_gate.awaiting_probe_verdict(FIRST_VIDEO));
 }
 
 #[test]
@@ -490,16 +505,16 @@ fn awaiting_probe_verdict_ends_when_the_verdict_timeout_lapses() {
     past_cooldown(&clock);
     assert!(!short(&health_gate, true));
     clock.advance(VERDICT - SECS(1));
-    assert!(health_gate.awaiting_probe_verdict(ABC));
+    assert!(health_gate.awaiting_probe_verdict(FIRST_VIDEO));
     clock.advance(SECS(1));
-    assert!(!health_gate.awaiting_probe_verdict(ABC));
+    assert!(!health_gate.awaiting_probe_verdict(FIRST_VIDEO));
 }
 
 #[test]
 fn probe_that_never_reports_stops_blocking_after_verdict_timeout() {
     let (clock, health_gate) = gate();
-    health_gate.record_playback_failure(ABC);
-    health_gate.record_playback_failure(DEF);
+    health_gate.record_playback_failure(FIRST_VIDEO);
+    health_gate.record_playback_failure(SECOND_VIDEO);
     assert_eq!(
         health_gate.record_playback_failure(CDN4),
         Transition::Opened
@@ -509,7 +524,7 @@ fn probe_that_never_reports_stops_blocking_after_verdict_timeout() {
     assert!(short(&health_gate, true));
     clock.advance(VERDICT);
     assert_eq!(
-        health_gate.should_short_circuit(true, ABC),
+        health_gate.should_short_circuit(true, FIRST_VIDEO),
         (false, Transition::Closed)
     );
 }

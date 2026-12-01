@@ -21,19 +21,19 @@ use vrcr_watchdog::health::{self, HealthGate};
 use vrcr_watchdog::ipc::Feedback;
 use vrcr_watchdog::monitoring::audio::{self, AudioCheck, AudioState};
 use vrcr_watchdog::monitoring::heartbeat::{self, Heartbeat};
-use vrcr_watchdog::monitoring::perf::{self, Phases, SystemInfo};
+use vrcr_watchdog::monitoring::performance::{self, Phases, SystemInfo};
 use vrcr_watchdog::monitoring::vrclog::{
-    self, MonitorDeps, PlaybackSink, RelayWedge, VrcLogMonitor, initial_read_offset_for_new_file,
-    parse_observed_resolution, should_rescan_directory,
+    self, MonitorDependencies, PlaybackSink, RelayWedge, VrcLogMonitor,
+    initial_read_offset_for_new_file, parse_observed_resolution, should_rescan_directory,
 };
 use vrcr_watchdog::og_hint::OgFallbackHint;
 use vrcr_watchdog::relay::RelayActivity;
 use vrcr_watchdog::resolve_cache::{Key, ResolveCache};
 use vrcr_watchdog::stats::{
-    Activity, PERF_SAMPLE_CAP, PerfSnapshot, RelayKind, Series, Spread, Stats,
+    Activity, PERFORMANCE_SAMPLE_CAP, PerformanceSnapshot, RelayKind, Series, Spread, Stats,
 };
 
-const T0: u64 = crate::common::T_2026_09_29;
+const START: u64 = crate::common::T_2026_09_29;
 const PLAYBACK: &str = "https://us1.vrcresolver.com/api/proxy/manifest.m3u8?q=abc";
 const SOURCE: &str = "https://virtualfilm.institute/watch?v=abc";
 
@@ -97,7 +97,7 @@ impl Rig {
         let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
         let log_path = dir.path().join("watchdog.log");
         Rig {
-            clock: ManualClock::utc(T0),
+            clock: ManualClock::utc(START),
             sink: Arc::new(Sink::default()),
             out: Capture::default(),
             log: Log::to_file(&log_path),
@@ -129,31 +129,31 @@ impl Rig {
         self
     }
 
-    fn deps(&self, audio: AudioCheck) -> MonitorDeps {
-        let mut monitor_deps = MonitorDeps::new(
+    fn dependencies(&self, audio: AudioCheck) -> MonitorDependencies {
+        let mut monitor_dependencies = MonitorDependencies::new(
             Arc::<Sink>::clone(&self.sink),
             Arc::new(RwLock::new(FirstPartyPolicy::default())),
-            self.out.ux(),
+            self.out.console(),
             self.log.clone(),
         );
-        monitor_deps.cache = self.cache.clone();
-        monitor_deps.og_hint = self.hint.clone();
-        monitor_deps.health = self.gate.clone();
-        monitor_deps.silent_stall_window = secs(300);
+        monitor_dependencies.cache = self.cache.clone();
+        monitor_dependencies.og_hint = self.hint.clone();
+        monitor_dependencies.health = self.gate.clone();
+        monitor_dependencies.silent_stall_window = secs(300);
         let probes = std::sync::Arc::clone(&self.probes);
-        monitor_deps.audio = Box::new(move || {
+        monitor_dependencies.audio = Box::new(move || {
             probes.fetch_add(1, Ordering::SeqCst);
             audio.clone()
         });
-        monitor_deps
+        monitor_dependencies
     }
 
     fn monitor(&self) -> VrcLogMonitor {
-        self.monitor_with(self.deps(AudioCheck::new(AudioState::Ok, Some("Speakers"))))
+        self.monitor_with(self.dependencies(AudioCheck::new(AudioState::Ok, Some("Speakers"))))
     }
 
-    fn monitor_with(&self, deps: MonitorDeps) -> VrcLogMonitor {
-        VrcLogMonitor::new(deps, self.dir.path().join("VRChat"))
+    fn monitor_with(&self, dependencies: MonitorDependencies) -> VrcLogMonitor {
+        VrcLogMonitor::new(dependencies, self.dir.path().join("VRChat"))
     }
 
     fn now(&self) -> SystemTime {
@@ -177,7 +177,7 @@ impl Rig {
 
     fn store(&self, playback: &str) {
         let Some(cache) = &self.cache else { return };
-        let resp = ResolveResponse {
+        let response = ResolveResponse {
             action: action::RESOLVED.to_owned(),
             id: "ignored-on-store".to_owned(),
             url: Some(playback.to_owned()),
@@ -198,7 +198,7 @@ impl Rig {
             max_height: Some(1080),
             ..Key::default()
         };
-        assert!(cache.store(&key, &resp).is_some());
+        assert!(cache.store(&key, &response).is_some());
     }
 
     fn cached(&self, playback: &str) -> bool {
@@ -230,7 +230,7 @@ impl LogDir {
         fs::create_dir_all(&path).unwrap_or_else(|error| panic!("{error}"));
         LogDir {
             path,
-            clock: SystemTime::UNIX_EPOCH + secs(T0),
+            clock: SystemTime::UNIX_EPOCH + secs(START),
         }
     }
 

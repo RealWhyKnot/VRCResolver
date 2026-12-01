@@ -7,12 +7,12 @@ pub(super) fn is_room_change(line: &str) -> bool {
 impl VrcLogMonitor {
     pub(super) fn forget_player_routes(&self) {
         let cleared = self
-            .deps
+            .dependencies
             .og_hint
             .as_ref()
             .map_or(0, |hint| hint.forget_unity_routes());
         if cleared > 0 {
-            self.deps.log.line(&format!(
+            self.dependencies.log.line(&format!(
                 "[vrclog] room changed, Unity routes cleared count={cleared}"
             ));
         }

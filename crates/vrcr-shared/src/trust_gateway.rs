@@ -3,7 +3,7 @@ use std::path::Path;
 
 use url::Url;
 
-use crate::b64;
+use crate::base64_url;
 use crate::first_party::FirstPartyPolicy;
 
 pub const GATEWAY_HOST: &str = "localhost.youtube.com";
@@ -29,16 +29,16 @@ pub fn build(
     if session.is_empty() {
         return None;
     }
-    let ext = policy.trust_gateway_extension(target_url);
-    let suffix = if ext.is_empty() {
+    let extension = policy.trust_gateway_extension(target_url);
+    let suffix = if extension.is_empty() {
         String::new()
     } else {
-        format!(".{ext}")
+        format!(".{extension}")
     };
     Some(format!(
         "{}://{GATEWAY_HOST}:{port}/play/{session}/manifest{suffix}?target={}",
         scheme.to_ascii_lowercase(),
-        b64::encode(target_url)
+        base64_url::encode(target_url)
     ))
 }
 
@@ -109,7 +109,7 @@ pub fn extract_target(local_url: &str) -> Option<String> {
     if encoded.trim().is_empty() {
         return None;
     }
-    let decoded = b64::decode(&encoded)?;
+    let decoded = base64_url::decode(&encoded)?;
     Url::parse(&decoded).ok()?;
     Some(decoded)
 }

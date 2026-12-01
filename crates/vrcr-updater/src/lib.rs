@@ -6,7 +6,7 @@ pub mod install;
 pub mod release;
 pub mod temp;
 
-pub use vrcr_shared::install_manifest::MANIFEST_REL;
+pub use vrcr_shared::install_manifest::MANIFEST_RELATIVE_PATH;
 
 pub const WATCHDOG_EXE: &str = "vrcresolver.exe";
 pub const LEGACY_WATCHDOG_EXE: &str = "WKVRCProxy.exe";

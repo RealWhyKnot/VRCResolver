@@ -27,7 +27,7 @@ use tokio::sync::mpsc;
 use tokio_rustls::TlsAcceptor;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
-use vrcr_shared::console::{Component, Ux};
+use vrcr_shared::console::{Component, Console};
 use vrcr_shared::first_party::FirstPartyPolicy;
 use vrcr_shared::log::Log;
 use vrcr_shared::trust_gateway;
@@ -69,7 +69,7 @@ impl RelayConfig {
     }
 }
 
-pub struct RelayDeps {
+pub struct RelayDependencies {
     pub recovery: super::retry::Hooks,
     pub upstream: Arc<dyn Upstream>,
     pub policy: Arc<RwLock<FirstPartyPolicy>>,
@@ -78,7 +78,7 @@ pub struct RelayDeps {
     pub stats: Arc<Stats>,
     pub manifests: Arc<Manifests>,
     pub now: Now,
-    pub ux: Ux,
+    pub console: Console,
     pub log: Log,
 }
 
@@ -95,7 +95,7 @@ struct Inner {
     manifest_deadline: Duration,
     verbose: bool,
     tls: Option<TlsAcceptor>,
-    deps: RelayDeps,
+    dependencies: RelayDependencies,
     targets: TargetResolver,
     live_playlists: super::live::history::History,
     validators: validators::MediaValidators,
@@ -104,55 +104,58 @@ struct Inner {
     failed_plays: Mutex<HashMap<String, SystemTime>>,
     served_plays: Mutex<HashMap<String, SystemTime>>,
     in_flight: AtomicUsize,
-    req_counter: AtomicU64,
+    request_counter: AtomicU64,
     request_prefix: String,
     shutdown: CancellationToken,
     tasks: TaskTracker,
 }
 
 impl RelayServer {
-    pub async fn start(cfg: RelayConfig, deps: RelayDeps) -> io::Result<RelayServer> {
-        let scheme = if trust_gateway::is_allowed_scheme(&cfg.scheme) {
-            cfg.scheme.to_ascii_lowercase()
+    pub async fn start(
+        config: RelayConfig,
+        dependencies: RelayDependencies,
+    ) -> io::Result<RelayServer> {
+        let scheme = if trust_gateway::is_allowed_scheme(&config.scheme) {
+            config.scheme.to_ascii_lowercase()
         } else {
             "http".to_owned()
         };
-        let tls = match (scheme.as_str(), cfg.tls) {
-            ("https", Some(config)) => Some(TlsAcceptor::from(config)),
+        let tls = match (scheme.as_str(), config.tls) {
+            ("https", Some(tls_config)) => Some(TlsAcceptor::from(tls_config)),
             ("https", None) => {
-                let msg = format!(
+                let message = format!(
                     "listener failed on port {} scheme={scheme}: no certificate loaded",
-                    cfg.port
+                    config.port
                 );
-                deps.ux.log_error(Component::Relay, &msg);
-                return Err(io::Error::new(io::ErrorKind::InvalidInput, msg));
+                dependencies.console.log_error(Component::Relay, &message);
+                return Err(io::Error::new(io::ErrorKind::InvalidInput, message));
             }
             _ => None,
         };
-        let listener = match TcpListener::bind((Ipv4Addr::LOCALHOST, cfg.port)).await {
+        let listener = match TcpListener::bind((Ipv4Addr::LOCALHOST, config.port)).await {
             Ok(listener) => listener,
             Err(error) => {
-                deps.ux.log_error(
+                dependencies.console.log_error(
                     Component::Relay,
                     &format!(
                         "listener failed on port {} scheme={scheme}: {error}",
-                        cfg.port
+                        config.port
                     ),
                 );
                 return Err(error);
             }
         };
         let local_addr = listener.local_addr()?;
-        let timeout = cfg.timeout.unwrap_or(DEFAULT_TIMEOUT);
+        let timeout = config.timeout.unwrap_or(DEFAULT_TIMEOUT);
         let inner = Arc::new(Inner {
             port: local_addr.port(),
             scheme,
             header_deadline: timeout,
             idle_timeout: timeout,
             manifest_deadline: timeout,
-            verbose: cfg.verbose,
+            verbose: config.verbose,
             tls,
-            deps,
+            dependencies,
             targets: TargetResolver::new(),
             live_playlists: super::live::history::History::default(),
             validators: validators::MediaValidators::default(),
@@ -161,7 +164,7 @@ impl RelayServer {
             failed_plays: Mutex::new(HashMap::new()),
             served_plays: Mutex::new(HashMap::new()),
             in_flight: AtomicUsize::new(0),
-            req_counter: AtomicU64::new(0),
+            request_counter: AtomicU64::new(0),
             request_prefix: uuid::Uuid::new_v4().simple().to_string(),
             shutdown: CancellationToken::new(),
             tasks: TaskTracker::new(),
@@ -192,11 +195,10 @@ impl RelayServer {
         self.inner.tasks.close();
         self.inner.tasks.wait().await;
         self.inner.report_retries(true);
-        self.inner
-            .deps
-            .stats
-            .playback
-            .close_all((self.inner.deps.now)(), &self.inner.deps.ux);
+        self.inner.dependencies.stats.playback.close_all(
+            (self.inner.dependencies.now)(),
+            &self.inner.dependencies.console,
+        );
     }
 }
 
@@ -215,9 +217,9 @@ async fn accept_loop(inner: Arc<Inner>, listener: TcpListener) {
         match accepted {
             Ok((stream, _)) => {
                 let _ = stream.set_nodelay(true);
-                let conn = Arc::clone(&inner);
+                let connection = Arc::clone(&inner);
                 inner.tasks.spawn(async move {
-                    serve_connection(conn, stream).await;
+                    serve_connection(connection, stream).await;
                 });
             }
             Err(error) => {
@@ -265,19 +267,19 @@ where
 {
     let started = Instant::now();
     let connection_id = inner.next_id("http");
-    let svc_inner = std::sync::Arc::clone(&inner);
-    let svc_abort = abort.clone();
-    let service = service_fn(move |req: Request<Incoming>| {
-        let inner = std::sync::Arc::clone(&svc_inner);
-        let abort = svc_abort.clone();
-        async move { Ok::<_, Infallible>(handle(inner, req, abort).await) }
+    let service_inner = std::sync::Arc::clone(&inner);
+    let service_abort = abort.clone();
+    let service = service_fn(move |request: Request<Incoming>| {
+        let inner = std::sync::Arc::clone(&service_inner);
+        let abort = service_abort.clone();
+        async move { Ok::<_, Infallible>(handle(inner, request, abort).await) }
     });
-    let conn = http1::Builder::new()
+    let connection = http1::Builder::new()
         .keep_alive(true)
         .serve_connection(io, service);
     tokio::select! {
         () = abort.cancelled() => {}
-        result = conn => {
+        result = connection => {
             if let Err(error) = result && error.is_parse() { inner.connection_failure(&connection_id, started, "http_parse_failed"); }
         }
     }
@@ -308,7 +310,7 @@ struct Exchange {
     suppressed: bool,
     recovery: bool,
     retry_reason: Option<String>,
-    req_id: String,
+    request_id: String,
     stream_id: String,
     player_status: u16,
     cf_ray: Option<String>,
@@ -320,7 +322,7 @@ impl Exchange {
             suppressed: self.suppressed,
             recovery: self.recovery,
             retry_reason: self.retry_reason.clone(),
-            request_id: self.req_id.clone(),
+            request_id: self.request_id.clone(),
             stream_id: self.stream_id.clone(),
             player_status: self.player_status,
             playlist_shape: None,
@@ -358,7 +360,7 @@ impl Drop for HeaderAttempt {
 }
 
 struct ChannelSink {
-    tx: mpsc::Sender<Bytes>,
+    sender: mpsc::Sender<Bytes>,
     idle: Duration,
     written: u64,
 }
@@ -366,7 +368,7 @@ struct ChannelSink {
 impl ManifestSink for ChannelSink {
     async fn write(&mut self, chunk: Bytes) -> io::Result<()> {
         let size = u64::try_from(chunk.len()).unwrap_or(u64::MAX);
-        match tokio::time::timeout(self.idle, self.tx.send(chunk)).await {
+        match tokio::time::timeout(self.idle, self.sender.send(chunk)).await {
             Err(_) => Err(io::Error::new(
                 io::ErrorKind::TimedOut,
                 "client write stalled",
@@ -390,21 +392,21 @@ fn local_manifest(manifest: String, is_head: bool) -> Response<Body> {
     } else {
         Full::new(Bytes::from(manifest)).map_err(never).boxed()
     };
-    let mut resp = Response::new(body);
-    let headers = resp.headers_mut();
+    let mut response = Response::new(body);
+    let headers = response.headers_mut();
     headers.insert(
         CONTENT_TYPE,
         HeaderValue::from_static(crate::local::MANIFEST_TYPE),
     );
     headers.insert(CONTENT_LENGTH, length);
     headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    resp
+    response
 }
 
 fn status_only(status: StatusCode) -> Response<Body> {
-    let mut resp = Response::new(Empty::new().map_err(never).boxed());
-    *resp.status_mut() = status;
-    resp
+    let mut response = Response::new(Empty::new().map_err(never).boxed());
+    *response.status_mut() = status;
+    response
 }
 
 fn never(impossible: Infallible) -> io::Error {
@@ -426,7 +428,7 @@ impl Inner {
         format!(
             "{kind}-{}-{:x}",
             self.request_prefix,
-            self.req_counter.fetch_add(1, Ordering::Relaxed) + 1
+            self.request_counter.fetch_add(1, Ordering::Relaxed) + 1
         )
     }
 
@@ -492,11 +494,11 @@ impl Inner {
         self.record_ordered_hitch(sample, None, hitch::relay_kind(sample));
     }
 
-    fn record_exchange(&self, ex: &Exchange, sample: &TimingSample) {
-        let kind = ex
+    fn record_exchange(&self, exchange: &Exchange, sample: &TimingSample) {
+        let kind = exchange
             .response_kind
             .unwrap_or_else(|| hitch::relay_kind(sample));
-        self.record_ordered_hitch(sample, ex.retry_attempt.as_ref(), kind);
+        self.record_ordered_hitch(sample, exchange.retry_attempt.as_ref(), kind);
     }
 
     fn record_ordered_hitch(
@@ -505,14 +507,14 @@ impl Inner {
         attempt: Option<&super::retry::RetryAttempt>,
         kind: crate::stats::RelayKind,
     ) {
-        let perf = &self.deps.stats.perf;
-        if perf.enabled() && sample.method.eq_ignore_ascii_case("GET") {
+        let performance = &self.dependencies.stats.performance;
+        if performance.enabled() && sample.method.eq_ignore_ascii_case("GET") {
             let failed = sample.status >= 400
                 || sample
                     .failure
                     .as_deref()
                     .is_some_and(|field| !field.trim().is_empty());
-            perf.record_relay(
+            performance.record_relay(
                 kind,
                 failed,
                 sample.header_ms,
@@ -520,7 +522,7 @@ impl Inner {
                 sample.bytes_out,
             );
         }
-        let now = (self.deps.now)();
+        let now = (self.dependencies.now)();
         if sample.method.eq_ignore_ascii_case("GET")
             && matches!(sample.player_status, 200 | 206)
             && sample.bytes_out > 0
@@ -533,24 +535,24 @@ impl Inner {
                 succeeded();
             }
         }
-        let diagnostic = self.deps.hitch.analyze(sample, now);
-        self.deps.stats.perf.record_diagnostics(
+        let diagnostic = self.dependencies.hitch.analyze(sample, now);
+        self.dependencies.stats.performance.record_diagnostics(
             diagnostic
                 .as_ref()
                 .map_or("", |diagnostic| diagnostic.reasons.as_str()),
             sample.status,
         );
-        self.deps.stats.playback.request(
+        self.dependencies.stats.playback.request(
             sample,
             diagnostic
                 .as_ref()
                 .map_or("", |diagnostic| diagnostic.reasons.as_str()),
             now,
-            &self.deps.ux,
+            &self.dependencies.console,
         );
         self.report_retries(false);
         let recover = || {
-            let slow = self.slow.observe(sample, &self.deps.ux);
+            let slow = self.slow.observe(sample, &self.dependencies.console);
             if let Some(reason) = self.route_failure(sample, kind, slow) {
                 self.route_failed(sample, reason, now);
             }
@@ -561,15 +563,15 @@ impl Inner {
             recover();
         }
         if sample.status < 300 && sample.failure.is_none() {
-            self.deps.hitch.record_diagnostic(
+            self.dependencies.hitch.record_diagnostic(
                 sample,
                 now,
-                &self.deps.ux,
-                &self.deps.log,
+                &self.dependencies.console,
+                &self.dependencies.log,
                 diagnostic,
             );
             if self.verbose {
-                self.deps.log.line(&format!("[relay][debug] req={} kind={} host={} status={} elapsed_ms={} bytes={} sent={}", sample.request_id, match kind { crate::stats::RelayKind::Manifest => "manifest", crate::stats::RelayKind::Segment => "segment", crate::stats::RelayKind::Other => "other" }, crate::diagnostics::host(&sample.target_url), sample.status, sample.total_ms, sample.bytes_out, sample.player_status));
+                self.dependencies.log.line(&format!("[relay][debug] req={} kind={} host={} status={} elapsed_ms={} bytes={} sent={}", sample.request_id, match kind { crate::stats::RelayKind::Manifest => "manifest", crate::stats::RelayKind::Segment => "segment", crate::stats::RelayKind::Other => "other" }, crate::diagnostics::host(&sample.target_url), sample.status, sample.total_ms, sample.bytes_out, sample.player_status));
             }
         }
     }

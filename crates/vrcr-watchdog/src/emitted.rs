@@ -257,7 +257,7 @@ impl EmittedUrls {
         url: Option<&str>,
     ) -> Option<Origin> {
         self.origin_by_id(request_id)
-            .or_else(|| correlation_id.and_then(|cid| self.origin_by_id(cid)))
+            .or_else(|| correlation_id.and_then(|id| self.origin_by_id(id)))
             .or_else(|| url.and_then(|other_url| self.origin_by_url(other_url)))
             .or_else(|| {
                 url.filter(|url| !url.trim().is_empty()).map(|url| Origin {

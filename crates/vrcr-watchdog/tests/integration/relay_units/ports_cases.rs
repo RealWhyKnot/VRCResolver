@@ -14,8 +14,8 @@ fn port_manager_replaces_busy_previous_port() {
         busy_port.to_string(),
     )
     .unwrap_or_else(|error| panic!("{error}"));
-    let (ux, out) = capture_ux();
-    let ports = RelayPortManager::new(dir.path(), ux);
+    let (console, out) = capture_console();
+    let ports = RelayPortManager::new(dir.path(), console);
     assert!(ports.initialize());
     assert_ne!(ports.current_port(), busy_port);
     assert_eq!(
@@ -46,8 +46,8 @@ fn port_manager_reuses_a_free_previous_port() {
     };
     fs::write(dir.path().join("relay_last_port.txt"), format!(" {free}\n"))
         .unwrap_or_else(|error| panic!("{error}"));
-    let (ux, out) = capture_ux();
-    let ports = RelayPortManager::new(dir.path(), ux);
+    let (console, out) = capture_console();
+    let ports = RelayPortManager::new(dir.path(), console);
     assert!(ports.initialize());
     assert_eq!(ports.current_port(), free);
     assert!(
@@ -62,8 +62,8 @@ fn port_manager_ignores_privileged_or_garbage_previous_ports() {
         let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
         fs::write(dir.path().join("relay_last_port.txt"), junk)
             .unwrap_or_else(|error| panic!("{error}"));
-        let (ux, out) = capture_ux();
-        let ports = RelayPortManager::new(dir.path(), ux);
+        let (console, out) = capture_console();
+        let ports = RelayPortManager::new(dir.path(), console);
         assert!(ports.initialize());
         assert!(ports.current_port() > 0);
         assert!(!out.logs().contains("busy"), "{junk}: {}", out.logs());
@@ -73,8 +73,8 @@ fn port_manager_ignores_privileged_or_garbage_previous_ports() {
 #[test]
 fn port_manager_fresh_port_rewrites_relay_files() {
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
-    let (ux, out) = capture_ux();
-    let ports = RelayPortManager::new(dir.path(), ux);
+    let (console, out) = capture_console();
+    let ports = RelayPortManager::new(dir.path(), console);
     assert!(ports.initialize());
     let first = ports.current_port();
     let _busy =
@@ -99,8 +99,8 @@ fn port_manager_fresh_port_rewrites_relay_files() {
 #[test]
 fn port_manager_scheme_file_falls_back_to_http() {
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
-    let (ux, _) = capture_ux();
-    let ports = RelayPortManager::new(dir.path(), ux);
+    let (console, _) = capture_console();
+    let ports = RelayPortManager::new(dir.path(), console);
     ports.write_scheme_file("HTTPS");
     assert_eq!(read(&dir, "relay_scheme.txt"), "https");
     ports.write_scheme_file("ftp");
@@ -112,12 +112,12 @@ fn port_manager_scheme_file_falls_back_to_http() {
 #[test]
 fn bypass_hides_port_file_while_wedged_and_restores_on_new_session() {
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
-    let (ux, out) = capture_ux();
-    let ports = Arc::new(RelayPortManager::new(dir.path(), ux.clone()));
+    let (console, out) = capture_console();
+    let ports = Arc::new(RelayPortManager::new(dir.path(), console.clone()));
     assert!(ports.initialize());
     ports.write_scheme_file("https");
     let port_file = dir.path().join("relay_port.txt");
-    let bypass = RelayBypass::new(std::sync::Arc::clone(&ports), "https", ux);
+    let bypass = RelayBypass::new(std::sync::Arc::clone(&ports), "https", console);
 
     assert!(!bypass.engage(ports.current_port() + 1));
     assert!(port_file.exists());

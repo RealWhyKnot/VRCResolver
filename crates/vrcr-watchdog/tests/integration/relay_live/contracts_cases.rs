@@ -3,7 +3,7 @@ use super::*;
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn thirty_back_to_back_plays_share_one_connection() {
     let harness = harness(None).await;
-    let mut connection = Conn::open(harness.server.port()).await;
+    let mut connection = Connection::open(harness.server.port()).await;
     for index in 0..30 {
         let reply = connection
             .get(&play(
@@ -29,9 +29,9 @@ async fn thirty_back_to_back_plays_share_one_connection() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn perf_window_counts_relay_traffic_only_when_enabled() {
+async fn performance_window_counts_relay_traffic_only_when_enabled() {
     let harness = harness(None).await;
-    let mut connection = Conn::open(harness.server.port()).await;
+    let mut connection = Connection::open(harness.server.port()).await;
     let reply = connection
         .get(&play(
             "perf0",
@@ -41,9 +41,9 @@ async fn perf_window_counts_relay_traffic_only_when_enabled() {
         .await;
     assert_eq!(reply.status, 200);
     assert!(eventually(|| harness.server.in_flight() == 0, WITHIN).await);
-    assert!(!harness.stats.perf.take().is_active());
+    assert!(!harness.stats.performance.take().is_active());
 
-    harness.stats.perf.enable();
+    harness.stats.performance.enable();
     let reply = connection
         .get(&play(
             "perf1",
@@ -56,11 +56,11 @@ async fn perf_window_counts_relay_traffic_only_when_enabled() {
         .lines()
         .filter(|line| !line.starts_with('#') && !line.trim().is_empty())
         .collect();
-    for seg in &segments {
+    for segment in &segments {
         let reply = connection
-            .get(&local_child("/play/perf1/manifest.m3u8", seg))
+            .get(&local_child("/play/perf1/manifest.m3u8", segment))
             .await;
-        assert_eq!(reply.status, 200, "{seg}");
+        assert_eq!(reply.status, 200, "{segment}");
     }
     connection
         .send(
@@ -71,32 +71,32 @@ async fn perf_window_counts_relay_traffic_only_when_enabled() {
         .await;
     assert_eq!(connection.reply(true).await.status, 200);
     assert!(eventually(|| harness.server.in_flight() == 0, WITHIN).await);
-    let mut snap = harness.stats.perf.take();
-    assert_eq!(snap.relay_requests, 4);
-    assert_eq!(snap.relay_errors, 0);
-    assert!(snap.relay_bytes >= 3000, "{}", snap.relay_bytes);
+    let mut snapshot = harness.stats.performance.take();
+    assert_eq!(snapshot.relay_requests, 4);
+    assert_eq!(snapshot.relay_errors, 0);
+    assert!(snapshot.relay_bytes >= 3000, "{}", snapshot.relay_bytes);
     assert_eq!(
-        snap.segment_total.spread().map(|spread| spread.count),
+        snapshot.segment_total.spread().map(|spread| spread.count),
         Some(3)
     );
     assert_eq!(
-        snap.segment_header.spread().map(|spread| spread.count),
+        snapshot.segment_header.spread().map(|spread| spread.count),
         Some(3)
     );
     assert_eq!(
-        snap.manifest_total.spread().map(|spread| spread.count),
+        snapshot.manifest_total.spread().map(|spread| spread.count),
         Some(1)
     );
-    assert!(!harness.stats.perf.take().is_active());
+    assert!(!harness.stats.performance.take().is_active());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn https_without_a_certificate_refuses_to_start() {
     let out = Capture::default();
-    let (deps, _, _) = deps(Arc::new(Script::default()), &out);
-    let mut cfg = RelayConfig::http(0);
-    cfg.scheme = "https".to_owned();
-    assert!(RelayServer::start(cfg, deps).await.is_err());
+    let (dependencies, _, _) = dependencies(Arc::new(Script::default()), &out);
+    let mut config = RelayConfig::http(0);
+    config.scheme = "https".to_owned();
+    assert!(RelayServer::start(config, dependencies).await.is_err());
     assert!(
         out.logs().contains("no certificate loaded"),
         "{}",

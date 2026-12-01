@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use tokio_util::sync::CancellationToken;
-use vrcr_shared::console::{Color, Component, Ux};
+use vrcr_shared::console::{Color, Component, Console};
 
 use super::update::{CheckOutcome, Release, Spawn, UPDATER_EXE, UpdateGate, UpdateStart, check};
 use super::update_dialog::UpdateDecision;
@@ -85,7 +85,7 @@ pub struct Prompter {
     pub current: String,
     pub interactive: bool,
     pub closing: CancellationToken,
-    pub ux: Ux,
+    pub console: Console,
     pub prompt: Prompt,
 }
 
@@ -161,10 +161,10 @@ async fn run_check<F, Fut>(
         }
         CheckOutcome::Failed(reason) => {
             prompter
-                .ux
+                .console
                 .log_warn(Component::Update, &format!("update check failed: {reason}"));
             if trigger == Trigger::Manual {
-                prompter.ux.notice(
+                prompter.console.notice(
                     Color::Yellow,
                     "Couldn't check for updates. Try again in a moment.",
                 );
@@ -172,7 +172,7 @@ async fn run_check<F, Fut>(
             return;
         }
     };
-    let ux = prompter.ux.clone();
+    let console = prompter.console.clone();
     ticket.mark_prompting();
     let result = tokio::task::spawn_blocking(move || match trigger {
         Trigger::Startup => prompter.offer(&release),
@@ -181,7 +181,7 @@ async fn run_check<F, Fut>(
     .await;
     drop(ticket);
     if let Err(error) = result {
-        ux.log_warn(
+        console.log_warn(
             Component::Update,
             &format!("update prompt stopped unexpectedly: {error}"),
         );
@@ -211,7 +211,7 @@ impl Prompter {
             return;
         }
         if let Err(error) = self.settings.set_skipped_version(None) {
-            self.ux.log_warn(
+            self.console.log_warn(
                 Component::Update,
                 &format!("could not clear the skipped version: {error}"),
             );
@@ -221,7 +221,7 @@ impl Prompter {
     fn present(&self, release: &Release, trigger: Trigger) -> Option<UpdateDecision> {
         let version = normalize_version(&release.tag);
         if !self.install_dir.join(UPDATER_EXE).is_file() {
-            self.ux.log_warn(
+            self.console.log_warn(
                 Component::Update,
                 "updater binary is missing; skipping the update prompt",
             );
@@ -231,7 +231,7 @@ impl Prompter {
         if !self.interactive {
             return match trigger {
                 Trigger::Startup => {
-                    release.announce(&self.ux);
+                    release.announce(&self.console);
                     None
                 }
                 Trigger::Manual => {
@@ -275,11 +275,11 @@ impl Prompter {
                 "You skipped version {version}. Type update to review it."
             )),
             Err(error) => {
-                self.ux.log_warn(
+                self.console.log_warn(
                     Component::Update,
                     &format!("could not save skipped version {version}: {error}"),
                 );
-                self.ux.notice(
+                self.console.notice(
                     Color::Yellow,
                     "Couldn't save your choice to skip this version.",
                 );
@@ -288,13 +288,13 @@ impl Prompter {
     }
 
     fn say(&self, sentence: &str) {
-        self.ux.log_success(Component::Update, sentence);
-        self.ux.notice(Color::White, sentence);
+        self.console.log_success(Component::Update, sentence);
+        self.console.notice(Color::White, sentence);
     }
 
     fn warn(&self, sentence: &str) {
-        self.ux.log_warn(Component::Update, sentence);
-        self.ux.notice(Color::Yellow, sentence);
+        self.console.log_warn(Component::Update, sentence);
+        self.console.notice(Color::Yellow, sentence);
     }
 
     fn warn_missing_updater(&self, release: &Release) {
@@ -303,8 +303,9 @@ impl Prompter {
             normalize_version(&release.tag)
         );
         let link = release.notes_url();
-        self.ux
+        self.console
             .log_warn(Component::Update, &format!("{sentence} {link}"));
-        self.ux.notice_with_link(Color::Yellow, &sentence, &link);
+        self.console
+            .notice_with_link(Color::Yellow, &sentence, &link);
     }
 }

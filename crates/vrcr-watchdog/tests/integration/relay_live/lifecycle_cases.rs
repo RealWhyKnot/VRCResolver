@@ -5,8 +5,8 @@ async fn stalls_and_failures_hit_the_timeouts() {
     let harness = harness(Some(Duration::from_millis(500))).await;
     let port = harness.server.port();
 
-    let mut conn = Conn::open(port).await;
-    let reply = conn
+    let mut connection = Connection::open(port).await;
+    let reply = connection
         .get(&play(
             "sh",
             "seg.ts",
@@ -15,15 +15,15 @@ async fn stalls_and_failures_hit_the_timeouts() {
         .await;
     assert_eq!(reply.status, 504);
 
-    let mut conn = Conn::open(port).await;
-    let reply = conn
+    let mut connection = Connection::open(port).await;
+    let reply = connection
         .get(&play("sb", "seg.ts", &upstream_url("stall-body", "seg.ts")))
         .await;
     assert_eq!(reply.status, 200);
     assert!(!reply.complete);
 
-    let mut conn = Conn::open(port).await;
-    let reply = conn
+    let mut connection = Connection::open(port).await;
+    let reply = connection
         .get(&play(
             "ms",
             "index.m3u8",
@@ -33,14 +33,14 @@ async fn stalls_and_failures_hit_the_timeouts() {
     assert_eq!(reply.status, 200);
     assert!(!reply.complete);
 
-    let mut conn = Conn::open(port).await;
-    let reply = conn
+    let mut connection = Connection::open(port).await;
+    let reply = connection
         .get(&play("f", "seg.ts", &upstream_url("fail", "seg.ts")))
         .await;
     assert_eq!(reply.status, 502);
     for code in [404u16, 500] {
         let mode = format!("status-{code}");
-        let reply = conn
+        let reply = connection
             .get(&play("s", "seg.ts", &upstream_url(&mode, "seg.ts")))
             .await;
         assert_eq!(
@@ -70,7 +70,7 @@ async fn stalls_and_failures_hit_the_timeouts() {
 async fn stalled_client_is_aborted_while_the_next_request_is_served() {
     let harness = harness(Some(Duration::from_millis(500))).await;
     let port = harness.server.port();
-    let mut stalled = Conn::open(port).await;
+    let mut stalled = Connection::open(port).await;
     stalled
         .send(
             "GET",
@@ -80,7 +80,7 @@ async fn stalled_client_is_aborted_while_the_next_request_is_served() {
         .await;
     assert!(eventually(|| harness.script.open() == 1, WITHIN).await);
 
-    let mut next = Conn::open(port).await;
+    let mut next = Connection::open(port).await;
     let reply = next
         .get(&play("nx", "seg.ts", &upstream_url("full-1000", "seg.ts")))
         .await;

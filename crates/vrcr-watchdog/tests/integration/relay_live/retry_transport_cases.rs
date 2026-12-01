@@ -36,13 +36,13 @@ async fn playback_transport_failures_print_once_until_recovery() {
             healthy: std::sync::atomic::AtomicBool::new(false),
         });
         let output = Capture::default();
-        let (dependencies, _, _) = deps(Arc::<Transport>::clone(&upstream), &output);
+        let (dependencies, _, _) = dependencies(Arc::<Transport>::clone(&upstream), &output);
         let mut config = RelayConfig::http(0);
         config.timeout = Some(Duration::from_millis(30));
         let server = RelayServer::start(config, dependencies)
             .await
             .expect("relay");
-        let mut client = Conn::open(server.port()).await;
+        let mut client = Connection::open(server.port()).await;
         let path = play("transport", "seg.ts", &upstream_url("transport", "seg.ts"));
         for _ in 0..3 {
             assert_eq!(client.get(&path).await.status, status);
@@ -108,16 +108,16 @@ async fn overlapping_retry(failing_request: usize) {
         failing_request,
     });
     let output = Capture::default();
-    let (dependencies, _, _) = deps(Arc::<Racing>::clone(&upstream), &output);
+    let (dependencies, _, _) = dependencies(Arc::<Racing>::clone(&upstream), &output);
     let server = RelayServer::start(RelayConfig::http(0), dependencies)
         .await
         .expect("relay");
     let path = play("overlap", "seg.ts", &upstream_url("dead", "seg.ts"));
     let first_path = path.clone();
     let port = server.port();
-    let first = tokio::spawn(async move { Conn::open(port).await.get(&first_path).await });
+    let first = tokio::spawn(async move { Connection::open(port).await.get(&first_path).await });
     assert!(eventually(|| upstream.hits.load(Ordering::SeqCst) == 1, WITHIN).await);
-    let mut other = Conn::open(port).await;
+    let mut other = Connection::open(port).await;
     assert_eq!(
         other.get(&path).await.status,
         if failing_request == 1 { 503 } else { 200 }
@@ -209,7 +209,7 @@ async fn an_old_manifest_failure_cannot_retire_or_fail_a_recovered_route() {
             recreate,
         });
         let output = Capture::default();
-        let (mut dependencies, stats, _) = deps(Arc::<Racing>::clone(&upstream), &output);
+        let (mut dependencies, stats, _) = dependencies(Arc::<Racing>::clone(&upstream), &output);
         let failures = Arc::new(Mutex::new(Vec::new()));
         let recorded = Arc::clone(&failures);
         dependencies.recovery.failed = Some(Arc::new(move |failure| {
@@ -227,7 +227,9 @@ async fn an_old_manifest_failure_cannot_retire_or_fail_a_recovered_route() {
             ..Default::default()
         };
         let now = (dependencies.now)();
-        stats.playback.resolving(&request, now, &dependencies.ux);
+        stats
+            .playback
+            .resolving(&request, now, &dependencies.console);
         stats.playback.resolved(
             &request,
             &vrcr_shared::wire::ResolveResponse {
@@ -242,7 +244,7 @@ async fn an_old_manifest_failure_cannot_retire_or_fail_a_recovered_route() {
                 bytes: 100,
             },
             now,
-            &dependencies.ux,
+            &dependencies.console,
         );
         stats
             .playback
@@ -253,9 +255,10 @@ async fn an_old_manifest_failure_cannot_retire_or_fail_a_recovered_route() {
         let path = play("recovered", "index.m3u8", &target);
         let first_path = path.clone();
         let port = server.port();
-        let first = tokio::spawn(async move { Conn::open(port).await.get(&first_path).await });
+        let first =
+            tokio::spawn(async move { Connection::open(port).await.get(&first_path).await });
         assert!(eventually(|| upstream.hits.load(Ordering::SeqCst) == 1, WITHIN).await);
-        let mut newer = Conn::open(port).await;
+        let mut newer = Connection::open(port).await;
         let success = newer.get(&path).await;
         assert_eq!(success.status, 200);
         assert!(success.complete);

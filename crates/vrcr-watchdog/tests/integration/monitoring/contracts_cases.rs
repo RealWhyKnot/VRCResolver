@@ -217,7 +217,7 @@ fn system_line_lists_hardware_and_settings() {
         settings: r#"{"playback":{"high_quality":false}}"#.to_owned(),
     };
     assert_eq!(
-        perf::system_line(&info),
+        performance::system_line(&info),
         r#"[startup] system cpu="AMD Ryzen 9 7950X 16-Core Processor" cores=32 ram_gib=64.0 ram_free_gib=20.3 disk_free_gib=120.0 settings={"playback":{"high_quality":false}}"#
     );
     let bare = SystemInfo {
@@ -226,10 +226,10 @@ fn system_line_lists_hardware_and_settings() {
         ..SystemInfo::default()
     };
     assert_eq!(
-        perf::system_line(&bare),
+        performance::system_line(&bare),
         "[startup] system cores=1 settings={}"
     );
-    assert!(perf::logical_cores() >= 1);
+    assert!(performance::logical_cores() >= 1);
 }
 
 #[test]

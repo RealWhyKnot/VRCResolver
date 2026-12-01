@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use vrcr_shared::console::{Component, Ux};
+use vrcr_shared::console::{Component, Console};
 use vrcr_shared::{legacy, wire};
 
 use crate::hosts;
@@ -209,7 +209,7 @@ async fn start_on_current_port<T, S, Fut>(
     https_allowed: bool,
     tls_for: &impl Fn(u16) -> ServerTls,
     start: &S,
-    ux: &Ux,
+    console: &Console,
 ) -> Result<(T, &'static str), String>
 where
     S: Fn(u16, ServerTls) -> Fut,
@@ -221,13 +221,13 @@ where
     let scheme = if secure { "https" } else { "http" };
     ports.write_scheme_file(scheme);
     let ready = |scheme: &str| {
-        ux.log_success(
+        console.log_success(
             Component::Relay,
             &format!("local video relay ready: {scheme}://{RELAY_HOST}:{port}"),
         );
     };
     let could_not_start = |error: &io::Error| {
-        ux.log_warn(
+        console.log_warn(
             Component::Relay,
             &format!("local video relay could not start on port {port}: {error}"),
         );
@@ -240,8 +240,8 @@ where
         }
         Err(error) if !secure => Err(could_not_start(&error)),
         Err(error) => {
-            ux.event(vrcr_shared::console::Notice::SecurePlaybackRetry);
-            ux.log_warn(
+            console.event(vrcr_shared::console::Notice::SecurePlaybackRetry);
+            console.log_warn(
                 Component::Relay,
                 &format!("secure local video failed: {error} -- retrying local HTTP fallback."),
             );
@@ -262,18 +262,20 @@ pub async fn start_relay<T, S, Fut>(
     https_allowed: bool,
     tls_for: impl Fn(u16) -> ServerTls,
     start: S,
-    ux: &Ux,
+    console: &Console,
 ) -> Option<(T, &'static str)>
 where
     S: Fn(u16, ServerTls) -> Fut,
     Fut: Future<Output = io::Result<T>>,
 {
-    let failure = match start_on_current_port(ports, https_allowed, &tls_for, &start, ux).await {
+    let failure = match start_on_current_port(ports, https_allowed, &tls_for, &start, console).await
+    {
         Ok(started) => return Some(started),
         Err(failure) => failure,
     };
     if ports.try_reserve_fresh_port(&failure)
-        && let Ok(started) = start_on_current_port(ports, https_allowed, &tls_for, &start, ux).await
+        && let Ok(started) =
+            start_on_current_port(ports, https_allowed, &tls_for, &start, console).await
     {
         return Some(started);
     }
@@ -282,12 +284,12 @@ where
 }
 
 pub fn stage_wrapper_hashes(install_dir: &Path, state_root: &Path) -> io::Result<bool> {
-    let src = install_dir.join("data").join(WRAPPER_HASHES);
-    if !src.is_file() {
+    let source = install_dir.join("data").join(WRAPPER_HASHES);
+    if !source.is_file() {
         return Ok(false);
     }
     fs::create_dir_all(state_root)?;
-    fs::copy(&src, state_root.join(WRAPPER_HASHES))?;
+    fs::copy(&source, state_root.join(WRAPPER_HASHES))?;
     Ok(true)
 }
 

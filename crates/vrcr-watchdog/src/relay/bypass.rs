@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use vrcr_shared::console::{Component, Ux};
+use vrcr_shared::console::{Component, Console};
 
 use super::ports::RelayPortManager;
 
@@ -9,16 +9,16 @@ pub struct RelayBypass {
     ports: Arc<RelayPortManager>,
     scheme: String,
     active: AtomicBool,
-    ux: Ux,
+    console: Console,
 }
 
 impl RelayBypass {
-    pub fn new(ports: Arc<RelayPortManager>, scheme: &str, ux: Ux) -> RelayBypass {
+    pub fn new(ports: Arc<RelayPortManager>, scheme: &str, console: Console) -> RelayBypass {
         RelayBypass {
             ports,
             scheme: scheme.to_owned(),
             active: AtomicBool::new(false),
-            ux,
+            console,
         }
     }
 
@@ -32,7 +32,7 @@ impl RelayBypass {
         }
         if !self.active.swap(true, Ordering::SeqCst) {
             self.ports.delete_port_file();
-            self.ux.log_warn(
+            self.console.log_warn(
                 Component::Relay,
                 &format!(
                     "VRChat can no longer reach the local video relay on port {wedged_port}; sending direct links until VRChat restarts"
@@ -47,7 +47,7 @@ impl RelayBypass {
             return;
         }
         self.ports.republish(&self.scheme);
-        self.ux.log_write(
+        self.console.log_write(
             Component::Relay,
             &format!(
                 "new VRChat session; local video relay back on port {}",

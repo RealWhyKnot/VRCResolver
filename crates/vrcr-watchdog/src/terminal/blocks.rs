@@ -1,6 +1,6 @@
 use vrcr_shared::console::Color;
 
-use super::text::{Frame, Glyphs, Run, clen, pad_right, take_chars, trim_right};
+use super::text::{Frame, Glyphs, Run, char_count, pad_right, take_chars, trim_right};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Item {
@@ -35,7 +35,7 @@ pub fn key_value(
     let width = width.max(24);
     let left_width = rows
         .iter()
-        .map(|(line, _)| clen(line))
+        .map(|(line, _)| char_count(line))
         .max()
         .map_or(0, |minutes| minutes.min(24).min((width / 3).max(8)));
     let right_width = width.saturating_sub(left_width + 7).max(8);
@@ -89,13 +89,13 @@ pub fn panel(
     let inner = width - 2;
     let name_width = rows
         .iter()
-        .map(|result| clen(&result.0))
+        .map(|result| char_count(&result.0))
         .max()
         .unwrap_or(0)
         .clamp(8, 16);
     let state_width = rows
         .iter()
-        .map(|result| clen(&result.1))
+        .map(|result| char_count(&result.1))
         .max()
         .unwrap_or(0)
         .clamp(8, 18);
@@ -103,7 +103,7 @@ pub fn panel(
     let heading = format!(" {title} ");
     let top_fill = glyphs
         .horizontal
-        .repeat(inner.saturating_sub(clen(&heading)));
+        .repeat(inner.saturating_sub(char_count(&heading)));
 
     let mut frames = vec![Frame::from_runs(vec![
         Run::new(glyphs.top_left, Color::DarkGray),
@@ -149,7 +149,7 @@ pub fn command_palette(
     let mut frames = vec![title_frame(title)];
     let command_width = commands
         .iter()
-        .map(|palette_command| clen(palette_command.name))
+        .map(|palette_command| char_count(palette_command.name))
         .max()
         .unwrap_or(8)
         .clamp(8, 18);
@@ -170,7 +170,7 @@ pub fn command_palette(
             && let Some(first) = lines.next()
         {
             label.push(Run::new(
-                " ".repeat((column - 4).saturating_sub(clen(palette_command.name))),
+                " ".repeat((column - 4).saturating_sub(char_count(palette_command.name))),
                 Color::Gray,
             ));
             label.push(Run::new(first, Color::Gray));
@@ -188,7 +188,7 @@ pub fn completion_palette(items: &[Item], width: usize, glyphs: &Glyphs) -> Vec<
     let mut frames = vec![title_frame("matches")];
     let item_width = items
         .iter()
-        .map(|item| clen(&item.text) + 1)
+        .map(|item| char_count(&item.text) + 1)
         .max()
         .unwrap_or(8)
         .clamp(8, 24);
@@ -216,7 +216,7 @@ pub fn wrap(value: &str, width: usize) -> Vec<String> {
     let mut lines = Vec::new();
     for paragraph in value.split('\n') {
         let mut remaining: String = paragraph.trim().to_owned();
-        while clen(&remaining) > width {
+        while char_count(&remaining) > width {
             let head = take_chars(&remaining, width + 1);
             let split = head
                 .char_indices()

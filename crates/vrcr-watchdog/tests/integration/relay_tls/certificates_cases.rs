@@ -110,10 +110,10 @@ fn first_run_elevates_once_then_reuses_the_trusted_cert() {
     assert!(sealed.starts_with(b"sealed:"));
     assert_eq!(host.certs(MachineStore::Root), vec![cert.clone()]);
 
-    let (m2, out2) = manager(&host, &clock);
-    assert!(m2.ensure_ready(51300).is_some());
+    let (second_manager, second_output) = manager(&host, &clock);
+    assert!(second_manager.ensure_ready(51300).is_some());
     assert_eq!(host.elevations().len(), 1);
-    assert!(out2.text().is_empty(), "{}", out2.text());
+    assert!(second_output.text().is_empty(), "{}", second_output.text());
     assert_eq!(
         fs::read(host.paths.state_dir.join(CERT_FILE)).unwrap_or_default(),
         cert
@@ -249,9 +249,12 @@ fn bootstrap_child_trusts_only_the_new_cert_and_sweeps_legacy_state() {
         .unwrap_or_else(|error| panic!("{error}"));
 
     let new = tls::generate(now()).unwrap_or_else(|error| panic!("{error}"));
-    let (ux, _) = capture_ux();
+    let (console, _) = capture_console();
     let args = vec!["51234".to_owned(), hex::encode(&new.cert_der)];
-    assert_eq!(tls::run_bootstrap(&args, &host, &host.paths, &ux, now()), 0);
+    assert_eq!(
+        tls::run_bootstrap(&args, &host, &host.paths, &console, now()),
+        0
+    );
     assert_eq!(
         host.certs(MachineStore::Root),
         vec![foreign.clone(), new.cert_der]
@@ -277,7 +280,7 @@ async fn relay_serves_https_with_the_generated_cert() {
     let upstream: Arc<dyn Upstream> =
         Arc::new(ReqwestUpstream::new(tls_client).unwrap_or_else(|error| panic!("{error}")));
     let out = Capture::default();
-    let deps = RelayDeps {
+    let dependencies = RelayDependencies {
         recovery: Default::default(),
         upstream,
         policy: Arc::new(RwLock::new(FirstPartyPolicy::default())),
@@ -286,13 +289,13 @@ async fn relay_serves_https_with_the_generated_cert() {
         stats: Arc::new(Stats::new(SystemTime::now())),
         manifests: Arc::default(),
         now: clock::system(),
-        ux: out.ux(),
+        console: out.console(),
         log: Log::disabled(),
     };
-    let mut cfg = RelayConfig::http(0);
-    cfg.scheme = "https".to_owned();
-    cfg.tls = Some(config);
-    let server = RelayServer::start(cfg, deps)
+    let mut relay_config = RelayConfig::http(0);
+    relay_config.scheme = "https".to_owned();
+    relay_config.tls = Some(config);
+    let server = RelayServer::start(relay_config, dependencies)
         .await
         .unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(server.scheme(), "https");
@@ -339,10 +342,10 @@ async fn relay_serves_https_with_the_generated_cert() {
         .write_all(b"GET /not-play/x HTTP/1.1\r\nHost: localhost.youtube.com\r\n\r\n")
         .await
         .unwrap_or_else(|error| panic!("{error}"));
-    let mut buf = Vec::new();
-    let read = tokio::time::timeout(Duration::from_secs(5), plain.read_to_end(&mut buf)).await;
+    let mut buffer = Vec::new();
+    let read = tokio::time::timeout(Duration::from_secs(5), plain.read_to_end(&mut buffer)).await;
     assert!(read.is_ok());
-    assert!(!String::from_utf8_lossy(&buf).contains("404"));
+    assert!(!String::from_utf8_lossy(&buffer).contains("404"));
     server.stop().await;
 }
 

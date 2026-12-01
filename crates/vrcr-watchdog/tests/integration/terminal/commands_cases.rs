@@ -166,27 +166,31 @@ fn ctrl_c_cancels_input_with_a_warning() {
 
 #[test]
 fn key_decoder_maps_keys_ctrl_and_surrogates() {
-    let ev = |vk: u16, ch: u16, ctrl: bool| KeyEvent { vk, ch, ctrl };
+    let event = |vk: u16, character: u16, ctrl: bool| KeyEvent {
+        vk,
+        character,
+        ctrl,
+    };
     let mut key_decoder = KeyDecoder::default();
-    assert_eq!(key_decoder.decode(ev(0x0D, 13, false)), Key::Enter);
-    assert_eq!(key_decoder.decode(ev(0x0D, 13, true)), Key::Enter);
-    assert_eq!(key_decoder.decode(ev(0x55, 0x15, true)), Key::CtrlU);
-    assert_eq!(key_decoder.decode(ev(0x41, 0x01, true)), Key::Ignored);
+    assert_eq!(key_decoder.decode(event(0x0D, 13, false)), Key::Enter);
+    assert_eq!(key_decoder.decode(event(0x0D, 13, true)), Key::Enter);
+    assert_eq!(key_decoder.decode(event(0x55, 0x15, true)), Key::CtrlU);
+    assert_eq!(key_decoder.decode(event(0x41, 0x01, true)), Key::Ignored);
     assert_eq!(
-        key_decoder.decode(ev(0x51, u16::from(b'@'), true)),
+        key_decoder.decode(event(0x51, u16::from(b'@'), true)),
         Key::Char('@')
     );
     assert_eq!(
-        key_decoder.decode(ev(0x41, u16::from(b'a'), false)),
+        key_decoder.decode(event(0x41, u16::from(b'a'), false)),
         Key::Char('a')
     );
-    assert_eq!(key_decoder.decode(ev(0, 0xD83D, false)), Key::Ignored);
+    assert_eq!(key_decoder.decode(event(0, 0xD83D, false)), Key::Ignored);
     assert_eq!(
-        key_decoder.decode(ev(0, 0xDE00, false)),
+        key_decoder.decode(event(0, 0xDE00, false)),
         Key::Char('\u{1F600}')
     );
-    assert_eq!(key_decoder.decode(ev(0, 0xDE00, false)), Key::Ignored);
-    assert_eq!(key_decoder.decode(ev(0x26, 0, false)), Key::Up);
+    assert_eq!(key_decoder.decode(event(0, 0xDE00, false)), Key::Ignored);
+    assert_eq!(key_decoder.decode(event(0x26, 0, false)), Key::Up);
 }
 
 #[test]

@@ -31,9 +31,13 @@ async fn an_unvalidated_live_answer_is_played_but_never_cached() {
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let cache = temp_cache(&dir);
     let mesh = FakeMesh::connected(vec![live_step(false), live_step(false)]);
-    let ipc = Ipc::builder(std::sync::Arc::clone(&mesh), Ux::sink(), Log::disabled())
-        .cache(std::sync::Arc::clone(&cache))
-        .build();
+    let ipc = Ipc::builder(
+        std::sync::Arc::clone(&mesh),
+        Console::sink(),
+        Log::disabled(),
+    )
+    .cache(std::sync::Arc::clone(&cache))
+    .build();
     let first = ask(&ipc, UNITY_720).await;
     assert_eq!(first["url"], MESH_MEDIA);
     assert_eq!(first["live"], true);
@@ -48,9 +52,13 @@ async fn a_validated_live_answer_is_cached() {
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let cache = temp_cache(&dir);
     let mesh = FakeMesh::connected(vec![live_step(true)]);
-    let ipc = Ipc::builder(std::sync::Arc::clone(&mesh), Ux::sink(), Log::disabled())
-        .cache(std::sync::Arc::clone(&cache))
-        .build();
+    let ipc = Ipc::builder(
+        std::sync::Arc::clone(&mesh),
+        Console::sink(),
+        Log::disabled(),
+    )
+    .cache(std::sync::Arc::clone(&cache))
+    .build();
     assert_eq!(ask(&ipc, UNITY_720).await["url"], MESH_MEDIA);
     assert_eq!(cache.count(), 1);
 }
@@ -62,10 +70,14 @@ async fn a_cached_answer_is_never_served_while_the_failure_hint_is_active() {
     let hint = Arc::new(OgFallbackHint::default());
     hint.record_load_failure(URL);
     let mesh = FakeMesh::connected(vec![resolved_step()]);
-    let ipc = Ipc::builder(std::sync::Arc::clone(&mesh), Ux::sink(), Log::disabled())
-        .cache(std::sync::Arc::clone(&cache))
-        .og_hint(hint)
-        .build();
+    let ipc = Ipc::builder(
+        std::sync::Arc::clone(&mesh),
+        Console::sink(),
+        Log::disabled(),
+    )
+    .cache(std::sync::Arc::clone(&cache))
+    .og_hint(hint)
+    .build();
     let value = ask(&ipc, UNITY_720).await;
     assert_eq!(reason(&value), og_reason::PRIOR_LOAD_FAILURE);
     assert!(value["url"].is_null());
@@ -90,14 +102,18 @@ async fn a_relay_gateway_error_retries_through_the_mesh_instead_of_native() {
             Arc::clone(&cache),
             Arc::clone(&hint),
             Arc::new(EmittedUrls::default()),
-            Ux::sink(),
+            Console::sink(),
         );
         failed(&relay_failure(status));
         let mesh = FakeMesh::connected(vec![resolved_step()]);
-        let ipc = Ipc::builder(std::sync::Arc::clone(&mesh), Ux::sink(), Log::disabled())
-            .cache(std::sync::Arc::clone(&cache))
-            .og_hint(hint)
-            .build();
+        let ipc = Ipc::builder(
+            std::sync::Arc::clone(&mesh),
+            Console::sink(),
+            Log::disabled(),
+        )
+        .cache(std::sync::Arc::clone(&cache))
+        .og_hint(hint)
+        .build();
         let value = ask(&ipc, UNITY_720).await;
         assert_eq!(value["action"], action::RESOLVED, "{status}");
         assert_eq!(value["url"], MESH_MEDIA, "{status}");
@@ -114,14 +130,18 @@ async fn a_relay_refusal_still_sends_the_next_resolve_to_native() {
         Arc::clone(&cache),
         Arc::clone(&hint),
         Arc::new(EmittedUrls::default()),
-        Ux::sink(),
+        Console::sink(),
     );
     failed(&relay_failure("http_403"));
     let mesh = FakeMesh::connected(vec![resolved_step()]);
-    let ipc = Ipc::builder(std::sync::Arc::clone(&mesh), Ux::sink(), Log::disabled())
-        .cache(std::sync::Arc::clone(&cache))
-        .og_hint(hint)
-        .build();
+    let ipc = Ipc::builder(
+        std::sync::Arc::clone(&mesh),
+        Console::sink(),
+        Log::disabled(),
+    )
+    .cache(std::sync::Arc::clone(&cache))
+    .og_hint(hint)
+    .build();
     let value = ask(&ipc, UNITY_720).await;
     assert_eq!(reason(&value), og_reason::PRIOR_LOAD_FAILURE);
     assert_eq!(mesh.resolves().len(), 0);
@@ -131,9 +151,13 @@ async fn a_relay_refusal_still_sends_the_next_resolve_to_native() {
 async fn first_party_playback_urls_pass_through_and_are_remembered() {
     let emitted = Arc::new(EmittedUrls::default());
     let mesh = FakeMesh::connected(vec![resolved_step()]);
-    let ipc = Ipc::builder(std::sync::Arc::clone(&mesh), Ux::sink(), Log::disabled())
-        .emitted(std::sync::Arc::clone(&emitted))
-        .build();
+    let ipc = Ipc::builder(
+        std::sync::Arc::clone(&mesh),
+        Console::sink(),
+        Log::disabled(),
+    )
+    .emitted(std::sync::Arc::clone(&emitted))
+    .build();
     let value = ask(&ipc, &resolve_line("fp1", PROXY)).await;
     assert_eq!(value["action"], action::RESOLVED);
     assert_eq!(value["url"], PROXY);
@@ -152,10 +176,14 @@ async fn first_party_playback_urls_pass_through_despite_a_hint_or_a_paused_gate(
         let hint = Arc::new(OgFallbackHint::default());
         hint.record_load_failure(url);
         let mesh = FakeMesh::connected(vec![]);
-        let ipc = Ipc::builder(std::sync::Arc::clone(&mesh), Ux::sink(), Log::disabled())
-            .og_hint(hint)
-            .health(open_gate(vrcr_watchdog::clock::system()))
-            .build();
+        let ipc = Ipc::builder(
+            std::sync::Arc::clone(&mesh),
+            Console::sink(),
+            Log::disabled(),
+        )
+        .og_hint(hint)
+        .health(open_gate(vrcr_watchdog::clock::system()))
+        .build();
         let value = ask(&ipc, &resolve_line("fp2", url)).await;
         assert_eq!(value["action"], action::RESOLVED, "{url}");
         assert_eq!(value["url"], url);
@@ -170,10 +198,14 @@ async fn first_party_unusable_or_disconnected_unity_delivery_stays_unserved() {
 
     let hint = Arc::new(OgFallbackHint::default());
     let emitted = Arc::new(EmittedUrls::default());
-    let ipc = Ipc::builder(FakeMesh::connected(vec![]), Ux::sink(), Log::disabled())
-        .og_hint(Arc::clone(&hint))
-        .emitted(Arc::clone(&emitted))
-        .build();
+    let ipc = Ipc::builder(
+        FakeMesh::connected(vec![]),
+        Console::sink(),
+        Log::disabled(),
+    )
+    .og_hint(Arc::clone(&hint))
+    .emitted(Arc::clone(&emitted))
+    .build();
     let request = resolve_line("first-party-disconnected", PROXY).replace("avpro", "unity");
     let (mut client, mut server) = tokio::io::duplex(1024);
     client
@@ -201,10 +233,14 @@ async fn an_og_blocked_source_is_resolved_even_while_the_gate_is_paused() {
     hint.record_og_blocked(URL);
     let gate = open_gate(vrcr_watchdog::clock::system());
     let mesh = FakeMesh::connected(vec![resolved_step()]);
-    let ipc = Ipc::builder(std::sync::Arc::clone(&mesh), Ux::sink(), Log::disabled())
-        .og_hint(std::sync::Arc::clone(&hint))
-        .health(std::sync::Arc::clone(&gate))
-        .build();
+    let ipc = Ipc::builder(
+        std::sync::Arc::clone(&mesh),
+        Console::sink(),
+        Log::disabled(),
+    )
+    .og_hint(std::sync::Arc::clone(&hint))
+    .health(std::sync::Arc::clone(&gate))
+    .build();
     assert_eq!(ask(&ipc, &resolve_line("b1", URL)).await["url"], MESH_MEDIA);
     assert_eq!(mesh.resolves().len(), 1);
     let other = "https://www.youtube.com/watch?v=zzzzzzzzzzz";
@@ -232,9 +268,13 @@ async fn arming_records_the_hint_before_the_cache_is_evicted() {
         })))
     };
     let mesh = FakeMesh::connected(vec![resolved_step()]);
-    let ipc = Ipc::builder(std::sync::Arc::clone(&mesh), Ux::sink(), Log::disabled())
-        .cache(std::sync::Arc::clone(&cache))
-        .build();
+    let ipc = Ipc::builder(
+        std::sync::Arc::clone(&mesh),
+        Console::sink(),
+        Log::disabled(),
+    )
+    .cache(std::sync::Arc::clone(&cache))
+    .build();
     assert_eq!(ask(&ipc, &resolve_line("c1", URL)).await["url"], MESH_MEDIA);
     assert_eq!(cache.count(), 1);
     let (evicted, lease) = vrcr_watchdog::og_hint::arm(Some(&cache), Some(&hint), URL);
@@ -250,10 +290,14 @@ async fn arming_records_the_hint_before_the_cache_is_evicted() {
 async fn resolved_mesh_urls_map_back_to_the_request() {
     let emitted = Arc::new(EmittedUrls::default());
     let mesh = FakeMesh::connected(vec![resolved_step()]);
-    let ipc = Ipc::builder(std::sync::Arc::clone(&mesh), Ux::sink(), Log::disabled())
-        .emitted(std::sync::Arc::clone(&emitted))
-        .build();
-    assert_eq!(ask(&ipc, &req("avpro", "")).await["url"], MESH_MEDIA);
+    let ipc = Ipc::builder(
+        std::sync::Arc::clone(&mesh),
+        Console::sink(),
+        Log::disabled(),
+    )
+    .emitted(std::sync::Arc::clone(&emitted))
+    .build();
+    assert_eq!(ask(&ipc, &request("avpro", "")).await["url"], MESH_MEDIA);
     let origin = emitted
         .origin_by_url(MESH_MEDIA)
         .unwrap_or_else(|| panic!("remembered"));
@@ -274,10 +318,14 @@ async fn cdn4_live_playlist_after_a_load_failure_goes_to_the_fallback_without_th
     let cache = temp_cache(&dir);
     let hint = Arc::new(OgFallbackHint::default());
     let mesh = FakeMesh::connected(vec![resolved_step(), resolved_step()]);
-    let ipc = Ipc::builder(std::sync::Arc::clone(&mesh), Ux::sink(), Log::disabled())
-        .cache(std::sync::Arc::clone(&cache))
-        .og_hint(std::sync::Arc::clone(&hint))
-        .build();
+    let ipc = Ipc::builder(
+        std::sync::Arc::clone(&mesh),
+        Console::sink(),
+        Log::disabled(),
+    )
+    .cache(std::sync::Arc::clone(&cache))
+    .og_hint(std::sync::Arc::clone(&hint))
+    .build();
     assert_eq!(
         ask(&ipc, &resolve_line("a1", cdn4)).await["url"],
         MESH_MEDIA
@@ -303,7 +351,7 @@ async fn cdn4_live_playlist_after_a_load_failure_goes_to_the_fallback_without_th
 
 const MASTER_TARGET: &str = "https://proxy.example/api/proxy/lazy-hls/wk_x/master.m3u8";
 
-fn master_served(ipc: &Ipc<FakeMesh>, ux: &Ux, ago: Duration) {
+fn master_served(ipc: &Ipc<FakeMesh>, console: &Console, ago: Duration) {
     let at = SystemTime::now() - ago;
     let request = ResolveRequest {
         id: "old-play".to_owned(),
@@ -312,7 +360,7 @@ fn master_served(ipc: &Ipc<FakeMesh>, ux: &Ux, ago: Duration) {
         ..ResolveRequest::default()
     };
     let playback = &ipc.stats().playback;
-    playback.resolving(&request, at, ux);
+    playback.resolving(&request, at, console);
     playback.resolved(
         &request,
         &ResolveResponse {
@@ -327,7 +375,7 @@ fn master_served(ipc: &Ipc<FakeMesh>, ux: &Ux, ago: Duration) {
             bytes: 0,
         },
         at,
-        ux,
+        console,
     );
     let sample = vrcr_watchdog::relay::hitch::TimingSample {
         suppressed: false,
@@ -351,7 +399,7 @@ fn master_served(ipc: &Ipc<FakeMesh>, ux: &Ux, ago: Duration) {
         failure: None,
         cf_ray: None,
     };
-    playback.request(&sample, "", at, ux);
+    playback.request(&sample, "", at, console);
 }
 
 #[tokio::test]
@@ -363,10 +411,14 @@ async fn a_source_whose_player_rejected_hls_is_requested_as_unity() {
     );
     let capture = crate::common::mesh::Capture::default();
     let mesh = FakeMesh::connected(vec![resolved_step()]);
-    let ipc = Ipc::builder(std::sync::Arc::clone(&mesh), capture.ux(), Log::disabled())
-        .og_hint(Arc::clone(&hint))
-        .build();
-    let value = ask(&ipc, &req("avpro", ",\"maxHeight\":360")).await;
+    let ipc = Ipc::builder(
+        std::sync::Arc::clone(&mesh),
+        capture.console(),
+        Log::disabled(),
+    )
+    .og_hint(Arc::clone(&hint))
+    .build();
+    let value = ask(&ipc, &request("avpro", ",\"maxHeight\":360")).await;
     assert_eq!(value["url"], MESH_MEDIA);
     let sent = mesh.resolves();
     assert_eq!(sent.len(), 1);
@@ -383,10 +435,10 @@ async fn a_source_whose_player_rejected_hls_is_requested_as_unity() {
 async fn a_failed_or_disconnected_unity_attempt_cannot_escalate_to_native() {
     let hint = Arc::new(OgFallbackHint::default());
     let mesh = FakeMesh::connected(vec![Step::Fail, resolved_step(), resolved_step()]);
-    let ipc = Ipc::builder(Arc::clone(&mesh), Ux::sink(), Log::disabled())
+    let ipc = Ipc::builder(Arc::clone(&mesh), Console::sink(), Log::disabled())
         .og_hint(Arc::clone(&hint))
         .build();
-    let request = req("avpro", "");
+    let request = request("avpro", "");
     let unity = vrcr_watchdog::og_hint::Rejection::TryUnity;
     assert_eq!(hint.record_non_avpro_rejection(URL), unity);
     assert_eq!(reason(&ask(&ipc, &request).await), fallback::INTERNAL_ERROR);
@@ -400,7 +452,7 @@ async fn a_failed_or_disconnected_unity_attempt_cannot_escalate_to_native() {
     ipc.handle(&mut server).await;
     assert_eq!(hint.record_non_avpro_rejection(URL), unity);
     assert!(!hint.should_prefer_og(URL));
-    let paused = Ipc::builder(Arc::clone(&mesh), Ux::sink(), Log::disabled())
+    let paused = Ipc::builder(Arc::clone(&mesh), Console::sink(), Log::disabled())
         .og_hint(Arc::clone(&hint))
         .health(open_gate(vrcr_watchdog::clock::system()))
         .build();
@@ -422,13 +474,17 @@ async fn a_failed_or_disconnected_unity_attempt_cannot_escalate_to_native() {
 async fn a_world_reload_after_an_unfollowed_master_playlist_keeps_avpro_quality() {
     let hint = Arc::new(OgFallbackHint::default());
     let mesh = FakeMesh::connected(vec![resolved_step(), resolved_step()]);
-    let ipc = Ipc::builder(std::sync::Arc::clone(&mesh), Ux::sink(), Log::disabled())
-        .og_hint(Arc::clone(&hint))
-        .build();
-    master_served(&ipc, &Ux::sink(), Duration::from_secs(6));
-    ask(&ipc, &req("avpro", ",\"maxHeight\":1080")).await;
-    master_served(&ipc, &Ux::sink(), Duration::from_secs(20));
-    ask(&ipc, &req("avpro", ",\"maxHeight\":1080")).await;
+    let ipc = Ipc::builder(
+        std::sync::Arc::clone(&mesh),
+        Console::sink(),
+        Log::disabled(),
+    )
+    .og_hint(Arc::clone(&hint))
+    .build();
+    master_served(&ipc, &Console::sink(), Duration::from_secs(6));
+    ask(&ipc, &request("avpro", ",\"maxHeight\":1080")).await;
+    master_served(&ipc, &Console::sink(), Duration::from_secs(20));
+    ask(&ipc, &request("avpro", ",\"maxHeight\":1080")).await;
     let sent = mesh.resolves();
     assert_eq!(sent.len(), 2);
     for request in &sent {
@@ -443,11 +499,15 @@ async fn a_fresh_master_playlist_does_not_change_the_player() {
     let hint = Arc::new(OgFallbackHint::default());
     let capture = crate::common::mesh::Capture::default();
     let mesh = FakeMesh::connected(vec![resolved_step()]);
-    let ipc = Ipc::builder(std::sync::Arc::clone(&mesh), capture.ux(), Log::disabled())
-        .og_hint(Arc::clone(&hint))
-        .build();
-    master_served(&ipc, &capture.ux(), Duration::from_secs(1));
-    ask(&ipc, &req("avpro", "")).await;
+    let ipc = Ipc::builder(
+        std::sync::Arc::clone(&mesh),
+        capture.console(),
+        Log::disabled(),
+    )
+    .og_hint(Arc::clone(&hint))
+    .build();
+    master_served(&ipc, &capture.console(), Duration::from_secs(1));
+    ask(&ipc, &request("avpro", "")).await;
     assert_eq!(mesh.resolves()[0].player, Some(Player::AvPro));
     assert!(!hint.prefers_unity(URL));
 }
@@ -458,10 +518,14 @@ async fn a_prior_load_failure_fallback_is_logged_as_a_fallback() {
     hint.record_load_failure(URL);
     let capture = crate::common::mesh::Capture::default();
     let mesh = FakeMesh::connected(vec![resolved_step()]);
-    let ipc = Ipc::builder(std::sync::Arc::clone(&mesh), capture.ux(), Log::disabled())
-        .og_hint(hint)
-        .build();
-    let value = ask(&ipc, &req("avpro", "")).await;
+    let ipc = Ipc::builder(
+        std::sync::Arc::clone(&mesh),
+        capture.console(),
+        Log::disabled(),
+    )
+    .og_hint(hint)
+    .build();
+    let value = ask(&ipc, &request("avpro", "")).await;
     assert_eq!(reason(&value), og_reason::PRIOR_LOAD_FAILURE);
     let logs = capture.logs();
     assert!(logs.contains(
@@ -476,7 +540,7 @@ async fn a_delivery_is_logged_only_after_the_reply_is_written() {
     let path = directory.path().join("ipc.log");
     let log = Log::to_file(&path);
     let mesh = FakeMesh::connected(vec![live_step(true), live_step(true)]);
-    let ipc = Ipc::builder(mesh, Ux::sink(), log.clone()).build();
+    let ipc = Ipc::builder(mesh, Console::sink(), log.clone()).build();
     let (mut client, mut server) = tokio::io::duplex(1024);
     client
         .write_all(format!("{}\n", resolve_line("gone-before-reply", URL)).as_bytes())

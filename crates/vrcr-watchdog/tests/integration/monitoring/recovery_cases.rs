@@ -18,9 +18,9 @@ fn origin(request: &str) -> Origin {
 }
 
 fn watching(rig: &Rig, emitted: &Arc<EmittedUrls>) -> VrcLogMonitor {
-    let mut deps = rig.deps(AudioCheck::new(AudioState::Ok, Some("Speakers")));
-    deps.emitted = Some(Arc::clone(emitted));
-    rig.monitor_with(deps)
+    let mut dependencies = rig.dependencies(AudioCheck::new(AudioState::Ok, Some("Speakers")));
+    dependencies.emitted = Some(Arc::clone(emitted));
+    rig.monitor_with(dependencies)
 }
 
 fn hint(rig: &Rig) -> &OgFallbackHint {
@@ -52,7 +52,7 @@ fn relay_failed(rig: &Rig, reason: &str) {
         cache(rig),
         Arc::clone(rig.hint.as_ref().unwrap_or_else(|| panic!("hint"))),
         Arc::new(EmittedUrls::new(rig.clock.now())),
-        rig.out.ux(),
+        rig.out.console(),
     );
     handler(&RouteFailure {
         source_url: Some(SOURCE.to_owned()),
@@ -189,7 +189,7 @@ fn revoke(rig: &Rig, emitted: &Arc<EmittedUrls>, request: &str) {
         cache(rig),
         Arc::clone(rig.hint.as_ref().unwrap_or_else(|| panic!("hint"))),
         Arc::clone(emitted),
-        rig.out.ux(),
+        rig.out.console(),
     );
     handler(&Revocation {
         request_id: request.to_owned(),

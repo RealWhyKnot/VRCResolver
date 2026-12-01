@@ -17,19 +17,19 @@ impl VrcLogMonitor {
         let (evicted, og_hint_armed, source) =
             if let Some((_, served)) = self.served_delivery(reported) {
                 let armed = self
-                    .deps
+                    .dependencies
                     .og_hint
                     .as_ref()
                     .and_then(|hint| hint.record_load_failure(&served.source_url))
                     .is_some();
                 (
-                    served.evict(self.deps.cache.as_deref()),
+                    served.evict(self.dependencies.cache.as_deref()),
                     armed,
                     Some(served.source_url),
                 )
             } else {
                 let source = if is_local {
-                    self.deps
+                    self.dependencies
                         .local
                         .as_ref()
                         .and_then(|plays| plays.failed(reported))
@@ -38,25 +38,25 @@ impl VrcLogMonitor {
                 };
                 let (evicted, lease) = source.as_deref().map_or((0, None), |source| {
                     crate::og_hint::arm(
-                        self.deps.cache.as_deref(),
-                        self.deps.og_hint.as_deref(),
+                        self.dependencies.cache.as_deref(),
+                        self.dependencies.og_hint.as_deref(),
                         source,
                     )
                 });
                 let target_evicted = self
-                    .deps
+                    .dependencies
                     .cache
                     .as_ref()
                     .map_or(0, |cache| cache.evict_by_url(&canonical));
                 (evicted + target_evicted, lease.is_some(), source)
             };
         if attributed
-            && let Some(gate) = &self.deps.health
+            && let Some(gate) = &self.dependencies.health
             && gate.record_playback_failure(source.as_deref().unwrap_or(&canonical))
                 == Transition::Opened
         {
-            self.deps.ux.resolver_paused();
-            self.deps.ux.log_warn(
+            self.dependencies.console.resolver_paused();
+            self.dependencies.console.log_warn(
                 Component::VrcLog,
                 &format!(
                     "resolver paused -- {} different videos failed to play; VRChat's own resolver takes over while things recover",
@@ -72,7 +72,7 @@ impl VrcLogMonitor {
 
     pub(super) fn mark_mid_play_failure(&self, reported: &str) -> Recovery {
         let canonical = self.canonical(reported);
-        let cache = self.deps.cache.as_deref();
+        let cache = self.dependencies.cache.as_deref();
         let (evicted, source) = if let Some((_, served)) = self.served_delivery(reported) {
             (served.evict(cache), Some(served.source_url))
         } else {
@@ -86,7 +86,7 @@ impl VrcLogMonitor {
             (evicted, source)
         };
         let og_hint_armed = source
-            .zip(self.deps.og_hint.as_ref())
+            .zip(self.dependencies.og_hint.as_ref())
             .and_then(|(source, hint)| hint.record_mid_play_failure(&source))
             .is_some();
         Recovery {

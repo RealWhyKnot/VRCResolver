@@ -63,9 +63,9 @@ fn bootstrap_child_refuses_bad_input_without_touching_the_store() {
         ),
         (vec!["51234".to_owned(), ca], "certificate is a CA"),
     ] {
-        let (ux, out) = capture_ux();
+        let (console, out) = capture_console();
         assert_eq!(
-            tls::run_bootstrap(&args, &host, &host.paths, &ux, now()),
+            tls::run_bootstrap(&args, &host, &host.paths, &console, now()),
             2,
             "{args:?}"
         );

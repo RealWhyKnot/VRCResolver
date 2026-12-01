@@ -34,23 +34,23 @@ pub trait Mesh: Send + Sync + 'static {
     fn is_connected(&self) -> bool;
     fn resolve(
         &self,
-        req: &ResolveRequest,
+        request: &ResolveRequest,
         deadline: Instant,
     ) -> impl Future<Output = Result<MeshResult, String>> + Send;
     fn send_playback_feedback(&self, feedback: Feedback);
 }
 
-pub fn caller_opted_into_v2(req: &ResolveRequest) -> bool {
-    req.protocol_version.is_some()
-        || req
+pub fn caller_opted_into_v2(request: &ResolveRequest) -> bool {
+    request.protocol_version.is_some()
+        || request
             .correlation_id
             .as_deref()
             .is_some_and(|text| !text.is_empty())
-        || req.accept_protocols.is_some()
-        || req.accept_codecs.is_some()
-        || req.max_audio_channels.is_some()
-        || req.prefer_highest.is_some()
-        || req
+        || request.accept_protocols.is_some()
+        || request.accept_codecs.is_some()
+        || request.max_audio_channels.is_some()
+        || request.prefer_highest.is_some()
+        || request
             .vrchat_format_arg
             .as_deref()
             .is_some_and(|field| !field.is_empty())

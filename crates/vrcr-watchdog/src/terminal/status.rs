@@ -3,8 +3,8 @@ use std::time::SystemTime;
 use vrcr_shared::console::Color;
 
 use super::text::{
-    ANIMATION_WINDOW, Frame, Glyphs, RECENT_WINDOW, Run, activity_glyph, clen, glyphs, pulse_color,
-    sparkline, trim_left, trim_right,
+    ANIMATION_WINDOW, Frame, Glyphs, RECENT_WINDOW, Run, activity_glyph, char_count, glyphs,
+    pulse_color, sparkline, trim_left, trim_right,
 };
 use crate::display::{format_bytes, format_bytes_per_second};
 use crate::stats::{Activity, Bandwidth};
@@ -76,7 +76,7 @@ pub fn format(
             spark: width >= 116,
         },
     );
-    let status_len: usize = status.iter().map(|run| clen(&run.text)).sum();
+    let status_len: usize = status.iter().map(|run| char_count(&run.text)).sum();
 
     let mut runs = status;
     runs.push(Run::new("  ", Color::DarkGray));
@@ -106,12 +106,12 @@ pub fn format(
     );
     let status_text: String = narrow.iter().map(|run| run.text.as_str()).collect();
     let fitted = fit(&status_text, line.input, width);
-    let cursor = clen(&fitted);
+    let cursor = char_count(&fitted);
     Frame::plain(fitted, Color::DarkGray).with_cursor(Some(cursor))
 }
 
 fn caret_column(input_start: usize, input: &str, cursor: Option<usize>) -> Option<usize> {
-    cursor.map(|count| input_start + count.min(clen(input)))
+    cursor.map(|count| input_start + count.min(char_count(input)))
 }
 
 fn status_runs(
@@ -124,7 +124,7 @@ fn status_runs(
 ) -> Vec<Run> {
     let StatusFields { totals, spark } = fields;
     let spin = line.spinner;
-    let anim = line.animations;
+    let animations = line.animations;
     let mut runs = Vec::with_capacity(24);
     let gap = || Run::new(" ", Color::DarkGray);
 
@@ -133,19 +133,19 @@ fn status_runs(
         glyphs,
         crate::terminal::text::AnimationState {
             active: flags.relay_animating,
-            animated: anim,
+            animated: animations,
         },
         spin,
     );
     if !relay_glyph.is_empty() {
         runs.push(gap());
-        runs.push(Run::new(relay_glyph, pulse_color(spin, 0, anim)));
+        runs.push(Run::new(relay_glyph, pulse_color(spin, 0, animations)));
     }
     runs.push(gap());
     if flags.relay_recent {
         runs.push(Run::new(
             "serving",
-            pulse_color(spin, 1, flags.relay_animating && anim),
+            pulse_color(spin, 1, flags.relay_animating && animations),
         ));
         runs.push(gap());
         runs.push(Run::new(
@@ -179,19 +179,19 @@ fn status_runs(
         glyphs,
         crate::terminal::text::AnimationState {
             active: flags.upstream_animating,
-            animated: anim,
+            animated: animations,
         },
         spin.wrapping_add(1),
     );
     if !upstream_glyph.is_empty() {
         runs.push(gap());
-        runs.push(Run::new(upstream_glyph, pulse_color(spin, 2, anim)));
+        runs.push(Run::new(upstream_glyph, pulse_color(spin, 2, animations)));
     }
     runs.push(gap());
     if flags.upstream_recent {
         runs.push(Run::new(
             "pulling",
-            pulse_color(spin, 3, flags.upstream_animating && anim),
+            pulse_color(spin, 3, flags.upstream_animating && animations),
         ));
         if totals && activity.upstream_relay_bytes > 0 {
             runs.push(gap());
@@ -225,17 +225,17 @@ fn fit(status: &str, input: &str, width: usize) -> String {
     let separator = if status.is_empty() { 0 } else { 2 };
     let room = width.saturating_sub(PROMPT.len());
     let input_budget = width
-        .saturating_sub(clen(status) + separator + PROMPT.len())
-        .max(clen(input).min(room / 2));
+        .saturating_sub(char_count(status) + separator + PROMPT.len())
+        .max(char_count(input).min(room / 2));
     let shown = trim_left(input, input_budget);
     let line = join(status, &shown);
-    if clen(&line) <= width {
+    if char_count(&line) <= width {
         return line;
     }
-    let status_budget = width.saturating_sub(2 + PROMPT.len() + clen(&shown));
+    let status_budget = width.saturating_sub(2 + PROMPT.len() + char_count(&shown));
     let status = trim_right(status, status_budget);
     let line = join(&status, &shown);
-    if clen(&line) <= width {
+    if char_count(&line) <= width {
         return line;
     }
     trim_left(&format!("{PROMPT}{input}"), width)

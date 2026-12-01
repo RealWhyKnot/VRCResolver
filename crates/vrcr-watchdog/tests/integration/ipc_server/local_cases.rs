@@ -66,7 +66,7 @@ fn yt(player: &str, extra: &str) -> String {
 }
 
 fn with_step(mesh: &Arc<FakeMesh>, step: &Arc<FakeStep>) -> Arc<Ipc<FakeMesh>> {
-    Ipc::builder(Arc::clone(mesh), Ux::sink(), Log::disabled())
+    Ipc::builder(Arc::clone(mesh), Console::sink(), Log::disabled())
         .local(Some(Arc::<FakeStep>::clone(step)))
         .build()
 }
@@ -83,8 +83,8 @@ async fn a_server_fallback_is_answered_locally() {
     let step = FakeStep::new(Answer::Plays);
     let reported = Arc::new(Mutex::new(Vec::new()));
     let output = crate::common::mesh::Capture::default();
-    let ux = output.ux();
-    let ipc = Ipc::builder(Arc::clone(&mesh), ux, Log::disabled())
+    let console = output.console();
+    let ipc = Ipc::builder(Arc::clone(&mesh), console, Log::disabled())
         .local(Some(Arc::<FakeStep>::clone(&step)))
         .report_fallback({
             let reported = Arc::clone(&reported);
@@ -134,7 +134,7 @@ async fn a_server_answer_never_reaches_the_local_step() {
 #[tokio::test(start_paused = true)]
 async fn a_refusal_forwards_the_server_fallback_unchanged() {
     let mesh = FakeMesh::connected(vec![fallback_step(fallback::ALL_CONFIGS_FAILED)]);
-    let plain = Ipc::builder(Arc::clone(&mesh), Ux::sink(), Log::disabled()).build();
+    let plain = Ipc::builder(Arc::clone(&mesh), Console::sink(), Log::disabled()).build();
     let expected = exchange(&plain, &yt("avpro", "")).await;
     let mesh = FakeMesh::connected(vec![fallback_step(fallback::ALL_CONFIGS_FAILED)]);
     let step = FakeStep::new(Answer::Refuses);
@@ -164,7 +164,7 @@ async fn unity_and_other_sites_skip_the_local_step() {
         action::FALLBACK_NATIVE
     );
     assert_eq!(
-        ask(&ipc, &req("avpro", "")).await["action"],
+        ask(&ipc, &request("avpro", "")).await["action"],
         action::FALLBACK_NATIVE
     );
     assert_eq!(step.calls(), 0);
@@ -204,7 +204,7 @@ async fn a_short_wrapper_deadline_skips_the_local_step() {
 async fn a_paused_resolver_is_answered_locally() {
     let mesh = FakeMesh::connected(vec![resolved_step()]);
     let step = FakeStep::new(Answer::Plays);
-    let ipc = Ipc::builder(Arc::clone(&mesh), Ux::sink(), Log::disabled())
+    let ipc = Ipc::builder(Arc::clone(&mesh), Console::sink(), Log::disabled())
         .health(open_gate(vrcr_watchdog::clock::system()))
         .local(Some(Arc::<FakeStep>::clone(&step)))
         .build();
@@ -215,7 +215,7 @@ async fn a_paused_resolver_is_answered_locally() {
 #[tokio::test(start_paused = true)]
 async fn a_paused_resolver_still_falls_back_when_the_local_step_refuses() {
     let step = FakeStep::new(Answer::Refuses);
-    let ipc = Ipc::builder(FakeMesh::offline(), Ux::sink(), Log::disabled())
+    let ipc = Ipc::builder(FakeMesh::offline(), Console::sink(), Log::disabled())
         .health(open_gate(vrcr_watchdog::clock::system()))
         .local(Some(Arc::<FakeStep>::clone(&step)))
         .build();
@@ -232,7 +232,7 @@ async fn a_failed_load_sends_the_next_attempt_to_the_game_resolver() {
     hint.record_load_failure(YT);
     let mesh = FakeMesh::connected(vec![fallback_step(fallback::ALL_CONFIGS_FAILED)]);
     let step = FakeStep::new(Answer::Plays);
-    let ipc = Ipc::builder(Arc::clone(&mesh), Ux::sink(), Log::disabled())
+    let ipc = Ipc::builder(Arc::clone(&mesh), Console::sink(), Log::disabled())
         .og_hint(hint)
         .local(Some(Arc::<FakeStep>::clone(&step)))
         .build();
@@ -248,7 +248,7 @@ async fn local_answers_are_not_cached() {
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let mesh = FakeMesh::always(fallback_step(fallback::ALL_CONFIGS_FAILED));
     let step = FakeStep::new(Answer::Plays);
-    let ipc = Ipc::builder(Arc::clone(&mesh), Ux::sink(), Log::disabled())
+    let ipc = Ipc::builder(Arc::clone(&mesh), Console::sink(), Log::disabled())
         .cache(seeded_cache(&dir))
         .local(Some(Arc::<FakeStep>::clone(&step)))
         .build();

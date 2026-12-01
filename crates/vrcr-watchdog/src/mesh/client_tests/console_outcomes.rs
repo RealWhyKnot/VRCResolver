@@ -24,11 +24,11 @@ async fn fallback_public_message_reaches_one_ipc_outcome_and_resolve_logs_stay_i
         let message = "\x1b[31mThe\x1b[0m\t video\n is private.\u{2603}";
         if binary {
             harness
-                .binary(&mp_frame(vec![
-                    mp_str(action::FALLBACK_NATIVE),
-                    mp_str("r1"),
-                    mp_str(fallback::ALL_CONFIGS_FAILED),
-                    mp_str(message),
+                .binary(&message_pack_frame(vec![
+                    message_pack_string(action::FALLBACK_NATIVE),
+                    message_pack_string("r1"),
+                    message_pack_string(fallback::ALL_CONFIGS_FAILED),
+                    message_pack_string(message),
                 ]))
                 .await;
         } else {
@@ -48,7 +48,7 @@ async fn fallback_public_message_reaches_one_ipc_outcome_and_resolve_logs_stay_i
         let result = done(&mut pending).expect("fallback");
         let ipc = crate::ipc::Ipc::builder(
             Arc::new(ReceivedResolve(result)),
-            harness.client.inner.ux.clone(),
+            harness.client.inner.console.clone(),
             Log::to_file(&harness.log_path),
         )
         .build();
@@ -88,11 +88,15 @@ async fn spotify_match_stays_in_the_console_on_fresh_and_cached_wire_replies() {
         let harness = Harness::new();
         let mut pending = harness.pending("r1");
         if binary {
-            let mut fields = vec![mp_str(action::RESOLVED), mp_str("r1"), mp_str(playback_url)];
+            let mut fields = vec![
+                message_pack_string(action::RESOLVED),
+                message_pack_string("r1"),
+                message_pack_string(playback_url),
+            ];
             fields.resize(16, rmpv::Value::Nil);
             fields[12] = rmpv::Value::from(720);
-            fields.push(mp_str(message));
-            harness.binary(&mp_frame(fields)).await;
+            fields.push(message_pack_string(message));
+            harness.binary(&message_pack_frame(fields)).await;
         } else {
             harness
                 .json(
@@ -113,7 +117,7 @@ async fn spotify_match_stays_in_the_console_on_fresh_and_cached_wire_replies() {
         ));
         let ipc = crate::ipc::Ipc::builder(
             Arc::new(ReceivedResolve(result)),
-            harness.client.inner.ux.clone(),
+            harness.client.inner.console.clone(),
             Log::to_file(&harness.log_path),
         )
         .cache(cache)

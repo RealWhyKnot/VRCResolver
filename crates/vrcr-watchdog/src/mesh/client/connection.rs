@@ -19,15 +19,15 @@ impl Inner {
                 .as_ref()
                 .is_some_and(|link| link.was_ready.load(Ordering::SeqCst))
                 && lock(&self.link_ready_at)
-                    .is_some_and(|instant| instant.elapsed() >= self.cfg.stable_link_after);
+                    .is_some_and(|instant| instant.elapsed() >= self.config.stable_link_after);
             if stayed_up {
                 self.reconnect_attempt.store(0, Ordering::SeqCst);
             }
             let attempt = self.reconnect_attempt.fetch_add(1, Ordering::SeqCst) + 1;
             self.stats.record_reconnect();
-            let wait_ms = (self.cfg.next_backoff_ms)(attempt);
+            let wait_ms = (self.config.next_backoff_ms)(attempt);
             if attempt <= 5 || attempt.is_multiple_of(10) {
-                self.ux.log_write(
+                self.console.log_write(
                     Component::Mesh,
                     &format!("reconnect attempt {attempt} in {} s", wait_ms / 1000),
                 );
@@ -53,7 +53,7 @@ impl Inner {
         };
         if woke {
             let wake_at =
-                (*lock(&self.last_attempt_start) + self.cfg.min_wake_spacing).min(backoff_end);
+                (*lock(&self.last_attempt_start) + self.config.min_wake_spacing).min(backoff_end);
             tokio::select! {
                 () = sleep_until(wake_at) => {}
                 _ = shutdown.wait_for(|flag| *flag) => return false,
@@ -87,7 +87,7 @@ impl Inner {
     pub(super) fn report_failure(&self, text: &str) {
         let attempt = self.reconnect_attempt.load(Ordering::SeqCst);
         if self.was_connected.load(Ordering::SeqCst) || attempt == 0 {
-            self.ux.log_warn(Component::Mesh, text);
+            self.console.log_warn(Component::Mesh, text);
         } else {
             self.log.line(&format!(
                 "[mesh] reconnect attempt {attempt} failed: {text}"
@@ -99,7 +99,8 @@ impl Inner {
     pub(super) fn console_disconnected(&self) {
         if self.was_connected.swap(false, Ordering::SeqCst) && !*self.shutdown.borrow() {
             *lock(&self.console_outage) = Some(Self::now());
-            self.ux.event(vrcr_shared::console::Notice::Disconnected);
+            self.console
+                .event(vrcr_shared::console::Notice::Disconnected);
         }
     }
 
@@ -114,20 +115,21 @@ impl Inner {
                 )
             },
         );
-        self.ux.notice(vrcr_shared::console::Color::Gray, &message);
+        self.console
+            .notice(vrcr_shared::console::Color::Gray, &message);
     }
 
     pub(super) async fn attempt(self: &Arc<Self>, shutdown: &mut watch::Receiver<bool>) -> Attempt {
-        let node = self.cfg.proxy_host.clone();
+        let node = self.config.proxy_host.clone();
         self.prepare_welcome_state(&node);
-        let url = (self.cfg.url_for_host)(&node);
+        let url = (self.config.url_for_host)(&node);
         self.connect_in_flight.store(true, Ordering::SeqCst);
         let mut probe = Probe::default();
         let started = Self::now();
         let outcome = tokio::select! {
             result = timeout(
-                self.cfg.connect_deadline,
-                connect::open(&url, &self.cfg.user_agent, || self.tls_config(), &mut probe),
+                self.config.connect_deadline,
+                connect::open(&url, &self.config.user_agent, || self.tls_config(), &mut probe),
             ) => Some(result),
             _ = shutdown.wait_for(|flag| *flag) => None,
         };
@@ -181,7 +183,7 @@ impl Inner {
         self.console_connected();
         *lock(&self.last_pong) = Some(Self::now());
         self.arm_welcome(&link);
-        self.ux
+        self.console
             .log_write(Component::Mesh, &format!("connected node={node}"));
 
         let pumped = tokio::select! {
@@ -190,7 +192,7 @@ impl Inner {
         };
         match &pumped {
             Some(Ok(())) => self
-                .ux
+                .console
                 .log_write(Component::Mesh, "disconnected (clean close)"),
             Some(Err(text)) => self.report_failure(&format!(
                 "disconnected (error): {}",
@@ -248,11 +250,11 @@ impl Inner {
     pub(super) fn arm_welcome(self: &Arc<Self>, link: &Arc<Link>) {
         let inner = Arc::clone(self);
         let link = Arc::clone(link);
-        let wait = self.cfg.welcome_timeout;
+        let wait = self.config.welcome_timeout;
         tokio::spawn(async move {
-            let mut rx = link.welcome.subscribe();
+            let mut receiver = link.welcome.subscribe();
             let settled = tokio::select! {
-                _ = rx.wait_for(|flag| *flag) => true,
+                _ = receiver.wait_for(|flag| *flag) => true,
                 () = sleep(wait) => false,
             };
             if !settled && link.settle_welcome() {
@@ -303,11 +305,11 @@ impl Inner {
         if !link.is_open() {
             return Ok(false);
         }
-        let deadline = Self::now() + self.cfg.send_deadline;
+        let deadline = Self::now() + self.config.send_deadline;
         let Ok(mut sink) = timeout_at(deadline, link.sink.lock()).await else {
             self.log.line(&format!(
                 "[mesh] send skipped: another send has been stuck for over {}s",
-                secs(self.cfg.send_deadline)
+                secs(self.config.send_deadline)
             ));
             return Ok(false);
         };
@@ -318,11 +320,11 @@ impl Inner {
             Ok(Ok(())) => Ok(true),
             Ok(Err(error)) => Err(error.to_string()),
             Err(_) => {
-                self.ux.log_warn(
+                self.console.log_warn(
                     Component::Mesh,
                     &format!(
                         "send stalled for {}s; dropping the connection to reconnect",
-                        secs(self.cfg.send_deadline)
+                        secs(self.config.send_deadline)
                     ),
                 );
                 link.abort();
@@ -343,13 +345,13 @@ impl Inner {
                 _ = abort.wait_for(|flag| *flag) => return Err("connection aborted".to_owned()),
                 result = stream.next() => result,
             };
-            let msg = match next {
+            let message = match next {
                 None => return Err("connection closed without a close frame".to_owned()),
                 Some(Err(error)) => return Err(error.to_string()),
                 Some(Ok(message)) => message,
             };
             *lock(&self.last_inbound) = Some(Self::now());
-            match msg {
+            match message {
                 Message::Text(utf8_bytes) => {
                     self.dispatch_text(Some(link), utf8_bytes.as_str().as_bytes())
                         .await
@@ -358,7 +360,7 @@ impl Inner {
                     if self.is_msgpack() {
                         self.dispatch_binary(Some(link), &bytes).await;
                     } else {
-                        self.ux.log_warn(
+                        self.console.log_warn(
                             Component::Mesh,
                             "unexpected Binary frame on json-negotiated connection -- aborting + reconnecting",
                         );
@@ -374,7 +376,7 @@ impl Inner {
 
     pub(super) async fn heartbeat(self: Arc<Self>, link: Arc<Link>) {
         loop {
-            sleep(self.cfg.heartbeat).await;
+            sleep(self.config.heartbeat).await;
             if !link.is_open() {
                 return;
             }
@@ -387,13 +389,13 @@ impl Inner {
                 link.abort();
                 return;
             }
-            sleep(self.cfg.pong_deadline).await;
+            sleep(self.config.pong_deadline).await;
             let last_pong = *lock(&self.last_pong);
             let Some(pong) = last_pong.filter(|instant| *instant >= sent_at) else {
                 link.abort();
                 return;
             };
-            self.stats.perf.record_mesh_rtt(pong - sent_at);
+            self.stats.performance.record_mesh_rtt(pong - sent_at);
         }
     }
 
@@ -423,14 +425,14 @@ impl Inner {
             Ok(false) => {}
             Ok(true) => {
                 tokio::select! {
-                    () = sleep(self.cfg.stall_pong_deadline) => {}
+                    () = sleep(self.config.stall_pong_deadline) => {}
                     () = link.wait_down() => {}
                 }
                 let answered = lock(&self.last_inbound).is_some_and(|instant| instant >= probe_at);
                 if !link.is_down() && !answered {
                     self.log.line(&format!(
                         "[mesh] no answer to a ping within {}s while a resolve waited; dropping the connection to reconnect",
-                        secs(self.cfg.stall_pong_deadline)
+                        secs(self.config.stall_pong_deadline)
                     ));
                     link.abort();
                 }
