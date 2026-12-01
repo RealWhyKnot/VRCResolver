@@ -62,7 +62,7 @@ impl TargetResolver {
                 kind: TargetKind::Target,
             });
         }
-        if let Some(param) = target_param.filter(|p| !p.is_empty()) {
+        if let Some(param) = target_param.filter(|part| !part.is_empty()) {
             let mut url = b64::decode(param).unwrap_or_default();
             if let Ok(mut parsed) = Url::parse(&url) {
                 forward_hls_directives(&mut parsed, query);
@@ -87,7 +87,7 @@ impl TargetResolver {
     pub fn remembered(&self) -> usize {
         self.bases
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
             .by_prefix
             .len()
     }
@@ -98,7 +98,10 @@ impl TargetResolver {
         };
         let prefix = local_prefix_for_path(local_path);
         let key = prefix.to_ascii_lowercase();
-        let mut bases = self.bases.lock().unwrap_or_else(|e| e.into_inner());
+        let mut bases = self
+            .bases
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         if bases.by_prefix.contains_key(&key) {
             return;
         }
@@ -117,7 +120,10 @@ impl TargetResolver {
     }
 
     fn best_base(&self, path: &str) -> Option<(String, String)> {
-        let bases = self.bases.lock().unwrap_or_else(|e| e.into_inner());
+        let bases = self
+            .bases
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         bases
             .by_prefix
             .values()
@@ -200,7 +206,7 @@ pub fn resolve_relative_target(
         return None;
     }
     let joined = format!("{relative}{query}");
-    base.join(&joined).ok().map(|u| u.to_string())
+    base.join(&joined).ok().map(|url| url.to_string())
 }
 
 pub fn is_play_path(path: &str) -> bool {
@@ -211,8 +217,8 @@ pub fn encode_target_param(url: &str) -> String {
     b64::encode(url)
 }
 
-fn starts_with_ignore_case(s: &str, prefix: &str) -> bool {
-    s.len() >= prefix.len()
-        && s.is_char_boundary(prefix.len())
-        && s[..prefix.len()].eq_ignore_ascii_case(prefix)
+fn starts_with_ignore_case(text: &str, prefix: &str) -> bool {
+    text.len() >= prefix.len()
+        && text.is_char_boundary(prefix.len())
+        && text[..prefix.len()].eq_ignore_ascii_case(prefix)
 }

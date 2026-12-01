@@ -56,7 +56,7 @@ impl WelcomeCache {
             return None;
         }
         let nodes = self.load_file()?.nodes?;
-        find_key(&nodes, node).and_then(|k| nodes.get(&k).cloned())
+        find_key(&nodes, node).and_then(|key| nodes.get(&key).cloned())
     }
 
     pub fn store(&self, node: &str, welcome: &WelcomeFrame, hash: &str) {
@@ -113,12 +113,17 @@ impl WelcomeCache {
                 self.path.display(),
                 meta.len()
             ));
-            let s = UtcStamp::at(SystemTime::now());
+            let utc_stamp = UtcStamp::at(SystemTime::now());
             let aside = sibling(
                 &self.path,
                 &format!(
                     ".oversized-{:04}{:02}{:02}{:02}{:02}{:02}",
-                    s.year, s.month, s.day, s.hour, s.minute, s.second
+                    utc_stamp.year,
+                    utc_stamp.month,
+                    utc_stamp.day,
+                    utc_stamp.hour,
+                    utc_stamp.minute,
+                    utc_stamp.second
                 ),
             );
             let _ = fs::rename(&self.path, aside);
@@ -149,5 +154,8 @@ fn find_key(nodes: &BTreeMap<String, Entry>, node: &str) -> Option<String> {
     if nodes.contains_key(node) {
         return Some(node.to_owned());
     }
-    nodes.keys().find(|k| k.eq_ignore_ascii_case(node)).cloned()
+    nodes
+        .keys()
+        .find(|key| key.eq_ignore_ascii_case(node))
+        .cloned()
 }

@@ -14,7 +14,7 @@ struct Dir(TempDir);
 
 impl Dir {
     fn new() -> Dir {
-        Dir(TempDir::new().unwrap_or_else(|e| panic!("{e}")))
+        Dir(TempDir::new().unwrap_or_else(|error| panic!("{error}")))
     }
     fn path(&self) -> &Path {
         self.0.path()
@@ -26,24 +26,27 @@ impl Dir {
         self.path().join("yt-dlp-og.exe")
     }
     fn put(&self, name: &str, bytes: &[u8]) -> PathBuf {
-        let p = self.path().join(name);
-        fs::write(&p, bytes).unwrap_or_else(|e| panic!("{e}"));
-        p
+        let path = self.path().join(name);
+        fs::write(&path, bytes).unwrap_or_else(|error| panic!("{error}"));
+        path
     }
     fn files(&self) -> Vec<String> {
-        self.entries(|p| p.is_file())
+        self.entries(|path| path.is_file())
     }
     fn dirs(&self) -> Vec<String> {
-        self.entries(|p| p.is_dir())
+        self.entries(|path| path.is_dir())
     }
     fn entries(&self, keep: impl Fn(&Path) -> bool) -> Vec<String> {
         let mut out: Vec<String> = fs::read_dir(self.path())
             .into_iter()
             .flatten()
             .flatten()
-            .map(|e| e.path())
-            .filter(|p| keep(p))
-            .filter_map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()))
+            .map(|entry| entry.path())
+            .filter(|path| keep(path))
+            .filter_map(|path| {
+                path.file_name()
+                    .map(|text| text.to_string_lossy().into_owned())
+            })
             .collect();
         out.sort();
         out
@@ -51,13 +54,13 @@ impl Dir {
     fn stales(&self) -> usize {
         self.files()
             .iter()
-            .filter(|n| n.contains(".stale-"))
+            .filter(|name| name.contains(".stale-"))
             .count()
     }
 }
 
-fn read(p: &Path) -> Vec<u8> {
-    fs::read(p).unwrap_or_else(|e| panic!("{e}"))
+fn read(path: &Path) -> Vec<u8> {
+    fs::read(path).unwrap_or_else(|error| panic!("{error}"))
 }
 
 struct FakeOps<'a> {
@@ -82,7 +85,9 @@ impl RestoreOps for FakeOps<'_> {
         (self.on_move)(self.calls.get(), from, to, overwrite)
     }
     fn hash(&self, path: &Path) -> Option<String> {
-        let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
+        let name = path
+            .file_name()
+            .map(|text| text.to_string_lossy().into_owned());
         if name.as_deref() == self.unhashable {
             return None;
         }
@@ -94,8 +99,8 @@ fn real(from: &Path, to: &Path, overwrite: bool) -> io::Result<()> {
     tools::move_file(from, to, overwrite)
 }
 
-fn restore(d: &Dir, ops: &dyn RestoreOps) -> (RestoreOutcome, String) {
-    tools::restore(d.path(), None, ops)
+fn restore(dir: &Dir, ops: &dyn RestoreOps) -> (RestoreOutcome, String) {
+    tools::restore(dir.path(), None, ops)
 }
 
 #[cfg(windows)]
@@ -103,258 +108,264 @@ fn restore(d: &Dir, ops: &dyn RestoreOps) -> (RestoreOutcome, String) {
 fn restore_moves_a_running_wrapper_aside() {
     use std::os::windows::process::CommandExt as _;
 
-    let d = Dir::new();
+    let dir = Dir::new();
     let system = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_owned());
-    fs::copy(Path::new(&system).join(r"System32\PING.EXE"), d.target())
-        .unwrap_or_else(|e| panic!("{e}"));
+    fs::copy(Path::new(&system).join(r"System32\PING.EXE"), dir.target())
+        .unwrap_or_else(|error| panic!("{error}"));
     let og = fixtures::bundled(1);
-    d.put("yt-dlp-og.exe", &og);
-    let mut child = std::process::Command::new(d.target())
+    dir.put("yt-dlp-og.exe", &og);
+    let mut child = std::process::Command::new(dir.target())
         .args(["-n", "30", "127.0.0.1"])
         .stdout(std::process::Stdio::null())
         .creation_flags(0x0800_0000)
         .spawn()
-        .unwrap_or_else(|e| panic!("{e}"));
+        .unwrap_or_else(|error| panic!("{error}"));
 
-    let (outcome, detail) = restore(&d, &RealOps);
+    let (outcome, detail) = restore(&dir, &RealOps);
     let still_running = child.try_wait().ok().flatten().is_none();
     let _ = child.kill();
     let _ = child.wait();
 
     assert_eq!(outcome, RestoreOutcome::Restored, "{detail}");
     assert_ne!(detail, "");
-    assert_eq!(read(&d.target()), og);
-    assert!(!d.og().exists());
-    assert_eq!(d.stales(), 1);
+    assert_eq!(read(&dir.target()), og);
+    assert!(!dir.og().exists());
+    assert_eq!(dir.stales(), 1);
     assert!(still_running);
 }
 
 #[test]
 fn restore_keeps_a_newer_vrchat_binary() {
-    let d = Dir::new();
+    let dir = Dir::new();
     let newer = fixtures::complete_bundled(1);
-    d.put("yt-dlp.exe", &newer);
-    d.put("yt-dlp-og.exe", &fixtures::complete_bundled(2));
+    dir.put("yt-dlp.exe", &newer);
+    dir.put("yt-dlp-og.exe", &fixtures::complete_bundled(2));
 
-    let (outcome, detail) = restore(&d, &RealOps);
+    let (outcome, detail) = restore(&dir, &RealOps);
 
     assert_eq!(outcome, RestoreOutcome::KeptNewerVrchatBinary);
     assert_ne!(detail, "");
-    assert_eq!(read(&d.target()), newer);
-    assert_eq!(d.files(), ["yt-dlp.exe"]);
+    assert_eq!(read(&dir.target()), newer);
+    assert_eq!(dir.files(), ["yt-dlp.exe"]);
 }
 
 #[test]
 fn restore_moves_the_og_over_a_vrchat_binary_that_is_not_complete() {
-    let d = Dir::new();
-    d.put(
+    let dir = Dir::new();
+    dir.put(
         "yt-dlp.exe",
         &fixtures::cut(fixtures::complete_bundled(1), 100),
     );
     let og = fixtures::complete_bundled(2);
-    d.put("yt-dlp-og.exe", &og);
+    dir.put("yt-dlp-og.exe", &og);
 
-    let (outcome, _) = restore(&d, &RealOps);
+    let (outcome, _) = restore(&dir, &RealOps);
 
     assert_eq!(outcome, RestoreOutcome::Restored);
-    assert_eq!(read(&d.target()), og);
-    assert_eq!(d.files(), ["yt-dlp.exe"]);
+    assert_eq!(read(&dir.target()), og);
+    assert_eq!(dir.files(), ["yt-dlp.exe"]);
 }
 
 #[test]
 fn restore_moves_the_og_over_a_vrchat_binary_when_a_hash_fails() {
     for unhashable in ["yt-dlp.exe", "yt-dlp-og.exe"] {
-        let d = Dir::new();
-        d.put("yt-dlp.exe", &fixtures::complete_bundled(1));
+        let dir = Dir::new();
+        dir.put("yt-dlp.exe", &fixtures::complete_bundled(1));
         let og = fixtures::complete_bundled(2);
-        d.put("yt-dlp-og.exe", &og);
+        dir.put("yt-dlp-og.exe", &og);
         let ops = FakeOps {
             calls: Cell::new(0),
-            on_move: &|_, f, t, o| real(f, t, o),
+            on_move: &|_, from, to, overwrite| real(from, to, overwrite),
             unhashable: Some(unhashable),
         };
 
-        let (outcome, _) = restore(&d, &ops);
+        let (outcome, _) = restore(&dir, &ops);
 
         assert_eq!(outcome, RestoreOutcome::Restored, "{unhashable}");
-        assert_eq!(read(&d.target()), og);
-        assert_eq!(d.files(), ["yt-dlp.exe"]);
+        assert_eq!(read(&dir.target()), og);
+        assert_eq!(dir.files(), ["yt-dlp.exe"]);
     }
 }
 
 #[test]
 fn restore_never_destroys_the_target_when_the_og_vanishes() {
-    let d = Dir::new();
+    let dir = Dir::new();
     let original = fixtures::wrapper();
-    d.put("yt-dlp.exe", &original);
-    d.put("yt-dlp-og.exe", &fixtures::bundled(1));
-    let ops = FakeOps::moving(&|n, _, _, _| {
-        Err(io::Error::from(if n == 1 {
+    dir.put("yt-dlp.exe", &original);
+    dir.put("yt-dlp-og.exe", &fixtures::bundled(1));
+    let ops = FakeOps::moving(&|count, _, _, _| {
+        Err(io::Error::from(if count == 1 {
             io::ErrorKind::PermissionDenied
         } else {
             io::ErrorKind::NotFound
         }))
     });
 
-    let (outcome, detail) = restore(&d, &ops);
+    let (outcome, detail) = restore(&dir, &ops);
 
     assert_eq!(outcome, RestoreOutcome::Failed);
     assert_ne!(detail, "");
-    assert_eq!(read(&d.target()), original);
-    assert_eq!(d.stales(), 0);
+    assert_eq!(read(&dir.target()), original);
+    assert_eq!(dir.stales(), 0);
 }
 
 #[test]
 fn restore_leaves_the_target_alone_when_the_og_is_gone_after_the_first_move_fails() {
-    let d = Dir::new();
+    let dir = Dir::new();
     let original = fixtures::wrapper();
-    d.put("yt-dlp.exe", &original);
-    d.put("yt-dlp-og.exe", &fixtures::bundled(1));
+    dir.put("yt-dlp.exe", &original);
+    dir.put("yt-dlp-og.exe", &fixtures::bundled(1));
     let ops = FakeOps::moving(&|_, from, _, _| {
         let _ = fs::remove_file(from);
         Err(io::Error::from(io::ErrorKind::PermissionDenied))
     });
 
-    let (outcome, _) = restore(&d, &ops);
+    let (outcome, _) = restore(&dir, &ops);
 
     assert_eq!(outcome, RestoreOutcome::Failed);
     assert_eq!(ops.calls.get(), 1);
-    assert_eq!(d.files(), ["yt-dlp.exe"]);
-    assert_eq!(read(&d.target()), original);
+    assert_eq!(dir.files(), ["yt-dlp.exe"]);
+    assert_eq!(read(&dir.target()), original);
 }
 
 #[test]
 fn restore_puts_the_target_back_when_the_og_cannot_move_in_after_the_stale_step() {
-    let d = Dir::new();
+    let dir = Dir::new();
     let original = fixtures::wrapper();
-    d.put("yt-dlp.exe", &original);
+    dir.put("yt-dlp.exe", &original);
     let og = fixtures::bundled(1);
-    d.put("yt-dlp-og.exe", &og);
+    dir.put("yt-dlp-og.exe", &og);
     let ops = FakeOps::moving(&|_, _, _, _| Err(io::Error::from(io::ErrorKind::PermissionDenied)));
 
-    let (outcome, detail) = restore(&d, &ops);
+    let (outcome, detail) = restore(&dir, &ops);
 
     assert_eq!(outcome, RestoreOutcome::Failed);
     assert!(detail.contains("put back"), "{detail}");
-    assert_eq!(read(&d.target()), original);
-    assert_eq!(read(&d.og()), og);
-    assert_eq!(d.stales(), 0);
+    assert_eq!(read(&dir.target()), original);
+    assert_eq!(read(&dir.og()), og);
+    assert_eq!(dir.stales(), 0);
 }
 
 #[test]
 fn restore_without_og_removes_our_wrapper() {
-    let d = Dir::new();
-    d.put("yt-dlp.exe", &fixtures::wrapper());
+    let dir = Dir::new();
+    dir.put("yt-dlp.exe", &fixtures::wrapper());
 
-    let (outcome, detail) = restore(&d, &RealOps);
+    let (outcome, detail) = restore(&dir, &RealOps);
 
     assert_eq!(outcome, RestoreOutcome::RemovedOrphanWrapper);
     assert_ne!(detail, "");
-    assert_eq!(d.files(), <[std::string::String; 0]>::default());
+    assert_eq!(dir.files(), <[std::string::String; 0]>::default());
 }
 
 #[test]
 fn restore_without_og_leaves_a_target_that_is_not_ours() {
-    let d = Dir::new();
+    let dir = Dir::new();
     let vrc = fixtures::bundled(1);
-    d.put("yt-dlp.exe", &vrc);
+    dir.put("yt-dlp.exe", &vrc);
 
-    let (outcome, _) = restore(&d, &RealOps);
+    let (outcome, _) = restore(&dir, &RealOps);
 
     assert_eq!(outcome, RestoreOutcome::NothingToDo);
-    assert_eq!(read(&d.target()), vrc);
+    assert_eq!(read(&dir.target()), vrc);
 }
 
 #[test]
 fn restore_with_nothing_in_tools_has_nothing_to_do() {
-    let d = Dir::new();
-    assert_eq!(restore(&d, &RealOps).0, RestoreOutcome::NothingToDo);
-    assert_eq!(d.files(), <[std::string::String; 0]>::default());
+    let dir = Dir::new();
+    assert_eq!(restore(&dir, &RealOps).0, RestoreOutcome::NothingToDo);
+    assert_eq!(dir.files(), <[std::string::String; 0]>::default());
 }
 
 #[test]
 fn restore_with_only_the_og_moves_it_into_place() {
-    let d = Dir::new();
+    let dir = Dir::new();
     let og = fixtures::bundled(1);
-    d.put("yt-dlp-og.exe", &og);
+    dir.put("yt-dlp-og.exe", &og);
 
-    let (outcome, detail) = restore(&d, &RealOps);
+    let (outcome, detail) = restore(&dir, &RealOps);
 
     assert_eq!(outcome, RestoreOutcome::Restored);
     assert_ne!(detail, "");
-    assert_eq!(read(&d.target()), og);
-    assert_eq!(d.files(), ["yt-dlp.exe"]);
+    assert_eq!(read(&dir.target()), og);
+    assert_eq!(dir.files(), ["yt-dlp.exe"]);
 }
 
 #[test]
 fn restore_replaces_an_idle_wrapper_without_leaving_a_stale() {
-    let d = Dir::new();
-    d.put("yt-dlp.exe", &fixtures::wrapper());
+    let dir = Dir::new();
+    dir.put("yt-dlp.exe", &fixtures::wrapper());
     let og = fixtures::bundled(1);
-    d.put("yt-dlp-og.exe", &og);
+    dir.put("yt-dlp-og.exe", &og);
 
-    assert_eq!(restore(&d, &RealOps).0, RestoreOutcome::Restored);
-    assert_eq!(read(&d.target()), og);
-    assert_eq!(d.files(), ["yt-dlp.exe"]);
+    assert_eq!(restore(&dir, &RealOps).0, RestoreOutcome::Restored);
+    assert_eq!(read(&dir.target()), og);
+    assert_eq!(dir.files(), ["yt-dlp.exe"]);
 }
 
 #[test]
 fn restore_replaces_a_vrchat_binary_that_matches_the_og() {
-    let d = Dir::new();
+    let dir = Dir::new();
     let same = fixtures::bundled(1);
-    d.put("yt-dlp.exe", &same);
-    d.put("yt-dlp-og.exe", &same);
+    dir.put("yt-dlp.exe", &same);
+    dir.put("yt-dlp-og.exe", &same);
 
-    assert_eq!(restore(&d, &RealOps).0, RestoreOutcome::Restored);
-    assert_eq!(read(&d.target()), same);
-    assert_eq!(d.files(), ["yt-dlp.exe"]);
+    assert_eq!(restore(&dir, &RealOps).0, RestoreOutcome::Restored);
+    assert_eq!(read(&dir.target()), same);
+    assert_eq!(dir.files(), ["yt-dlp.exe"]);
 }
 
 #[test]
 fn restore_fails_for_a_missing_directory() {
-    let d = Dir::new();
-    let (outcome, detail) = tools::restore(&d.path().join("does-not-exist"), None, &RealOps);
+    let dir = Dir::new();
+    let (outcome, detail) = tools::restore(&dir.path().join("does-not-exist"), None, &RealOps);
     assert_eq!(outcome, RestoreOutcome::Failed);
     assert_ne!(detail, "");
 }
 
 #[test]
 fn restore_details_never_carry_a_full_path() {
-    let d = Dir::new();
-    d.put("yt-dlp.exe", &fixtures::wrapper());
-    d.put("yt-dlp-og.exe", &fixtures::bundled(1));
-    let dir = d.path().display().to_string();
+    let tools_dir = Dir::new();
+    tools_dir.put("yt-dlp.exe", &fixtures::wrapper());
+    tools_dir.put("yt-dlp-og.exe", &fixtures::bundled(1));
+    let dir = tools_dir.path().display().to_string();
     let fail =
         |_: u32, _: &Path, _: &Path, _: bool| Err(io::Error::other(format!("simulated at {dir}")));
     let ops = FakeOps::moving(&fail);
 
-    let (_, detail) = restore(&d, &ops);
+    let (_, detail) = restore(&tools_dir, &ops);
 
     assert!(!detail.contains(&dir), "{detail}");
     assert!(!detail.contains(&std::env::temp_dir().display().to_string()));
-    assert!(detail.bytes().all(|b| (0x20..0x7F).contains(&b)));
+    assert!(detail.bytes().all(|byte| (0x20..0x7F).contains(&byte)));
 }
 
 #[test]
 fn move_file_without_overwrite_refuses_an_existing_target() {
-    let d = Dir::new();
-    let a = d.put("a", b"a");
-    let b = d.put("b", b"b");
-    let err = tools::move_file(&a, &b, false).err().map(|e| e.kind());
+    let dir = Dir::new();
+    let source = dir.put("a", b"a");
+    let target = dir.put("b", b"b");
+    let err = tools::move_file(&source, &target, false)
+        .err()
+        .map(|error| error.kind());
     assert_eq!(err, Some(io::ErrorKind::AlreadyExists));
-    assert_eq!(read(&b), b"b");
-    tools::move_file(&a, &b, true).unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(read(&b), b"a");
+    assert_eq!(read(&target), b"b");
+    tools::move_file(&source, &target, true).unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(read(&target), b"a");
 }
 
-fn sweep(d: &Dir) {
-    tools::sweep(d.path(), &Log::disabled(), &vrcr_shared::win::process_alive);
+fn sweep(dir: &Dir) {
+    tools::sweep(
+        dir.path(),
+        &Log::disabled(),
+        &vrcr_shared::win::process_alive,
+    );
 }
 
 #[test]
 fn sweep_deletes_known_sidecars_and_leaves_everything_else() {
-    let d = Dir::new();
-    for n in [
+    let dir = Dir::new();
+    for name in [
         "yt-dlp.exe.new-ab12cd34",
         "yt-dlp.exe.stale-20260503120000123",
         "yt-dlp-og.exe.new-ef56gh78",
@@ -369,13 +380,13 @@ fn sweep_deletes_known_sidecars_and_leaves_everything_else() {
         "README.txt",
         "VRChat.log",
     ] {
-        d.put(n, b"");
+        dir.put(name, b"");
     }
 
-    sweep(&d);
+    sweep(&dir);
 
     assert_eq!(
-        d.files(),
+        dir.files(),
         [
             "README.txt",
             "VRChat.log",
@@ -392,49 +403,52 @@ fn sweep_deletes_known_sidecars_and_leaves_everything_else() {
 
 #[test]
 fn sweep_handles_missing_directory_silently() {
-    let d = Dir::new();
-    tools::sweep(&d.path().join("does-not-exist"), &Log::disabled(), &|_| {
-        true
-    });
+    let dir = Dir::new();
+    tools::sweep(
+        &dir.path().join("does-not-exist"),
+        &Log::disabled(),
+        &|_| true,
+    );
     tools::sweep(Path::new(""), &Log::disabled(), &|_| true);
 }
 
 #[test]
 fn sweep_is_case_insensitive() {
-    let d = Dir::new();
-    d.put("YT-DLP.EXE.NEW-ABCD1234", b"");
-    d.put("yt-dlp.EXE.STALE-20260503", b"");
-    sweep(&d);
-    assert_eq!(d.files(), <[std::string::String; 0]>::default());
+    let dir = Dir::new();
+    dir.put("YT-DLP.EXE.NEW-ABCD1234", b"");
+    dir.put("yt-dlp.EXE.STALE-20260503", b"");
+    sweep(&dir);
+    assert_eq!(dir.files(), <[std::string::String; 0]>::default());
 }
 
 #[test]
 fn sweep_deletes_legacy_yt_dlp_wrapper_log() {
-    let d = Dir::new();
-    d.put("yt-dlp-wrapper.log", b"");
-    d.put("yt-dlp-wrapper.log.bak", b"");
-    d.put("yt-dlp.exe", b"");
-    sweep(&d);
-    assert_eq!(d.files(), ["yt-dlp-wrapper.log.bak", "yt-dlp.exe"]);
+    let dir = Dir::new();
+    dir.put("yt-dlp-wrapper.log", b"");
+    dir.put("yt-dlp-wrapper.log.bak", b"");
+    dir.put("yt-dlp.exe", b"");
+    sweep(&dir);
+    assert_eq!(dir.files(), ["yt-dlp-wrapper.log.bak", "yt-dlp.exe"]);
 }
 
 #[test]
 fn sweep_deletes_pyinstaller_temp_dirs_whose_owning_process_is_gone() {
-    let d = Dir::new();
+    let dir = Dir::new();
     let mine = format!("_MEI{}", std::process::id());
-    for n in [
+    for name in [
         "_MEI999999998",
         mine.as_str(),
         "_MEInotapid",
         "_MEI",
         "notes",
     ] {
-        fs::create_dir(d.path().join(n)).unwrap_or_else(|e| panic!("{e}"));
-        fs::write(d.path().join(n).join("python313.dll"), b"").unwrap_or_else(|e| panic!("{e}"));
+        fs::create_dir(dir.path().join(name)).unwrap_or_else(|error| panic!("{error}"));
+        fs::write(dir.path().join(name).join("python313.dll"), b"")
+            .unwrap_or_else(|error| panic!("{error}"));
     }
-    d.put("yt-dlp.exe", b"");
+    dir.put("yt-dlp.exe", b"");
 
-    sweep(&d);
+    sweep(&dir);
 
     let mut expected = vec![
         "_MEI".to_owned(),
@@ -443,8 +457,8 @@ fn sweep_deletes_pyinstaller_temp_dirs_whose_owning_process_is_gone() {
         "notes".to_owned(),
     ];
     expected.sort();
-    assert_eq!(d.dirs(), expected);
-    assert_eq!(d.files(), ["yt-dlp.exe"]);
+    assert_eq!(dir.dirs(), expected);
+    assert_eq!(dir.files(), ["yt-dlp.exe"]);
 }
 
 #[test]
@@ -459,22 +473,22 @@ fn pyinstaller_temp_names_parse_only_short_digit_runs() {
 
 #[test]
 fn sweep_restores_a_bundled_stale_when_target_and_og_are_missing() {
-    let d = Dir::new();
+    let dir = Dir::new();
     let bundled = fixtures::bundled(1);
-    d.put("yt-dlp.exe.stale-20261011120000", &bundled);
-    let log_path = d
+    dir.put("yt-dlp.exe.stale-20261011120000", &bundled);
+    let log_path = dir
         .path()
         .join("..")
         .join(format!("sweep-{}.log", std::process::id()));
     let log = Log::to_file(&log_path);
 
-    tools::sweep(d.path(), &log, &|_| false);
+    tools::sweep(dir.path(), &log, &|_| false);
     log.close();
     let logged = fs::read_to_string(&log_path).unwrap_or_default();
     let _ = fs::remove_file(&log_path);
 
-    assert_eq!(d.files(), ["yt-dlp.exe"]);
-    assert_eq!(read(&d.target()), bundled);
+    assert_eq!(dir.files(), ["yt-dlp.exe"]);
+    assert_eq!(read(&dir.target()), bundled);
     assert!(logged.contains(
         "[patch] sweep: put VRChat's yt-dlp.exe back from yt-dlp.exe.stale-20261011120000"
     ));
@@ -482,63 +496,64 @@ fn sweep_restores_a_bundled_stale_when_target_and_og_are_missing() {
 
 #[test]
 fn sweep_restores_only_the_newest_bundled_stale_and_deletes_the_rest() {
-    let d = Dir::new();
-    d.put("yt-dlp.exe.stale-20261010090000", &fixtures::bundled(1));
+    let dir = Dir::new();
+    dir.put("yt-dlp.exe.stale-20261010090000", &fixtures::bundled(1));
     let newer = fixtures::bundled(2);
-    d.put("yt-dlp.exe.stale-20261011120000", &newer);
-    d.put("yt-dlp.exe.new-ab12cd34", &fixtures::wrapper());
-    sweep(&d);
-    assert_eq!(d.files(), ["yt-dlp.exe"]);
-    assert_eq!(read(&d.target()), newer);
+    dir.put("yt-dlp.exe.stale-20261011120000", &newer);
+    dir.put("yt-dlp.exe.new-ab12cd34", &fixtures::wrapper());
+    sweep(&dir);
+    assert_eq!(dir.files(), ["yt-dlp.exe"]);
+    assert_eq!(read(&dir.target()), newer);
 }
 
 #[test]
 fn sweep_still_deletes_a_wrapper_stale() {
-    let d = Dir::new();
-    d.put("yt-dlp.exe.stale-20261011120000", &fixtures::wrapper());
-    sweep(&d);
-    assert_eq!(d.files(), <[std::string::String; 0]>::default());
+    let dir = Dir::new();
+    dir.put("yt-dlp.exe.stale-20261011120000", &fixtures::wrapper());
+    sweep(&dir);
+    assert_eq!(dir.files(), <[std::string::String; 0]>::default());
 }
 
 #[test]
 fn sweep_does_not_restore_a_bundled_stale_over_an_existing_target() {
-    let d = Dir::new();
+    let dir = Dir::new();
     let target = fixtures::bundled(1);
-    d.put("yt-dlp.exe", &target);
-    d.put("yt-dlp.exe.stale-20261011120000", &fixtures::bundled(2));
-    sweep(&d);
-    assert_eq!(d.files(), ["yt-dlp.exe"]);
-    assert_eq!(read(&d.target()), target);
+    dir.put("yt-dlp.exe", &target);
+    dir.put("yt-dlp.exe.stale-20261011120000", &fixtures::bundled(2));
+    sweep(&dir);
+    assert_eq!(dir.files(), ["yt-dlp.exe"]);
+    assert_eq!(read(&dir.target()), target);
 }
 
 #[test]
 fn sweep_does_not_restore_a_bundled_stale_while_the_og_exists() {
-    let d = Dir::new();
+    let dir = Dir::new();
     let og = fixtures::bundled(1);
-    d.put("yt-dlp-og.exe", &og);
-    d.put("yt-dlp.exe.stale-20261011120000", &fixtures::bundled(2));
-    sweep(&d);
-    assert_eq!(d.files(), ["yt-dlp-og.exe"]);
-    assert_eq!(read(&d.og()), og);
+    dir.put("yt-dlp-og.exe", &og);
+    dir.put("yt-dlp.exe.stale-20261011120000", &fixtures::bundled(2));
+    sweep(&dir);
+    assert_eq!(dir.files(), ["yt-dlp-og.exe"]);
+    assert_eq!(read(&dir.og()), og);
 }
 
 #[test]
 fn sweep_legacy_install_tools_removes_only_the_fallback_files() {
-    let d = Dir::new();
-    fs::create_dir(d.path().join("tools")).unwrap_or_else(|e| panic!("{e}"));
-    for n in [
+    let dir = Dir::new();
+    fs::create_dir(dir.path().join("tools")).unwrap_or_else(|error| panic!("{error}"));
+    for name in [
         "yt-dlp-og-fallback.exe",
         "yt-dlp-og-fallback.version.txt",
         "keep.txt",
     ] {
-        fs::write(d.path().join("tools").join(n), b"").unwrap_or_else(|e| panic!("{e}"));
+        fs::write(dir.path().join("tools").join(name), b"")
+            .unwrap_or_else(|error| panic!("{error}"));
     }
-    tools::sweep_legacy_install_tools(d.path());
-    let left: Vec<String> = fs::read_dir(d.path().join("tools"))
+    tools::sweep_legacy_install_tools(dir.path());
+    let left: Vec<String> = fs::read_dir(dir.path().join("tools"))
         .into_iter()
         .flatten()
         .flatten()
-        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
         .collect();
     assert_eq!(left, ["keep.txt"]);
 }

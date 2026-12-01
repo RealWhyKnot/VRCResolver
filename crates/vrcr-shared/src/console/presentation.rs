@@ -255,20 +255,20 @@ impl Ux {
     }
 
     fn append_link(&self, lines: &mut Vec<Line>, color: Color, link: &str, column: usize) {
-        let width = (self.width)().map(|w| w.saturating_sub(1).max(1));
-        let indent = width.map_or(column, |w| column.min(w.saturating_sub(1)));
+        let width = (self.width)().map(|width| width.saturating_sub(1).max(1));
+        let indent = width.map_or(column, |width| column.min(width.saturating_sub(1)));
         let link_len = link.chars().count();
         let line = lines
             .last_mut()
             .expect("layout always returns at least one line");
-        if width.is_none_or(|w| line.len() + 1 + link_len <= w) {
+        if width.is_none_or(|width| line.len() + 1 + link_len <= width) {
             if !line.is_empty() {
                 line.push((color, ' '));
             }
             line.extend(link.chars().map(|ch| (color, ch)));
             return;
         }
-        let mut next = if width.is_some_and(|w| indent + link_len <= w) {
+        let mut next = if width.is_some_and(|width| indent + link_len <= width) {
             vec![(color, ' '); indent]
         } else {
             Vec::new()
@@ -285,8 +285,8 @@ impl Ux {
         column: usize,
     ) -> Vec<Line> {
         let sentence = crate::logutil::console_sentence(sentence);
-        let width = (self.width)().map(|w| w.saturating_sub(1).max(1));
-        let indent = width.map_or(column, |w| column.min(w.saturating_sub(1)));
+        let width = (self.width)().map(|width| width.saturating_sub(1).max(1));
+        let indent = width.map_or(column, |width| column.min(width.saturating_sub(1)));
         let mut lines: Vec<Line> = vec![Vec::new()];
         for (color, text) in prefix {
             for ch in text.chars() {
@@ -294,13 +294,14 @@ impl Ux {
                     lines.push(Vec::new());
                     continue;
                 }
-                if width.is_some_and(|w| lines.last().expect("at least one output line").len() >= w)
-                {
+                if width.is_some_and(|width| {
+                    lines.last().expect("at least one output line").len() >= width
+                }) {
                     while lines
                         .last()
                         .expect("at least one output line")
                         .last()
-                        .is_some_and(|(_, c)| *c == ' ')
+                        .is_some_and(|(_, character)| *character == ' ')
                     {
                         lines.last_mut().expect("at least one output line").pop();
                     }
@@ -315,24 +316,25 @@ impl Ux {
         for (index, word) in sentence.split_whitespace().enumerate() {
             let line = lines.last_mut().expect("at least one output line");
             let gap = usize::from(index > 0);
-            if width.is_some_and(|w| {
-                line.len() + gap + word.len() > w && word.len() <= w.saturating_sub(indent)
+            if width.is_some_and(|width| {
+                line.len() + gap + word.len() > width && word.len() <= width.saturating_sub(indent)
             }) {
                 while lines
                     .last()
                     .expect("at least one output line")
                     .last()
-                    .is_some_and(|(_, c)| *c == ' ')
+                    .is_some_and(|(_, character)| *character == ' ')
                 {
                     lines.last_mut().expect("at least one output line").pop();
                 }
                 lines.push(vec![(color, ' '); indent]);
-            } else if gap > 0 && width.is_none_or(|w| line.len() < w) {
+            } else if gap > 0 && width.is_none_or(|width| line.len() < width) {
                 line.push((color, ' '));
             }
             for ch in word.chars() {
-                if width.is_some_and(|w| lines.last().expect("at least one output line").len() >= w)
-                {
+                if width.is_some_and(|width| {
+                    lines.last().expect("at least one output line").len() >= width
+                }) {
                     lines.push(vec![(color, ' '); indent]);
                 }
                 lines

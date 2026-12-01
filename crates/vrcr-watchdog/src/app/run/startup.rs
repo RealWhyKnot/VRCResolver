@@ -274,9 +274,9 @@ impl App {
             self.log.clone(),
         ));
         tools::sweep_legacy_install_tools(&self.install_dir);
-        if let Err(e) = stage_wrapper_hashes(&self.install_dir, &state_root) {
+        if let Err(error) = stage_wrapper_hashes(&self.install_dir, &state_root) {
             self.log.line(&format!(
-                "[startup] could not stage wrapper_hashes for wrapper: {e}"
+                "[startup] could not stage wrapper_hashes for wrapper: {error}"
             ));
         }
 
@@ -472,8 +472,8 @@ impl App {
         let client = connect::platform_tls().and_then(|tls| local::client((*tls).clone()));
         let client = match client {
             Ok(client) => client,
-            Err(e) => {
-                self.log.line(&format!("[local] disabled: {e}"));
+            Err(text) => {
+                self.log.line(&format!("[local] disabled: {text}"));
                 return None;
             }
         };

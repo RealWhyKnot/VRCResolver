@@ -38,7 +38,7 @@ pub fn classify_failure(stderr: &str) -> &'static str {
         "rate_limited"
     } else if has("Sign in to confirm") || has("Sign in to verify") {
         "sign_in_required"
-    } else if CONTENT_GONE.iter().any(|n| has(n)) {
+    } else if CONTENT_GONE.iter().any(|name| has(name)) {
         "content_not_found"
     } else {
         "unknown"

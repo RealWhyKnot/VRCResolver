@@ -44,7 +44,7 @@ pub fn current_version(host: &dyn Host, watchdog: &Path) -> Result<Version, Stri
     }
     Ok(host
         .file_version(watchdog)
-        .and_then(|v| Version::parse(v.trim()))
+        .and_then(|value| Version::parse(value.trim()))
         .unwrap_or(Version::ZERO))
 }
 
@@ -94,23 +94,23 @@ pub fn fetch_latest(host: &dyn Host) -> Result<(LatestRelease, Option<String>), 
         ));
     }
     let doc: Value = serde_json::from_str(&resp.body)
-        .map_err(|e| format!("GitHub releases API returned invalid JSON: {e}"))?;
+        .map_err(|error| format!("GitHub releases API returned invalid JSON: {error}"))?;
     let mut log = |line: String| host.log(&line);
     let release = select_release(&doc, include, &mut log)?;
     let sha = expected_sha(
         &release,
         |url| {
-            let r = host.get_text(url)?;
-            if is_success(r.status) {
-                Ok(r.body)
+            let http_text = host.get_text(url)?;
+            if is_success(http_text.status) {
+                Ok(http_text.body)
             } else {
-                Err(format!("HTTP {}", r.status))
+                Err(format!("HTTP {}", http_text.status))
             }
         },
         &mut log,
     );
     host.log(&match &sha {
-        Some(s) => format!("[updater] expected-sha256 matched ({} chars)", s.len()),
+        Some(text) => format!("[updater] expected-sha256 matched ({} chars)", text.len()),
         None => "[updater] expected-sha256 absent".to_owned(),
     });
     Ok((release, sha))
@@ -183,9 +183,9 @@ fn update(host: &dyn Host, install_dir: &Path) -> Result<i32, String> {
 pub fn run(host: &dyn Host, install_dir: &Path) -> i32 {
     match update(host, install_dir) {
         Ok(code) => code,
-        Err(e) => {
-            host.err(&format!("Updater failed: {e}"));
-            host.log(&format!("[updater] failed: {e}"));
+        Err(text) => {
+            host.err(&format!("Updater failed: {text}"));
+            host.log(&format!("[updater] failed: {text}"));
             EXIT_FAILED
         }
     }

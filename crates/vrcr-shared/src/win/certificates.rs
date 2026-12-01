@@ -23,8 +23,8 @@ use windows_sys::Win32::UI::Shell::{
 
 use super::{Elevated, MachineStore};
 
-fn wide(s: &OsStr) -> Vec<u16> {
-    s.encode_wide().chain(std::iter::once(0)).collect()
+fn wide(text: &OsStr) -> Vec<u16> {
+    text.encode_wide().chain(std::iter::once(0)).collect()
 }
 
 struct Store(HCERTSTORE);
@@ -55,10 +55,10 @@ impl Store {
             }
             // SAFETY: Successful enumeration returns a live context whose encoded buffer has cbCertEncoded bytes.
             let der = unsafe {
-                let c = &*ctx;
+                let cert_context = &*ctx;
                 std::slice::from_raw_parts(
-                    c.pbCertEncoded,
-                    usize::try_from(c.cbCertEncoded)
+                    cert_context.pbCertEncoded,
+                    usize::try_from(cert_context.cbCertEncoded)
                         .expect("Windows pointer width holds a certificate length"),
                 )
             };
@@ -123,7 +123,7 @@ pub fn machine_store_remove(
         }
     });
     match failure {
-        Some(e) => Err(e),
+        Some(error) => Err(error),
         None => Ok(removed),
     }
 }

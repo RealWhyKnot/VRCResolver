@@ -79,14 +79,17 @@ pub fn wrap_for_relay_session(
 
 pub fn read_relay_port(state_root: &Path) -> Option<u16> {
     let text = fs::read_to_string(state_root.join("relay_port.txt")).ok()?;
-    text.trim().parse::<u16>().ok().filter(|p| *p > 1024)
+    text.trim()
+        .parse::<u16>()
+        .ok()
+        .filter(|position| *position > 1024)
 }
 
 pub fn read_relay_scheme(state_root: &Path) -> String {
     fs::read_to_string(state_root.join("relay_scheme.txt"))
         .ok()
-        .map(|t| t.trim().to_ascii_lowercase())
-        .filter(|t| is_allowed_scheme(t))
+        .map(|text| text.trim().to_ascii_lowercase())
+        .filter(|text| is_allowed_scheme(text))
         .unwrap_or_else(|| "http".to_owned())
 }
 
@@ -98,7 +101,7 @@ pub fn extract_target(local_url: &str) -> Option<String> {
     let path = uri.path();
     if !path
         .get(..6)
-        .is_some_and(|p| p.eq_ignore_ascii_case("/play/"))
+        .is_some_and(|part| part.eq_ignore_ascii_case("/play/"))
     {
         return None;
     }
@@ -114,7 +117,7 @@ pub fn extract_target(local_url: &str) -> Option<String> {
 pub fn is_local_gateway_host(host: &str) -> bool {
     [GATEWAY_HOST, "localhost", "127.0.0.1"]
         .iter()
-        .any(|h| host.eq_ignore_ascii_case(h))
+        .any(|local| host.eq_ignore_ascii_case(local))
 }
 
 pub fn is_allowed_scheme(scheme: &str) -> bool {
@@ -122,7 +125,7 @@ pub fn is_allowed_scheme(scheme: &str) -> bool {
 }
 
 fn is_local_gateway_url(url: &str) -> bool {
-    Url::parse(url).is_ok_and(|u| u.host_str().is_some_and(is_local_gateway_host))
+    Url::parse(url).is_ok_and(|url| url.host_str().is_some_and(is_local_gateway_host))
 }
 
 pub fn session_id(session: &str) -> String {
@@ -141,7 +144,7 @@ fn find_query_value(query: &str, name: &str) -> Option<String> {
         }
         url::form_urlencoded::parse(part.as_bytes())
             .next()
-            .map(|(_, v)| v.into_owned())
+            .map(|(_, value)| value.into_owned())
     })
 }
 

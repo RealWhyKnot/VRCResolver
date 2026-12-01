@@ -384,8 +384,14 @@ fn widths_preserve_all_sentence_characters_and_column_alignment() {
                     assert!(text.contains(&displayed), "{text}");
                 }
                 let joined = parts.join(" ");
-                let body: String = joined.chars().filter(|c| !c.is_whitespace()).collect();
-                let expected: String = sentence.chars().filter(|c| !c.is_whitespace()).collect();
+                let body: String = joined
+                    .chars()
+                    .filter(|character| !character.is_whitespace())
+                    .collect();
+                let expected: String = sentence
+                    .chars()
+                    .filter(|character| !character.is_whitespace())
+                    .collect();
                 assert_eq!(body, expected, "width={width:?}, host={length}");
                 for word in sentence
                     .split_whitespace()
@@ -475,11 +481,11 @@ fn all_video_statuses_share_one_header_row_and_hanging_sentence_columns() {
                 .iter()
                 .enumerate()
                 .skip(usize::from(narrow))
-                .flat_map(|(i, line)| {
+                .flat_map(|(index, line)| {
                     if let Some(width) = width {
                         assert!(line.len() < width, "{text}");
                     }
-                    if i > 0 {
+                    if index > 0 {
                         assert!(line.starts_with(&sp(column)), "{text}");
                     }
                     line[column..].split_whitespace()

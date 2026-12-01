@@ -5,7 +5,7 @@ use vrcr_shared::profile;
 use vrcr_shared::wire::{self, Player, ResolveRequest, action, fallback, og_reason};
 
 fn args(items: &[&str]) -> Vec<String> {
-    items.iter().map(|s| (*s).to_owned()).collect()
+    items.iter().map(|text| (*text).to_owned()).collect()
 }
 
 #[test]
@@ -177,7 +177,7 @@ fn cap_height_in_lowers_only_higher_caps() {
         "(mp4/best)[height<=?1080][height>=?64][width>=?64]"
     );
     let low = "(mp4/best)[height<=?720][height>=?64]";
-    assert!(matches!(profile::cap_height_in(low, 1080), Cow::Borrowed(s) if s == low));
+    assert!(matches!(profile::cap_height_in(low, 1080), Cow::Borrowed(text) if text == low));
     assert_eq!(
         profile::cap_height_in("bv[height<=4320]/bv[height<=1440]/bv[height<=480]", 1080),
         "bv[height<=1080]/bv[height<=1080]/bv[height<=480]"

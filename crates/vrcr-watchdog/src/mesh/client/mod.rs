@@ -109,16 +109,18 @@ impl Config {
     }
 }
 
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-fn secs(d: Duration) -> String {
-    format!("{}", d.as_secs_f64())
+fn secs(duration: Duration) -> String {
+    format!("{}", duration.as_secs_f64())
 }
 
 fn has_feature(features: Option<&[String]>, name: &str) -> bool {
-    features.is_some_and(|f| f.iter().any(|x| x == name))
+    features.is_some_and(|fields| fields.iter().any(|text| text == name))
 }
 
 struct Link {
@@ -161,12 +163,12 @@ impl Link {
 
     fn settle_welcome(&self) -> bool {
         self.welcome
-            .send_if_modified(|w| !std::mem::replace(w, true))
+            .send_if_modified(|flag| !std::mem::replace(flag, true))
     }
 
     async fn wait_down(&self) {
         let mut rx = self.down.subscribe();
-        let _ = rx.wait_for(|d| *d).await;
+        let _ = rx.wait_for(|flag| *flag).await;
     }
 }
 
@@ -308,7 +310,7 @@ impl MeshClient {
         let link = lock(&inner.current).clone();
         inner.shutdown.send_replace(true);
         inner.fail_all_pending(fallback::SERVER_UNREACHABLE);
-        if let Some(link) = link.filter(|l| l.is_open()) {
+        if let Some(link) = link.filter(|link| link.is_open()) {
             let close = async {
                 let mut sink = link.sink.lock().await;
                 let _ = sink
@@ -322,8 +324,8 @@ impl MeshClient {
             let _ = timeout(CLOSE_TIMEOUT, close).await;
         }
         let runner = lock(&inner.runner).take();
-        if let Some(h) = runner {
-            let _ = h.await;
+        if let Some(handle) = runner {
+            let _ = handle.await;
         }
     }
 
@@ -346,7 +348,7 @@ impl MeshClient {
             .inner
             .revoked
             .write()
-            .unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(sink));
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(Arc::new(sink));
     }
 
     pub fn client_id(&self) -> &str {
@@ -394,7 +396,7 @@ impl Mesh for MeshClient {
     fn is_connected(&self) -> bool {
         lock(&self.inner.current)
             .as_ref()
-            .is_some_and(|l| l.is_open())
+            .is_some_and(|link| link.is_open())
     }
 
     fn resolve(
@@ -409,7 +411,7 @@ impl Mesh for MeshClient {
 
     fn send_playback_feedback(&self, fb: Feedback) {
         let inner = &self.inner;
-        let Some(link) = lock(&inner.current).clone().filter(|l| l.is_open()) else {
+        let Some(link) = lock(&inner.current).clone().filter(|link| link.is_open()) else {
             return;
         };
         if fb.url.is_empty() || fb.kind.is_empty() {
@@ -499,7 +501,7 @@ impl Inner {
     }
 
     fn ready_link(&self) -> Option<Arc<Link>> {
-        lock(&self.ready).clone().filter(|l| !l.is_down())
+        lock(&self.ready).clone().filter(|link| !link.is_down())
     }
 }
 

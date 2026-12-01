@@ -68,7 +68,7 @@ fn visitor_data_is_read_from_the_guarded_reply() {
 #[test]
 fn the_player_request_names_the_video_and_the_visitor() {
     let body: serde_json::Value = serde_json::from_str(&youtube::player_body(VIDEO, VISITOR))
-        .unwrap_or_else(|e| panic!("{e}"));
+        .unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(body["videoId"], VIDEO);
     assert_eq!(body["context"]["client"]["visitorData"], VISITOR);
     assert_eq!(body["context"]["client"]["clientName"], "VISIONOS");
@@ -456,7 +456,7 @@ fn a_bot_wall_is_told_apart_from_a_login_locked_video() {
 
 #[test]
 fn redirects_stay_on_https_media_hosts_for_at_most_three_requests() {
-    let url = |text: &str| Url::parse(text).unwrap_or_else(|e| panic!("{e}"));
+    let url = |text: &str| Url::parse(text).unwrap_or_else(|error| panic!("{error}"));
     let first = url("https://manifest.googlevideo.com/api/manifest/hls_variant/x");
     let media = url("https://rr1---sn-abc.googlevideo.com/videoplayback/seg");
     assert!(local::is_redirect_allowed(

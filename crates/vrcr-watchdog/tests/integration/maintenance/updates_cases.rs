@@ -21,13 +21,13 @@ fn versions_parse_like_dotnet() {
 
 #[test]
 fn pick_highest_picks_the_highest_version_not_the_newest() {
-    let r = pick(&json!([
+    let release = pick(&json!([
         {"tag_name": "v2026.6.0.0-beta", "html_url": "https://example.test/beta", "prerelease": true},
         {"tag_name": "v2026.5.10.5", "html_url": "https://example.test/p5", "prerelease": false}
     ]))
     .unwrap_or_else(|| panic!("none"));
-    assert_eq!(r.tag, "v2026.6.0.0-beta");
-    assert!(r.prerelease);
+    assert_eq!(release.tag, "v2026.6.0.0-beta");
+    assert!(release.prerelease);
 }
 
 #[test]
@@ -42,41 +42,41 @@ fn pick_highest_prefers_stable_on_a_tie_in_either_order() {
             {"tag_name": "v2026.5.10.0-pre1", "html_url": "a", "prerelease": true}
         ]),
     ] {
-        let r = pick(&list).unwrap_or_else(|| panic!("none"));
-        assert_eq!(r.tag, "v2026.5.10.0");
-        assert!(!r.prerelease);
+        let release = pick(&list).unwrap_or_else(|| panic!("none"));
+        assert_eq!(release.tag, "v2026.5.10.0");
+        assert!(!release.prerelease);
     }
 }
 
 #[test]
 fn pick_highest_keeps_the_first_of_equal_releases() {
-    let r = pick(&json!([
+    let release = pick(&json!([
         {"tag_name": "v2026.5.10.0", "html_url": "first", "prerelease": false},
         {"tag_name": "V2026.5.10.0", "html_url": "second", "prerelease": false},
         {"tag_name": "v2026.5.10.0-rc", "html_url": "third", "prerelease": true}
     ]))
     .unwrap_or_else(|| panic!("none"));
-    assert_eq!(r.html_url, "first");
+    assert_eq!(release.html_url, "first");
 }
 
 #[test]
 fn pick_highest_skips_junk_and_handles_empty() {
     assert_eq!(pick(&json!([])), None);
     assert_eq!(pick(&json!({"tag_name": "v1.0"})), None);
-    let r = pick(&json!([
+    let release = pick(&json!([
         {"tag_name": "garbage-tag", "html_url": "x", "prerelease": false},
         "not an object",
         {"html_url": "no tag"},
         {"tag_name": "v2026.5.10.0", "html_url": "y", "prerelease": false}
     ]))
     .unwrap_or_else(|| panic!("none"));
-    assert_eq!(r.tag, "v2026.5.10.0");
-    let r = pick(&json!([
+    assert_eq!(release.tag, "v2026.5.10.0");
+    let release = pick(&json!([
         {"tag_name": "v2026.5.10.0-AAAA", "html_url": "x", "prerelease": true},
         {"tag_name": "v2026.5.9.5", "html_url": "y", "prerelease": false}
     ]))
     .unwrap_or_else(|| panic!("none"));
-    assert_eq!(r.tag, "v2026.5.10.0-AAAA");
+    assert_eq!(release.tag, "v2026.5.10.0-AAAA");
 }
 
 #[test]
@@ -246,11 +246,11 @@ fn updater_command_carries_the_request_env() {
 
 #[test]
 fn start_update_reports_missing_failed_and_started() {
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let gate = UpdateGate::default();
     let missing = gate.start(dir.path(), |_, _| panic!("must not spawn"));
     assert_eq!(missing, UpdateStart::UpdaterMissing);
-    fs::write(dir.path().join(update::UPDATER_EXE), b"x").unwrap_or_else(|e| panic!("{e}"));
+    fs::write(dir.path().join(update::UPDATER_EXE), b"x").unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(
         gate.start(dir.path(), |_, _| Err(std::io::Error::other("nope"))),
         UpdateStart::Failed
@@ -273,8 +273,8 @@ fn start_update_reports_missing_failed_and_started() {
 
 #[test]
 fn update_gate_allows_one_updater_until_it_exits() {
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
-    fs::write(dir.path().join(update::UPDATER_EXE), b"x").unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
+    fs::write(dir.path().join(update::UPDATER_EXE), b"x").unwrap_or_else(|error| panic!("{error}"));
     let gate = UpdateGate::default();
     let held = Arc::new(Mutex::new(None));
     let slot = std::sync::Arc::clone(&held);
@@ -298,10 +298,12 @@ fn update_gate_allows_one_updater_until_it_exits() {
 
 #[test]
 fn staged_updater_replaces_the_stale_one() {
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let root = dir.path();
-    fs::write(root.join("vrcresolver.Updater.exe"), "OLD").unwrap_or_else(|e| panic!("{e}"));
-    fs::write(root.join("vrcresolver.Updater.next.exe"), "NEW").unwrap_or_else(|e| panic!("{e}"));
+    fs::write(root.join("vrcresolver.Updater.exe"), "OLD")
+        .unwrap_or_else(|error| panic!("{error}"));
+    fs::write(root.join("vrcresolver.Updater.next.exe"), "NEW")
+        .unwrap_or_else(|error| panic!("{error}"));
     let (ux, out) = capture_ux();
     assert!(update::apply_staged_updater(root, &ux, &Log::disabled()));
     assert_eq!(
@@ -310,9 +312,9 @@ fn staged_updater_replaces_the_stale_one() {
     );
     assert!(!root.join("vrcresolver.Updater.next.exe").exists());
     let names: Vec<String> = fs::read_dir(root)
-        .unwrap_or_else(|e| panic!("{e}"))
+        .unwrap_or_else(|error| panic!("{error}"))
         .flatten()
-        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
         .collect();
     assert_eq!(names, vec!["vrcresolver.Updater.exe".to_owned()]);
     assert!(out.logs().contains("updater refreshed for future updates."));
@@ -320,9 +322,9 @@ fn staged_updater_replaces_the_stale_one() {
 
 #[test]
 fn staged_updater_installs_when_no_updater_exists_yet() {
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     fs::write(dir.path().join("vrcresolver.Updater.next.exe"), "NEW")
-        .unwrap_or_else(|e| panic!("{e}"));
+        .unwrap_or_else(|error| panic!("{error}"));
     let (ux, _) = capture_ux();
     assert!(update::apply_staged_updater(
         dir.path(),
@@ -337,13 +339,14 @@ fn staged_updater_installs_when_no_updater_exists_yet() {
 
 #[test]
 fn staged_updater_ignores_pre_rename_names_and_noops_without_a_stage() {
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let root = dir.path();
     fs::write(root.join("WKVRCProxy.Updater.exe"), "OLD-REAL-UPDATER")
-        .unwrap_or_else(|e| panic!("{e}"));
+        .unwrap_or_else(|error| panic!("{error}"));
     fs::write(root.join("WKVRCProxy.Updater.next.exe"), "LAUNCHER")
-        .unwrap_or_else(|e| panic!("{e}"));
-    fs::write(root.join("vrcresolver.Updater.exe"), "OLD").unwrap_or_else(|e| panic!("{e}"));
+        .unwrap_or_else(|error| panic!("{error}"));
+    fs::write(root.join("vrcresolver.Updater.exe"), "OLD")
+        .unwrap_or_else(|error| panic!("{error}"));
     let (ux, _) = capture_ux();
     assert!(!update::apply_staged_updater(root, &ux, &Log::disabled()));
     assert_eq!(
@@ -360,15 +363,17 @@ fn staged_updater_ignores_pre_rename_names_and_noops_without_a_stage() {
 #[test]
 fn staged_updater_keeps_the_old_one_when_the_stage_cannot_move_in() {
     use std::os::windows::fs::OpenOptionsExt;
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let root = dir.path();
-    fs::write(root.join("vrcresolver.Updater.exe"), "OLD").unwrap_or_else(|e| panic!("{e}"));
-    fs::write(root.join("vrcresolver.Updater.next.exe"), "NEW").unwrap_or_else(|e| panic!("{e}"));
+    fs::write(root.join("vrcresolver.Updater.exe"), "OLD")
+        .unwrap_or_else(|error| panic!("{error}"));
+    fs::write(root.join("vrcresolver.Updater.next.exe"), "NEW")
+        .unwrap_or_else(|error| panic!("{error}"));
     let held = fs::OpenOptions::new()
         .read(true)
         .share_mode(0)
         .open(root.join("vrcresolver.Updater.next.exe"))
-        .unwrap_or_else(|e| panic!("{e}"));
+        .unwrap_or_else(|error| panic!("{error}"));
     let log_path = root.join("w.log");
     let (ux, out) = capture_ux();
     let applied = update::apply_staged_updater(root, &ux, &Log::to_file(&log_path));
@@ -389,9 +394,9 @@ fn staged_updater_keeps_the_old_one_when_the_stage_cannot_move_in() {
             .contains("[update] staged updater repair failed: ")
     );
     let leftovers = fs::read_dir(root)
-        .unwrap_or_else(|e| panic!("{e}"))
+        .unwrap_or_else(|error| panic!("{error}"))
         .flatten()
-        .filter(|e| e.file_name().to_string_lossy().contains(".old-"))
+        .filter(|entry| entry.file_name().to_string_lossy().contains(".old-"))
         .count();
     assert_eq!(leftovers, 0);
 }

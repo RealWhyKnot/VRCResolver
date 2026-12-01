@@ -14,7 +14,7 @@ async fn a_video_resolves_to_a_manifest_the_relay_can_serve() {
     let manifests = Arc::new(Manifests::default());
     let local = origin.local(&manifests);
     assert!(local.covers(WATCH));
-    let played = play(&local).await.unwrap_or_else(|e| panic!("{e}"));
+    let played = play(&local).await.unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(
         origin.header("/sw.js_data", "accept-language").as_deref(),
         Some("en-US,en;q=0.9")
@@ -63,8 +63,8 @@ async fn the_visitor_is_fetched_once_and_each_play_gets_its_own_manifest() {
     let origin = FakeOrigin::start(Mode::Plays).await;
     let manifests = Arc::new(Manifests::default());
     let local = origin.local(&manifests);
-    let first = play(&local).await.unwrap_or_else(|e| panic!("{e}"));
-    let second = play(&local).await.unwrap_or_else(|e| panic!("{e}"));
+    let first = play(&local).await.unwrap_or_else(|error| panic!("{error}"));
+    let second = play(&local).await.unwrap_or_else(|error| panic!("{error}"));
     assert_ne!(first.url, second.url);
     let visitor_hits = origin
         .hits()
@@ -87,7 +87,7 @@ async fn the_height_limit_reaches_the_variant_check() {
     )
     .await
     .unwrap_or_else(|_| panic!("no answer within {WITHIN:?}"))
-    .unwrap_or_else(|e| panic!("{e}"));
+    .unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(played.height, 720);
     assert!(origin.hits().contains(&"/hls/v720.m3u8".to_owned()));
 }
@@ -131,7 +131,7 @@ async fn a_resting_step_refuses_without_asking_anything() {
     let manifests = Arc::new(Manifests::default());
     let local = origin.local(&manifests);
     for _ in 0..FAILURES_BEFORE_REST {
-        let played = play(&local).await.unwrap_or_else(|e| panic!("{e}"));
+        let played = play(&local).await.unwrap_or_else(|error| panic!("{error}"));
         assert_eq!(manifests.failed(&played.url).as_deref(), Some(WATCH));
     }
     let asked = origin.hits().len();

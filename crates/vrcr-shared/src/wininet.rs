@@ -16,7 +16,7 @@ pub trait DwordStore {
 
 pub fn decide_raise(current: Option<u32>) -> Option<u32> {
     match current {
-        Some(v) if v >= TARGET => None,
+        Some(number) if number >= TARGET => None,
         _ => Some(TARGET),
     }
 }
@@ -36,13 +36,13 @@ pub fn ensure(
         }
         fs::write(
             marker,
-            current.map_or_else(|| ABSENT.to_owned(), |v| v.to_string()),
+            current.map_or_else(|| ABSENT.to_owned(), |number| number.to_string()),
         )?;
     }
     store.set(target)?;
     log(format!(
         "raised WinINet connections per server from {} to {target}; VRChat picks this up the next time it starts",
-        current.map_or_else(|| "default 2".to_owned(), |v| v.to_string())
+        current.map_or_else(|| "default 2".to_owned(), |number| number.to_string())
     ));
     Ok(())
 }
@@ -61,9 +61,11 @@ pub fn restore(
     };
     if store.get() == Some(TARGET) {
         match previous.trim().parse::<u32>() {
-            Ok(v) => {
-                store.set(v)?;
-                log(format!("restored WinINet connections per server to {v}"));
+            Ok(number) => {
+                store.set(number)?;
+                log(format!(
+                    "restored WinINet connections per server to {number}"
+                ));
             }
             Err(_) => {
                 store.delete()?;

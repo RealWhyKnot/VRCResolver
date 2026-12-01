@@ -188,9 +188,9 @@ pub fn key(playback: &str, target: &str, method: &Method, headers: &HeaderMap) -
         .iter()
         .filter(|(name, _)| name.as_str() != "x-request-id")
         .collect();
-    parts.sort_by(|(a, av), (b, bv)| {
-        a.as_str()
-            .cmp(b.as_str())
+    parts.sort_by(|(left, av), (right, bv)| {
+        left.as_str()
+            .cmp(right.as_str())
             .then(av.as_bytes().cmp(bv.as_bytes()))
     });
     for (name, value) in parts {
@@ -231,7 +231,7 @@ pub fn reason(headers: &HeaderMap, body: &[u8]) -> &'static str {
     for name in ["x-error-reason", "x-vrcresolver-reason"] {
         if let Some(reason) = headers
             .get(name)
-            .and_then(|v| v.to_str().ok())
+            .and_then(|header| header.to_str().ok())
             .and_then(known)
         {
             return reason;
@@ -246,7 +246,7 @@ pub fn reason(headers: &HeaderMap, body: &[u8]) -> &'static str {
         if let Ok(value) = serde_json::from_slice::<serde_json::Value>(body)
             && let Some(reason) = value
                 .get("reason")
-                .and_then(|v| v.as_str())
+                .and_then(|value| value.as_str())
                 .and_then(metadata)
         {
             return reason;
@@ -265,13 +265,13 @@ pub fn delay(status: u16, reason: &str, headers: &HeaderMap, now: SystemTime) ->
     let fallback = 1;
     let seconds = headers
         .get("retry-after")
-        .and_then(|v| v.to_str().ok())
+        .and_then(|header| header.to_str().ok())
         .map(str::trim)
         .map_or(fallback, |value| {
-            if value.starts_with('-') && value[1..].bytes().all(|v| v.is_ascii_digit()) {
+            if value.starts_with('-') && value[1..].bytes().all(|byte| byte.is_ascii_digit()) {
                 return 1;
             }
-            if !value.is_empty() && value.bytes().all(|v| v.is_ascii_digit()) {
+            if !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit()) {
                 return value.parse::<u64>().unwrap_or(30).clamp(1, 30);
             }
             httpdate::parse_http_date(value)
@@ -310,7 +310,10 @@ impl RetryMemory {
     }
 
     pub fn get(&self, key: &str, now: SystemTime) -> Option<Answer> {
-        let mut answers = self.answers.lock().unwrap_or_else(|e| e.into_inner());
+        let mut answers = self
+            .answers
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         answers.retain(|_, answer| answer.until > now);
         answers.get(key).cloned().map(|mut answer| {
             let remaining = answer.until.duration_since(now).unwrap_or_default();
@@ -336,7 +339,10 @@ impl RetryMemory {
         digest.update(answer.status.as_u16().to_be_bytes());
         digest.update(&answer.body);
         let fingerprint = hex::encode(digest.finalize());
-        let mut recent = self.recent.lock().unwrap_or_else(|e| e.into_inner());
+        let mut recent = self
+            .recent
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         recent.retain(|_, (_, at, confirmed)| {
             now.duration_since(*at)
                 .is_ok_and(|elapsed| elapsed < Duration::from_secs(if *confirmed { 30 } else { 1 }))
@@ -361,19 +367,22 @@ impl RetryMemory {
         let size: usize = answer
             .headers
             .iter()
-            .map(|(k, v)| k.as_str().len() + v.as_bytes().len())
+            .map(|(header_name, header)| header_name.as_str().len() + header.as_bytes().len())
             .sum();
         if answer.body.len() > MAX_BODY || size > 16384 {
             return;
         }
-        let mut answers = self.answers.lock().unwrap_or_else(|e| e.into_inner());
+        let mut answers = self
+            .answers
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         answers.retain(|_, answer| answer.until > now);
         if answers.len() >= CAPACITY
             && !answers.contains_key(&key)
             && let Some(oldest) = answers
                 .iter()
-                .min_by_key(|(_, v)| v.until)
-                .map(|(k, _)| k.clone())
+                .min_by_key(|(_, answer)| answer.until)
+                .map(|(key, _)| key.clone())
         {
             answers.remove(&oldest);
         }
@@ -383,16 +392,19 @@ impl RetryMemory {
     pub fn clear(&self, key: &str) {
         self.recent
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
             .remove(key);
         self.answers
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
             .remove(key);
     }
 
     pub fn len(&self) -> usize {
-        self.answers.lock().unwrap_or_else(|e| e.into_inner()).len()
+        self.answers
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .len()
     }
 
     pub fn is_empty(&self) -> bool {
@@ -400,13 +412,19 @@ impl RetryMemory {
     }
 
     pub fn is_retired(&self, playback: &str, now: SystemTime) -> bool {
-        let mut retired = self.retired.lock().unwrap_or_else(|e| e.into_inner());
+        let mut retired = self
+            .retired
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         retired.retain(|_, until| *until > now);
         retired.contains_key(playback)
     }
 
     pub fn retire(&self, playback: &str, now: SystemTime) -> bool {
-        let mut retired = self.retired.lock().unwrap_or_else(|e| e.into_inner());
+        let mut retired = self
+            .retired
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         retired.retain(|_, until| *until > now);
         if retired.contains_key(playback) {
             return false;

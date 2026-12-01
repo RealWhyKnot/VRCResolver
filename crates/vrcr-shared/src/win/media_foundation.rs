@@ -66,18 +66,18 @@ impl MediaFoundation {
             return None;
         }
         if !activates.is_null() {
-            for i in
+            for index in
                 0..usize::try_from(count).expect("Windows pointer width holds the transform count")
             {
                 // SAFETY: MFTEnumEx returned an array of count interface pointers and i is below count.
-                let p = unsafe { *activates.add(i) };
-                if !p.is_null() {
+                let part = unsafe { *activates.add(index) };
+                if !part.is_null() {
                     // SAFETY: A non-null IMFActivate interface starts with a pointer to its IUnknown-compatible vtable.
-                    let vtbl = unsafe { *p.cast::<*const Release>() };
+                    let vtbl = unsafe { *part.cast::<*const Release>() };
                     // SAFETY: The first three IUnknown vtable slots exist and slot two is the system-ABI Release method.
                     let release = unsafe { *vtbl.add(2) };
                     // SAFETY: release is this interface vtable method and p still owns the enumeration reference.
-                    unsafe { release(p) };
+                    unsafe { release(part) };
                 }
             }
             // SAFETY: MFTEnumEx allocated the array with CoTaskMemAlloc and each interface reference was released.

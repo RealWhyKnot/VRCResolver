@@ -2,46 +2,46 @@ use super::*;
 
 #[test]
 fn a_closed_gate_announces_recovery() {
-    let r = Rig::new().with_gate();
-    let mut m = r.monitor();
-    for n in 1..=3 {
-        m.mark_playback_failure(&format!("{PLAYBACK}{n}"));
+    let rig = Rig::new().with_gate();
+    let mut log_monitor = rig.monitor();
+    for count in 1..=3 {
+        log_monitor.mark_playback_failure(&format!("{PLAYBACK}{count}"));
     }
-    assert!(r.gate_open());
-    r.clock.advance(health::DEFAULT_COOLDOWN + secs(1));
-    let _ = r
+    assert!(rig.gate_open());
+    rig.clock.advance(health::DEFAULT_COOLDOWN + secs(1));
+    let _ = rig
         .gate
         .as_ref()
-        .map(|g| g.should_short_circuit(true, SOURCE));
-    r.feed(
-        &mut m,
+        .map(|health_gate| health_gate.should_short_circuit(true, SOURCE));
+    rig.feed(
+        &mut log_monitor,
         &format!("[AVProVideo] Opening {PLAYBACK}\nfwidth=1280 fheight=720\n"),
     );
     assert!(
-        r.out
+        rig.out
             .logs()
             .contains("resolver restored -- mesh resolving re-enabled"),
         "{}",
-        r.out.logs()
+        rig.out.logs()
     );
 }
 
 #[test]
 fn audio_device_count_is_tracked_once_per_change() {
-    let r = Rig::new();
-    let mut m = r.monitor();
+    let rig = Rig::new();
+    let mut log_monitor = rig.monitor();
     let none = "2026.09.29 13:23:29 Debug      -  uSpeak: SetInputDevice 0 (0 total, index out of range, setting to default device) 'No device available'\n";
-    r.feed(&mut m, none);
-    assert!(m.audio_devices_missing());
-    r.feed(&mut m, none);
-    assert!(m.audio_devices_missing());
-    r.feed(
-        &mut m,
+    rig.feed(&mut log_monitor, none);
+    assert!(log_monitor.audio_devices_missing());
+    rig.feed(&mut log_monitor, none);
+    assert!(log_monitor.audio_devices_missing());
+    rig.feed(
+        &mut log_monitor,
         "2026.09.29 13:26:28 Debug      -  uSpeak: SetInputDevice 0 (5 total) 'Microphone (2- fifine Microphone)'\n",
     );
-    assert!(!m.audio_devices_missing());
-    assert_eq!(r.probes.load(Ordering::SeqCst), 1);
-    let text = r.out.logs();
+    assert!(!log_monitor.audio_devices_missing());
+    assert_eq!(rig.probes.load(Ordering::SeqCst), 1);
+    let text = rig.out.logs();
     assert_eq!(text.matches("VRChat found no audio devices").count(), 1);
     assert!(text.contains("VRChat's audio devices are back"));
 }
@@ -98,5 +98,10 @@ fn audio_helpers_match_the_csharp_tables() {
 #[test]
 fn the_real_audio_probe_returns() {
     let check = audio::check_default();
-    assert!(check.device.as_deref().is_none_or(|d| !d.is_empty()));
+    assert!(
+        check
+            .device
+            .as_deref()
+            .is_none_or(|detail| !detail.is_empty())
+    );
 }

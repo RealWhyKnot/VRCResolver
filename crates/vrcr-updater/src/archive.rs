@@ -5,12 +5,13 @@ use std::path::Path;
 const MIB: u64 = 1024 * 1024;
 
 pub fn extract_zip(zip: &Path, dest: &Path) -> Result<(), String> {
-    let file = File::open(zip).map_err(|e| format!("could not open {}: {e}", zip.display()))?;
+    let file =
+        File::open(zip).map_err(|error| format!("could not open {}: {error}", zip.display()))?;
     let mut archive = zip::ZipArchive::new(BufReader::new(file))
-        .map_err(|e| format!("release zip is unreadable: {e}"))?;
+        .map_err(|error| format!("release zip is unreadable: {error}"))?;
     archive
         .extract(dest)
-        .map_err(|e| format!("could not extract release zip: {e}"))
+        .map_err(|error| format!("could not extract release zip: {error}"))
 }
 
 pub fn check_free_space(total: u64, free: Option<u64>, drive: &str) -> Result<(), String> {

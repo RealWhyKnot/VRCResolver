@@ -38,7 +38,8 @@ fn trust_gateway_urls_resolve_through_their_target() {
     let map = EmittedUrls::default();
     map.remember(PROXY, &origin(SOURCE, None));
     assert_eq!(
-        map.origin_by_url(&gateway(PROXY)).map(|o| o.source_url),
+        map.origin_by_url(&gateway(PROXY))
+            .map(|origin| origin.source_url),
         Some(SOURCE.to_owned())
     );
 }
@@ -65,11 +66,12 @@ fn request_ids_live_in_their_own_map() {
     assert_eq!(map.id_count(), 1);
     assert_eq!(map.origin_by_url("srv-42"), None);
     assert_eq!(
-        map.origin_by_id("srv-42").and_then(|o| o.correlation_id),
+        map.origin_by_id("srv-42")
+            .and_then(|origin| origin.correlation_id),
         Some("cid-42".to_owned())
     );
     assert_eq!(
-        map.origin_by_id("cid-42").map(|o| o.source_url),
+        map.origin_by_id("cid-42").map(|origin| origin.source_url),
         Some(SOURCE.to_owned())
     );
     assert_eq!(map.origin_by_id(PROXY), None);
@@ -79,10 +81,10 @@ fn request_ids_live_in_their_own_map() {
 #[test]
 fn the_id_map_stays_bounded_and_keeps_the_newest_ids() {
     let map = EmittedUrls::default();
-    for i in 0..(MAX_IDS + 10) {
+    for index in 0..(MAX_IDS + 10) {
         map.remember_id(
-            &format!("req-{i}"),
-            &origin(&format!("https://example.com/v{i}"), None),
+            &format!("req-{index}"),
+            &origin(&format!("https://example.com/v{index}"), None),
         );
     }
     assert_eq!(map.id_count(), MAX_IDS);
@@ -90,7 +92,7 @@ fn the_id_map_stays_bounded_and_keeps_the_newest_ids() {
     assert_eq!(map.origin_by_id("req-0"), None);
     assert_eq!(
         map.origin_by_id(&format!("req-{}", MAX_IDS + 9))
-            .map(|o| o.source_url),
+            .map(|origin| origin.source_url),
         Some(format!("https://example.com/v{}", MAX_IDS + 9))
     );
 }
@@ -114,7 +116,10 @@ fn a_revocation_with_unknown_ids_falls_back_to_its_url() {
     let map = EmittedUrls::default();
     map.remember(PROXY, &origin(SOURCE, Some("req-1")));
     let found = map.origin_for_revocation("srv-unknown", Some("cid-unknown"), Some(PROXY));
-    assert_eq!(found.map(|o| o.source_url), Some(SOURCE.to_owned()));
+    assert_eq!(
+        found.map(|origin| origin.source_url),
+        Some(SOURCE.to_owned())
+    );
     let raw = map.origin_for_revocation(
         "srv-unknown",
         Some("cid-unknown"),
@@ -135,7 +140,10 @@ fn a_known_request_id_wins_over_the_revocation_url() {
     let map = EmittedUrls::default();
     map.remember_id("req-1", &origin(SOURCE, None));
     let found = map.origin_for_revocation("req-1", None, Some("https://other.example/x.m3u8"));
-    assert_eq!(found.map(|o| o.source_url), Some(SOURCE.to_owned()));
+    assert_eq!(
+        found.map(|origin| origin.source_url),
+        Some(SOURCE.to_owned())
+    );
 }
 
 #[test]
@@ -145,7 +153,8 @@ fn remembering_the_same_url_again_replaces_its_origin() {
     map.remember(PROXY, &origin(SOURCE, Some("new")));
     assert_eq!(map.len(), 1);
     assert_eq!(
-        map.origin_by_url(PROXY).and_then(|o| o.correlation_id),
+        map.origin_by_url(PROXY)
+            .and_then(|origin| origin.correlation_id),
         Some("new".to_owned())
     );
 }
@@ -172,17 +181,17 @@ fn entries_expire_after_their_ttl() {
 #[test]
 fn the_map_keeps_only_the_newest_entries() {
     let map = EmittedUrls::default();
-    for i in 0..(MAX_ENTRIES + 10) {
+    for index in 0..(MAX_ENTRIES + 10) {
         map.remember(
-            &format!("https://cdn.example.com/{i}.m3u8"),
-            &origin(&format!("https://example.com/v{i}"), None),
+            &format!("https://cdn.example.com/{index}.m3u8"),
+            &origin(&format!("https://example.com/v{index}"), None),
         );
     }
     assert_eq!(map.len(), MAX_ENTRIES);
     assert_eq!(map.origin_by_url("https://cdn.example.com/0.m3u8"), None);
     assert_eq!(
         map.origin_by_url(&format!("https://cdn.example.com/{}.m3u8", MAX_ENTRIES + 9))
-            .map(|o| o.source_url),
+            .map(|origin| origin.source_url),
         Some(format!("https://example.com/v{}", MAX_ENTRIES + 9))
     );
 }

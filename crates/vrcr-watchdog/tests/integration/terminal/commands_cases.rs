@@ -2,17 +2,17 @@ use super::*;
 
 #[test]
 fn command_line_splits_verb_and_arguments() {
-    let c = CommandLine::parse("  /Update  beta ");
-    assert_eq!(c.verb, "update");
-    assert_eq!(c.args, "beta");
-    let c = CommandLine::parse("help");
-    assert_eq!(c.verb, "help");
-    assert_eq!(c.args, "");
+    let command_line = CommandLine::parse("  /Update  beta ");
+    assert_eq!(command_line.verb, "update");
+    assert_eq!(command_line.args, "beta");
+    let command_line = CommandLine::parse("help");
+    assert_eq!(command_line.verb, "help");
+    assert_eq!(command_line.args, "");
 }
 
 #[test]
 fn registry_completes_commands_with_and_without_a_slash() {
-    let r = Registry::with_defaults();
+    let registry = Registry::with_defaults();
     for (prefix, command) in [
         ("he", "help"),
         ("st", "status"),
@@ -20,45 +20,52 @@ fn registry_completes_commands_with_and_without_a_slash() {
         ("up", "update"),
         ("cl", "clear"),
     ] {
-        assert_eq!(r.complete(prefix).replacement, format!("{command} "));
+        assert_eq!(registry.complete(prefix).replacement, format!("{command} "));
         assert_eq!(
-            r.complete(&format!("/{prefix}")).replacement,
+            registry.complete(&format!("/{prefix}")).replacement,
             format!("/{command} ")
         );
         assert_eq!(
-            r.complete(&format!("help {prefix}")).replacement,
+            registry.complete(&format!("help {prefix}")).replacement,
             format!("help {command}")
         );
     }
-    assert_eq!(r.complete("").suggestions.len(), r.all().len());
     assert_eq!(
-        r.complete("nope ").suggestions,
+        registry.complete("").suggestions.len(),
+        registry.all().len()
+    );
+    assert_eq!(
+        registry.complete("nope ").suggestions,
         <[vrcr_watchdog::terminal::blocks::Item; 0]>::default()
     );
 }
 
 #[test]
 fn registry_suggests_ghost_suffixes() {
-    let r = Registry::with_defaults();
-    assert_eq!(r.suggest("/re"), "pair ");
-    assert_eq!(r.suggest("HE"), "lp ");
-    assert_eq!(r.suggest("he"), "lp ");
-    assert_eq!(r.suggest("help "), "");
-    assert_eq!(r.suggest("update be"), "ta");
-    assert_eq!(r.suggest(""), "");
+    let registry = Registry::with_defaults();
+    assert_eq!(registry.suggest("/re"), "pair ");
+    assert_eq!(registry.suggest("HE"), "lp ");
+    assert_eq!(registry.suggest("he"), "lp ");
+    assert_eq!(registry.suggest("help "), "");
+    assert_eq!(registry.suggest("update be"), "ta");
+    assert_eq!(registry.suggest(""), "");
 }
 
 #[test]
 fn registry_suggests_nearest_commands() {
-    let r = Registry::with_defaults();
-    let near: Vec<String> = r.nearest("stauts", 3).into_iter().map(|i| i.text).collect();
+    let registry = Registry::with_defaults();
+    let near: Vec<String> = registry
+        .nearest("stauts", 3)
+        .into_iter()
+        .map(|item| item.text)
+        .collect();
     assert_eq!(near[0], "status");
     assert_eq!(
-        r.nearest("zzzzzzzzzz", 3),
+        registry.nearest("zzzzzzzzzz", 3),
         <[vrcr_watchdog::terminal::blocks::Item; 0]>::default()
     );
     assert_eq!(
-        r.nearest("", 3),
+        registry.nearest("", 3),
         <[vrcr_watchdog::terminal::blocks::Item; 0]>::default()
     );
     assert_eq!(edit_distance("kitten", "sitting"), 3);
@@ -67,9 +74,9 @@ fn registry_suggests_nearest_commands() {
 
 #[test]
 fn typing_help_echoes_and_lists_every_command() {
-    let h = harness();
-    h.run("help");
-    let out = h.out.text();
+    let harness = harness();
+    harness.run("help");
+    let out = harness.out.text();
     assert!(out.contains("vrcr> help\n"));
     assert!(out.lines().any(|line| line == "commands"));
     let names: Vec<_> = out
@@ -89,87 +96,97 @@ fn typing_help_echoes_and_lists_every_command() {
 
 #[test]
 fn help_for_one_command_and_unknown_commands() {
-    let h = harness();
-    h.run("help update");
-    let out = h.out.text();
+    let harness = harness();
+    harness.run("help update");
+    let out = harness.out.text();
     assert!(out.contains("update beta"));
     assert!(out.contains("Switch to beta releases and check now."));
     assert!(out.contains("update stable"));
     assert!(out.contains("Switch to stable releases and check now."));
-    h.run("help repair");
+    harness.run("help repair");
     assert!(
-        h.out
+        harness
+            .out
             .text()
             .contains("Ask Windows again for permission to play videos in public worlds.")
     );
-    h.run("stauts");
-    let out = h.out.text();
+    harness.run("stauts");
+    let out = harness.out.text();
     assert!(out.contains("  unknown command: stauts"));
     assert!(out.lines().any(|line| line == "matches"));
-    h.run("zzzzzzzzzz");
-    assert!(h.out.text().contains("type help for the full list."));
+    harness.run("zzzzzzzzzz");
+    assert!(harness.out.text().contains("type help for the full list."));
 }
 
 #[test]
 fn repair_starts_without_arguments() {
-    let h = harness();
-    h.run("repair");
-    assert_eq!(h.repairs.load(Ordering::SeqCst), 1);
+    let harness = harness();
+    harness.run("repair");
+    assert_eq!(harness.repairs.load(Ordering::SeqCst), 1);
 }
 
 #[test]
 fn tab_completes_and_right_accepts_the_ghost() {
-    let h = harness();
-    h.typed("up");
-    assert_eq!(h.core.ghost(), "date ");
-    h.core.handle_key(Key::Right);
-    assert_eq!(h.core.input_text(), "update ");
-    h.core.handle_key(Key::Tab);
-    assert_eq!(h.core.input_text(), "update ");
-    assert!(h.out.text().contains("vrcr> update \nmatches"));
-    h.typed("b");
-    h.core.handle_key(Key::Tab);
-    assert_eq!(h.core.input_text(), "update beta");
+    let harness = harness();
+    harness.typed("up");
+    assert_eq!(harness.core.ghost(), "date ");
+    harness.core.handle_key(Key::Right);
+    assert_eq!(harness.core.input_text(), "update ");
+    harness.core.handle_key(Key::Tab);
+    assert_eq!(harness.core.input_text(), "update ");
+    assert!(harness.out.text().contains("vrcr> update \nmatches"));
+    harness.typed("b");
+    harness.core.handle_key(Key::Tab);
+    assert_eq!(harness.core.input_text(), "update beta");
 }
 
 #[test]
 fn up_arrow_recalls_submitted_commands() {
-    let h = harness();
-    h.run("status");
-    h.core.handle_key(Key::Up);
-    assert_eq!(h.core.input_text(), "status");
-    h.core.handle_key(Key::Down);
-    assert_eq!(h.core.input_text(), "");
-    h.core.handle_key(Key::Enter);
+    let harness = harness();
+    harness.run("status");
+    harness.core.handle_key(Key::Up);
+    assert_eq!(harness.core.input_text(), "status");
+    harness.core.handle_key(Key::Down);
+    assert_eq!(harness.core.input_text(), "");
+    harness.core.handle_key(Key::Enter);
     assert_eq!(
-        HistoryStore::new(&h._dir.path().join("terminal")).load_history(),
+        HistoryStore::new(&harness._dir.path().join("terminal")).load_history(),
         ["status"]
     );
 }
 
 #[test]
 fn ctrl_c_cancels_input_with_a_warning() {
-    let h = harness();
-    h.typed("abc");
-    h.core.handle_key(Key::CtrlC);
-    assert_eq!(h.core.input_text(), "");
-    assert!(h.out.text().contains("input cancelled."));
+    let harness = harness();
+    harness.typed("abc");
+    harness.core.handle_key(Key::CtrlC);
+    assert_eq!(harness.core.input_text(), "");
+    assert!(harness.out.text().contains("input cancelled."));
 }
 
 #[test]
 fn key_decoder_maps_keys_ctrl_and_surrogates() {
     let ev = |vk: u16, ch: u16, ctrl: bool| KeyEvent { vk, ch, ctrl };
-    let mut d = KeyDecoder::default();
-    assert_eq!(d.decode(ev(0x0D, 13, false)), Key::Enter);
-    assert_eq!(d.decode(ev(0x0D, 13, true)), Key::Enter);
-    assert_eq!(d.decode(ev(0x55, 0x15, true)), Key::CtrlU);
-    assert_eq!(d.decode(ev(0x41, 0x01, true)), Key::Ignored);
-    assert_eq!(d.decode(ev(0x51, u16::from(b'@'), true)), Key::Char('@'));
-    assert_eq!(d.decode(ev(0x41, u16::from(b'a'), false)), Key::Char('a'));
-    assert_eq!(d.decode(ev(0, 0xD83D, false)), Key::Ignored);
-    assert_eq!(d.decode(ev(0, 0xDE00, false)), Key::Char('\u{1F600}'));
-    assert_eq!(d.decode(ev(0, 0xDE00, false)), Key::Ignored);
-    assert_eq!(d.decode(ev(0x26, 0, false)), Key::Up);
+    let mut key_decoder = KeyDecoder::default();
+    assert_eq!(key_decoder.decode(ev(0x0D, 13, false)), Key::Enter);
+    assert_eq!(key_decoder.decode(ev(0x0D, 13, true)), Key::Enter);
+    assert_eq!(key_decoder.decode(ev(0x55, 0x15, true)), Key::CtrlU);
+    assert_eq!(key_decoder.decode(ev(0x41, 0x01, true)), Key::Ignored);
+    assert_eq!(
+        key_decoder.decode(ev(0x51, u16::from(b'@'), true)),
+        Key::Char('@')
+    );
+    assert_eq!(
+        key_decoder.decode(ev(0x41, u16::from(b'a'), false)),
+        Key::Char('a')
+    );
+    assert_eq!(key_decoder.decode(ev(0, 0xD83D, false)), Key::Ignored);
+    assert_eq!(
+        key_decoder.decode(ev(0, 0xDE00, false)),
+        Key::Char('\u{1F600}')
+    );
+    assert_eq!(key_decoder.decode(ev(0, 0xDE00, false)), Key::Ignored);
+    assert_eq!(key_decoder.decode(ev(0x26, 0, false)), Key::Up);
 }
 
 #[test]
@@ -215,39 +232,65 @@ fn update_completes_beta_and_stable() {
 
 #[test]
 fn update_switches_channel_and_checks_the_saved_choice() {
-    let h = harness();
-    let load =
-        || Store::new(h._dir.path().join("settings.json"), Box::new(|_| {})).include_prereleases();
-    h.run("update beta");
-    assert!(h.settings.include_prereleases());
+    let harness = harness();
+    let load = || {
+        Store::new(harness._dir.path().join("settings.json"), Box::new(|_| {}))
+            .include_prereleases()
+    };
+    harness.run("update beta");
+    assert!(harness.settings.include_prereleases());
     assert!(load());
-    assert!(h.out.text().ends_with("  Checking for beta updates.\n"));
-    h.run("update");
-    assert!(h.out.text().ends_with("  Checking for beta updates.\n"));
-    h.run("update stable");
-    assert!(!h.settings.include_prereleases());
-    assert!(!load());
-    assert!(h.out.text().ends_with("  Checking for stable updates.\n"));
-    h.run("update");
-    assert!(h.out.text().ends_with("  Checking for stable updates.\n"));
-    assert_eq!(h.update_checks.load(Ordering::SeqCst), 4);
-    h.run("update nightly");
     assert!(
-        h.out
+        harness
+            .out
+            .text()
+            .ends_with("  Checking for beta updates.\n")
+    );
+    harness.run("update");
+    assert!(
+        harness
+            .out
+            .text()
+            .ends_with("  Checking for beta updates.\n")
+    );
+    harness.run("update stable");
+    assert!(!harness.settings.include_prereleases());
+    assert!(!load());
+    assert!(
+        harness
+            .out
+            .text()
+            .ends_with("  Checking for stable updates.\n")
+    );
+    harness.run("update");
+    assert!(
+        harness
+            .out
+            .text()
+            .ends_with("  Checking for stable updates.\n")
+    );
+    assert_eq!(harness.update_checks.load(Ordering::SeqCst), 4);
+    harness.run("update nightly");
+    assert!(
+        harness
+            .out
             .text()
             .ends_with("  Type update, update beta or update stable.\n")
     );
     assert!(!load());
-    assert_eq!(h.update_checks.load(Ordering::SeqCst), 4);
+    assert_eq!(harness.update_checks.load(Ordering::SeqCst), 4);
 }
 
-fn set_check_start(h: &Harness, start: CheckStart) {
-    *h.update_start.lock().unwrap_or_else(|e| e.into_inner()) = start;
+fn set_check_start(harness: &Harness, start: CheckStart) {
+    *harness
+        .update_start
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = start;
 }
 
 #[test]
 fn update_reports_a_busy_check_an_open_window_or_a_running_install() {
-    let h = harness();
+    let harness = harness();
     for (start, reply) in [
         (CheckStart::Checking, "  Already checking for updates.\n"),
         (
@@ -256,34 +299,35 @@ fn update_reports_a_busy_check_an_open_window_or_a_running_install() {
         ),
         (CheckStart::Installing, "  An update is already running.\n"),
     ] {
-        set_check_start(&h, start);
-        h.run("update");
-        assert!(h.out.text().ends_with(reply), "{start:?}");
-        h.run("update stable");
-        assert!(h.out.text().ends_with(reply), "{start:?}");
+        set_check_start(&harness, start);
+        harness.run("update");
+        assert!(harness.out.text().ends_with(reply), "{start:?}");
+        harness.run("update stable");
+        assert!(harness.out.text().ends_with(reply), "{start:?}");
     }
-    assert_eq!(h.update_checks.load(Ordering::SeqCst), 6);
+    assert_eq!(harness.update_checks.load(Ordering::SeqCst), 6);
 }
 
 #[test]
 fn switching_channel_while_busy_says_the_choice_was_saved() {
-    let h = harness();
-    set_check_start(&h, CheckStart::Checking);
-    h.run("update beta");
-    assert!(h.settings.include_prereleases());
-    assert!(h.out.text().ends_with(
+    let harness = harness();
+    set_check_start(&harness, CheckStart::Checking);
+    harness.run("update beta");
+    assert!(harness.settings.include_prereleases());
+    assert!(harness.out.text().ends_with(
         "  Switched to beta releases. Type update again when the current check finishes.\n"
     ));
-    set_check_start(&h, CheckStart::Prompting);
-    h.run("update stable");
-    assert!(!h.settings.include_prereleases());
-    assert!(h.out.text().ends_with(
+    set_check_start(&harness, CheckStart::Prompting);
+    harness.run("update stable");
+    assert!(!harness.settings.include_prereleases());
+    assert!(harness.out.text().ends_with(
         "  Switched to stable releases. Close the update window, then type update again.\n"
     ));
-    set_check_start(&h, CheckStart::Installing);
-    h.run("update beta");
+    set_check_start(&harness, CheckStart::Installing);
+    harness.run("update beta");
     assert!(
-        h.out
+        harness
+            .out
             .text()
             .ends_with("  Switched to beta releases. An update is already running.\n")
     );

@@ -106,7 +106,9 @@ impl OgFallbackHint {
     }
 
     fn state(&self) -> std::sync::MutexGuard<'_, State> {
-        self.state.lock().unwrap_or_else(|e| e.into_inner())
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     pub fn record_load_failure(&self, source_url: &str) -> Option<Duration> {
@@ -170,12 +172,15 @@ impl OgFallbackHint {
         let key = key(source_url)?;
         let now = (self.now)();
         let until = self.state().entries.get(&key)?.until;
-        until.duration_since(now).ok().filter(|d| !d.is_zero())
+        until
+            .duration_since(now)
+            .ok()
+            .filter(|duration| !duration.is_zero())
     }
 
     pub fn strikes(&self, source_url: &str) -> usize {
         key(source_url)
-            .and_then(|k| self.state().entries.get(&k).map(|e| e.strikes))
+            .and_then(|key| self.state().entries.get(&key).map(|entry| entry.strikes))
             .unwrap_or(0)
     }
 
@@ -188,11 +193,13 @@ impl OgFallbackHint {
         st.blocked_until.remove(&key);
         st.confirmed.insert(key.clone(), now);
         prune(&mut st, now);
-        st.entries.remove(&key).is_some_and(|e| e.until > now)
+        st.entries
+            .remove(&key)
+            .is_some_and(|entry| entry.until > now)
     }
 
     pub fn record_og_blocked(&self, source_url: &str) -> bool {
-        let Some(key) = key(source_url).filter(|k| has_host(k)) else {
+        let Some(key) = key(source_url).filter(|key| has_host(key)) else {
             return false;
         };
         let was_blocked = self.is_og_blocked(source_url);
@@ -442,7 +449,7 @@ impl OgFallbackHint {
         self.state()
             .entries
             .values()
-            .filter(|e| e.until > now)
+            .filter(|entry| entry.until > now)
             .count()
     }
 }
@@ -494,7 +501,7 @@ impl State {
 }
 
 fn has_host(key: &str) -> bool {
-    url::Url::parse(key).is_ok_and(|u| u.host_str().is_some_and(|h| !h.is_empty()))
+    url::Url::parse(key).is_ok_and(|url| url.host_str().is_some_and(|host| !host.is_empty()))
 }
 
 fn elapsed(since: SystemTime, now: SystemTime) -> Duration {
@@ -513,7 +520,7 @@ fn keep_newest<K: Clone + Eq + std::hash::Hash, V>(
         let Some(oldest) = map
             .iter()
             .min_by_key(|(_, value)| age(value))
-            .map(|(k, _)| k.clone())
+            .map(|(key, _)| key.clone())
         else {
             break;
         };
@@ -542,13 +549,13 @@ fn prune(st: &mut State, now: SystemTime) {
         return;
     }
     st.entries
-        .retain(|_, e| e.until > now || elapsed(e.last_strike, now) < STRIKE_MEMORY);
+        .retain(|_, entry| entry.until > now || elapsed(entry.last_strike, now) < STRIKE_MEMORY);
     while st.entries.len() > MAX_ENTRIES {
         let Some(oldest) = st
             .entries
             .iter()
-            .min_by_key(|(_, e)| (e.until, e.last_strike))
-            .map(|(k, _)| k.clone())
+            .min_by_key(|(_, entry)| (entry.until, entry.last_strike))
+            .map(|(key, _)| key.clone())
         else {
             break;
         };
@@ -564,11 +571,14 @@ pub fn arm(
     if source_url.trim().is_empty() {
         return (0, None);
     }
-    let lease = hint.and_then(|h| h.record_load_failure(source_url));
-    let evicted = cache.map_or(0, |c| c.evict_by_url(source_url));
+    let lease = hint.and_then(|fallback_hint| fallback_hint.record_load_failure(source_url));
+    let evicted = cache.map_or(0, |resolve_cache| resolve_cache.evict_by_url(source_url));
     (evicted, lease)
 }
 
 pub fn lease_label(lease: Option<Duration>) -> String {
-    lease.map_or_else(|| "off".to_owned(), |l| format!("{}m", l.as_secs() / 60))
+    lease.map_or_else(
+        || "off".to_owned(),
+        |duration| format!("{}m", duration.as_secs() / 60),
+    )
 }

@@ -16,14 +16,15 @@ use windows_sys::Win32::System::Threading::{
 
 pub fn local_hms() -> (u16, u16, u16) {
     // SAFETY: SYSTEMTIME contains only integers, so an all-zero value is valid.
-    let mut t = unsafe { std::mem::zeroed::<windows_sys::Win32::Foundation::SYSTEMTIME>() };
+    let mut systemtime =
+        unsafe { std::mem::zeroed::<windows_sys::Win32::Foundation::SYSTEMTIME>() };
     // SAFETY: t is a live, writable SYSTEMTIME for the duration of the call.
-    unsafe { windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut t) };
-    (t.wHour, t.wMinute, t.wSecond)
+    unsafe { windows_sys::Win32::System::SystemInformation::GetLocalTime(&mut systemtime) };
+    (systemtime.wHour, systemtime.wMinute, systemtime.wSecond)
 }
 
-fn wide(s: &str) -> Vec<u16> {
-    OsStr::new(s)
+fn wide(text: &str) -> Vec<u16> {
+    OsStr::new(text)
         .encode_wide()
         .chain(std::iter::once(0))
         .collect()

@@ -8,14 +8,14 @@ use vrcr_shared::stop::{self, CTRL_C_ARG, GRACE, KILL_WAIT, ProcessOps};
 use vrcr_shared::trust_gateway::GATEWAY_HOST;
 use vrcr_shared::win::ProcessInfo;
 
-fn v(text: &str) -> Version {
+fn value(text: &str) -> Version {
     Version::parse(text).unwrap_or_else(|| panic!("{text}"))
 }
 
 #[test]
 fn versions_parse_like_system_version() {
-    assert_eq!(v("1.2").to_string(), "1.2");
-    assert_eq!(v("2026.10.14.0").to_string(), "2026.10.14.0");
+    assert_eq!(value("1.2").to_string(), "1.2");
+    assert_eq!(value("2026.10.14.0").to_string(), "2026.10.14.0");
     for bad in [
         "1",
         "1.2.3.4.5",
@@ -27,9 +27,9 @@ fn versions_parse_like_system_version() {
     ] {
         assert_eq!(Version::parse(bad), None, "{bad}");
     }
-    assert!(v("1.2") < v("1.2.0"));
-    assert!(v("1.2.0") < v("1.2.0.1"));
-    assert!(v("2026.9.30.9") < v("2026.10.1.0"));
+    assert!(value("1.2") < value("1.2.0"));
+    assert!(value("1.2.0") < value("1.2.0.1"));
+    assert!(value("2026.9.30.9") < value("2026.10.1.0"));
     assert_eq!(Version::ZERO.to_string(), "0.0.0.0");
 }
 
@@ -37,10 +37,10 @@ fn versions_parse_like_system_version() {
 fn tags_drop_the_v_and_any_suffix() {
     assert_eq!(
         Version::from_tag("v2026.10.14.0-C0A0"),
-        Some(v("2026.10.14.0"))
+        Some(value("2026.10.14.0"))
     );
-    assert_eq!(Version::from_tag("V1.2.3"), Some(v("1.2.3")));
-    assert_eq!(Version::from_tag("1.2.3-beta"), Some(v("1.2.3")));
+    assert_eq!(Version::from_tag("V1.2.3"), Some(value("1.2.3")));
+    assert_eq!(Version::from_tag("1.2.3-beta"), Some(value("1.2.3")));
     assert_eq!(Version::from_tag("nightly"), None);
 }
 
@@ -105,7 +105,7 @@ impl ProcessOps for FakeOps {
             .calls
             .borrow()
             .iter()
-            .any(|c| c.starts_with("terminate"));
+            .any(|text| text.starts_with("terminate"));
         if killed {
             self.exits_after_kill
         } else {
@@ -209,7 +209,7 @@ fn real_process_helpers_terminate_and_wait() {
         .stdout(std::process::Stdio::null())
         .creation_flags(0x0800_0000)
         .spawn()
-        .unwrap_or_else(|e| panic!("{e}"));
+        .unwrap_or_else(|error| panic!("{error}"));
     let pid = child.id();
     let image = win::process_image_path(pid).unwrap_or_default();
     assert!(

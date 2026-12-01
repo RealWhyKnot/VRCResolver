@@ -4,17 +4,17 @@ pub fn format_bytes(bytes: u64) -> String {
     const MB: f64 = KB * 1024.0;
     const GB: f64 = MB * 1024.0;
     const TB: f64 = GB * 1024.0;
-    let b = bytes.to_f64().expect("u64 values fit finite f64");
-    if b < KB {
+    let value = bytes.to_f64().expect("u64 values fit finite f64");
+    if value < KB {
         format!("{bytes} B")
-    } else if b < MB {
-        format!("{:.1} KB", b / KB)
-    } else if b < GB {
-        format!("{:.1} MB", b / MB)
-    } else if b < TB {
-        format!("{:.2} GB", b / GB)
+    } else if value < MB {
+        format!("{:.1} KB", value / KB)
+    } else if value < GB {
+        format!("{:.1} MB", value / MB)
+    } else if value < TB {
+        format!("{:.2} GB", value / GB)
     } else {
-        format!("{:.2} TB", b / TB)
+        format!("{:.2} TB", value / TB)
     }
 }
 

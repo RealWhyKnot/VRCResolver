@@ -74,28 +74,28 @@ fn alternating_logs_do_not_replay_old_lines() {
     };
     let count = || sessions.load(Ordering::SeqCst);
 
-    let a = logs.write(
+    let log_a = logs.write(
         "output_log_a.txt",
         "2026.10.11 10:00:00 Debug      -  boot\n",
     );
     step(&mut monitor);
     assert_eq!(count(), 0);
-    logs.append(&a, &format!("{}\n", opening(a1)));
+    logs.append(&log_a, &format!("{}\n", opening(a1)));
     step(&mut monitor);
     assert_eq!((monitor.last_opened_url(), count()), (Some(a1), 0));
-    let b = logs.write("output_log_b.txt", &format!("{}\n", opening(b1)));
+    let log_b = logs.write("output_log_b.txt", &format!("{}\n", opening(b1)));
     step(&mut monitor);
     assert_eq!((monitor.last_opened_url(), count()), (Some(b1), 1));
-    logs.touch(&a);
+    logs.touch(&log_a);
     step(&mut monitor);
     assert_eq!((monitor.last_opened_url(), count()), (Some(b1), 1));
-    logs.touch(&b);
+    logs.touch(&log_b);
     step(&mut monitor);
     assert_eq!((monitor.last_opened_url(), count()), (Some(b1), 1));
-    logs.append(&a, &format!("{}\n", opening(a2)));
+    logs.append(&log_a, &format!("{}\n", opening(a2)));
     step(&mut monitor);
     assert_eq!((monitor.last_opened_url(), count()), (Some(a2), 1));
-    logs.touch(&b);
+    logs.touch(&log_b);
     step(&mut monitor);
     assert_eq!((monitor.last_opened_url(), count()), (Some(a2), 1));
 }
@@ -368,8 +368,10 @@ fn a_wedged_relay_is_handed_to_the_bypass_instead_of_counting() {
         let seen = std::sync::Arc::clone(&ports);
         deps.relay_wedge = Some(RelayWedge {
             activity: std::sync::Arc::clone(&activity),
-            on_wedged: Box::new(move |p| {
-                seen.lock().unwrap_or_else(|e| e.into_inner()).push(p);
+            on_wedged: Box::new(move |position| {
+                seen.lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .push(position);
                 handled
             }),
         });
@@ -381,7 +383,9 @@ fn a_wedged_relay_is_handed_to_the_bypass_instead_of_counting() {
         rig.feed(&mut monitor, &format!("[AVProVideo] Opening {local}\n"));
         rig.tick(&mut monitor, secs(12));
         assert_eq!(
-            *ports.lock().unwrap_or_else(|e| e.into_inner()),
+            *ports
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()),
             vec![51234]
         );
         let text = rig.out.logs();
@@ -425,11 +429,11 @@ fn load_failures_are_only_blamed_when_sound_output_works() {
             );
         }
         rig.store(PLAYBACK);
-        for n in 0..health::OPEN_THRESHOLD {
-            let playback = if n == 0 {
+        for count in 0..health::OPEN_THRESHOLD {
+            let playback = if count == 0 {
                 PLAYBACK.to_owned()
             } else {
-                format!("{PLAYBACK}{n}")
+                format!("{PLAYBACK}{count}")
             };
             rig.feed(
                 &mut monitor,
@@ -501,7 +505,7 @@ async fn the_driver_tails_a_real_log_and_fires_the_stall_timer() {
 
 #[test]
 fn session_line_sums_the_whole_run() {
-    let a = Activity {
+    let activity = Activity {
         resolves_total: 12,
         resolves_via_lh_yt: 2,
         resolves_cache_hits: 3,
@@ -519,7 +523,7 @@ fn session_line_sums_the_whole_run() {
         handles: 320,
     };
     assert_eq!(
-        perf::session_line(secs(2 * 3600 + 13 * 60), &a, Some(&usage)),
+        perf::session_line(secs(2 * 3600 + 13 * 60), &activity, Some(&usage)),
         "[session] up=2h13m resolves=12 cached=3 local_video=2 relay_req=4000 relay_mib=900.0 upstream_mib=512.0 reconnects=1 cpu_s=123.4 peak_ws_mib=150.0 ws_mib=50.0 private_mib=45.0 handles=320"
     );
     assert_eq!(
@@ -570,7 +574,7 @@ fn a_world_cycling_through_many_dead_links_reports_each_once() {
     let rig = Rig::new();
     let mut monitor = rig.monitor();
     let links: Vec<String> = (0..100)
-        .map(|n| format!("https://us1.vrcresolver.com/api/proxy/manifest.m3u8?q=dead{n}"))
+        .map(|count| format!("https://us1.vrcresolver.com/api/proxy/manifest.m3u8?q=dead{count}"))
         .collect();
     for link in &links {
         open_and_fail(&rig, &mut monitor, link);

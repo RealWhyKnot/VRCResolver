@@ -35,27 +35,27 @@ pub fn key_value(
     let width = width.max(24);
     let left_width = rows
         .iter()
-        .map(|(l, _)| clen(l))
+        .map(|(line, _)| clen(line))
         .max()
-        .map_or(0, |m| m.min(24).min((width / 3).max(8)));
+        .map_or(0, |minutes| minutes.min(24).min((width / 3).max(8)));
     let right_width = width.saturating_sub(left_width + 7).max(8);
 
     let mut frames = vec![title_frame(title)];
     for (left, right) in rows {
         let wrapped = wrap(right, right_width);
         let count = wrapped.len().max(1);
-        for i in 0..count {
-            let left_text = if i == 0 {
+        for index in 0..count {
+            let left_text = if index == 0 {
                 pad_right(&trim_right(left, left_width), left_width)
             } else {
                 " ".repeat(left_width)
             };
-            let right_text = wrapped.get(i).cloned().unwrap_or_default();
+            let right_text = wrapped.get(index).cloned().unwrap_or_default();
             frames.push(Frame::from_runs(vec![
                 Run::new(format!("  {} ", glyphs.detail), Color::DarkGray),
                 Run::new(
                     left_text,
-                    if i == 0 {
+                    if index == 0 {
                         Color::White
                     } else {
                         Color::DarkGray
@@ -82,20 +82,20 @@ pub fn panel(
     if width < 48 {
         let flat: Vec<(String, String)> = rows
             .iter()
-            .map(|(n, s, d)| (n.clone(), format!("{s}  {d}")))
+            .map(|(name, text, detail)| (name.clone(), format!("{text}  {detail}")))
             .collect();
         return key_value(title, &flat, width, glyphs);
     }
     let inner = width - 2;
     let name_width = rows
         .iter()
-        .map(|r| clen(&r.0))
+        .map(|result| clen(&result.0))
         .max()
         .unwrap_or(0)
         .clamp(8, 16);
     let state_width = rows
         .iter()
-        .map(|r| clen(&r.1))
+        .map(|result| clen(&result.1))
         .max()
         .unwrap_or(0)
         .clamp(8, 18);
@@ -149,28 +149,28 @@ pub fn command_palette(
     let mut frames = vec![title_frame(title)];
     let command_width = commands
         .iter()
-        .map(|c| clen(c.name))
+        .map(|palette_command| clen(palette_command.name))
         .max()
         .unwrap_or(8)
         .clamp(8, 18);
     let column = command_width + 6;
-    for c in commands {
+    for palette_command in commands {
         let mut label = vec![
             Run::new(format!("  {} ", glyphs.detail), Color::DarkGray),
-            Run::new(c.name, Color::White),
+            Run::new(palette_command.name, Color::White),
         ];
         let margin = if width.saturating_sub(column) < 16 {
             4
         } else {
             column
         };
-        let description = wrap(c.description, width - margin);
+        let description = wrap(palette_command.description, width - margin);
         let mut lines = description.into_iter();
         if margin == column
             && let Some(first) = lines.next()
         {
             label.push(Run::new(
-                " ".repeat((column - 4).saturating_sub(clen(c.name))),
+                " ".repeat((column - 4).saturating_sub(clen(palette_command.name))),
                 Color::Gray,
             ));
             label.push(Run::new(first, Color::Gray));
@@ -188,7 +188,7 @@ pub fn completion_palette(items: &[Item], width: usize, glyphs: &Glyphs) -> Vec<
     let mut frames = vec![title_frame("matches")];
     let item_width = items
         .iter()
-        .map(|i| clen(&i.text) + 1)
+        .map(|item| clen(&item.text) + 1)
         .max()
         .unwrap_or(8)
         .clamp(8, 24);
@@ -220,10 +220,10 @@ pub fn wrap(value: &str, width: usize) -> Vec<String> {
             let head = take_chars(&remaining, width + 1);
             let split = head
                 .char_indices()
-                .filter(|(_, c)| *c == ' ')
-                .map(|(i, _)| i)
+                .filter(|(_, character)| *character == ' ')
+                .map(|(index, _)| index)
                 .next_back()
-                .filter(|&i| i > 0)
+                .filter(|&index| index > 0)
                 .unwrap_or_else(|| take_chars(&remaining, width).len());
             lines.push(remaining[..split].trim_end().to_owned());
             remaining = remaining[split..].trim_start().to_owned();
@@ -236,11 +236,11 @@ pub fn wrap(value: &str, width: usize) -> Vec<String> {
 }
 
 pub fn state_color(value: &str) -> Color {
-    let v = value.trim().to_lowercase();
-    let has = |s: &str| v.contains(s);
-    if v == "on"
-        || v == "ready"
-        || v == "eligible"
+    let value = value.trim().to_lowercase();
+    let has = |text: &str| value.contains(text);
+    if value == "on"
+        || value == "ready"
+        || value == "eligible"
         || has("online")
         || has("serving")
         || has("pulling")
@@ -253,7 +253,7 @@ pub fn state_color(value: &str) -> Color {
         || has("timeout")
     {
         Color::Yellow
-    } else if has("failed") || has("missing") || has("not eligible") || v == "off" {
+    } else if has("failed") || has("missing") || has("not eligible") || value == "off" {
         Color::Red
     } else {
         Color::Gray

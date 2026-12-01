@@ -28,8 +28,9 @@ pub const DEFAULT_CONTENT_TYPE: &str = "application/vnd.apple.mpegurl";
 
 const FLUSH_THRESHOLD: usize = 8 * 1024;
 
-static ABSOLUTE_URL: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"(?i)https?://[^\s"'<>]+"#).unwrap_or_else(|e| panic!("{e}")));
+static ABSOLUTE_URL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?i)https?://[^\s"'<>]+"#).unwrap_or_else(|error| panic!("{error}"))
+});
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct LocalizeResult {
@@ -91,13 +92,13 @@ pub fn is_likely_manifest(local_path: &str, target_url: &str, content_type: Opti
     if has_manifest_extension(local_path) || looks_like_manifest_path(local_path) {
         return true;
     }
-    if let Ok(u) = Url::parse(target_url)
-        && (has_manifest_extension(u.path()) || looks_like_manifest_path(u.path()))
+    if let Ok(url) = Url::parse(target_url)
+        && (has_manifest_extension(url.path()) || looks_like_manifest_path(url.path()))
     {
         return true;
     }
     let media = content_type
-        .and_then(|c| c.split(';').next())
+        .and_then(|text| text.split(';').next())
         .map(str::trim)
         .unwrap_or_default()
         .to_ascii_lowercase();
@@ -109,8 +110,8 @@ pub fn is_likely_manifest(local_path: &str, target_url: &str, content_type: Opti
 
 pub fn localize(policy: &FirstPartyPolicy, content: &str) -> String {
     let mut out = String::with_capacity(content.len() + 256);
-    for (i, line) in read_lines(content).enumerate() {
-        if i > 0 {
+    for (index, line) in read_lines(content).enumerate() {
+        if index > 0 {
             out.push('\n');
         }
         out.push_str(&localize_line(policy, line));
@@ -474,9 +475,9 @@ fn rewrite_absolute_urls<'a>(policy: &FirstPartyPolicy, line: &'a str) -> Cow<'a
     let replaced = ABSOLUTE_URL.replace_all(line, |caps: &Captures<'_>| {
         let found = &caps[0];
         match build_local_target(policy, &html_decode(found.trim())) {
-            Some(r) => {
+            Some(text) => {
                 hit = true;
-                r
+                text
             }
             None => found.to_owned(),
         }
@@ -495,7 +496,7 @@ pub fn build_local_target(policy: &FirstPartyPolicy, original: &str) -> Option<S
     }
     let ext = match allowed_extension_from_path(url.path()) {
         "" => "bin",
-        e => e,
+        text => text,
     };
     let file = url.path().rsplit('/').next().unwrap_or_default();
     let name = if allowed_extension_from_path(url.path()).is_empty()
@@ -530,8 +531,8 @@ fn looks_like_manifest_path(path: &str) -> bool {
     starts_with_ignore_case(file, "manifest.") && has_manifest_extension(file)
 }
 
-fn starts_with_ignore_case(s: &str, prefix: &str) -> bool {
-    s.len() >= prefix.len()
-        && s.is_char_boundary(prefix.len())
-        && s[..prefix.len()].eq_ignore_ascii_case(prefix)
+fn starts_with_ignore_case(text: &str, prefix: &str) -> bool {
+    text.len() >= prefix.len()
+        && text.is_char_boundary(prefix.len())
+        && text[..prefix.len()].eq_ignore_ascii_case(prefix)
 }

@@ -9,7 +9,7 @@ fn zip_extraction_restores_the_tree() {
         &[("pkg/vrcresolver.exe", "w"), ("pkg/tools/yt-dlp.exe", "y")],
     );
     let out = dir.path().join("out");
-    extract_zip(&zip, &out).unwrap_or_else(|e| panic!("{e}"));
+    extract_zip(&zip, &out).unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(read(&out.join("pkg/tools/yt-dlp.exe")), "y");
     assert_eq!(resolve_payload_root(&out), Ok(out.join("pkg")));
 }
@@ -25,7 +25,7 @@ fn zip_extraction_never_writes_outside_the_target() {
     assert!(
         !dir.path()
             .parent()
-            .map(|p| p.join("escaped.txt").exists())
+            .map(|path| path.join("escaped.txt").exists())
             .unwrap_or(false)
     );
 }
@@ -57,22 +57,22 @@ fn free_space_needs_one_and_a_half_times_the_download() {
 #[test]
 fn temp_sweep_removes_only_stale_updater_artifacts() {
     let dir = tmp();
-    for d in [
+    for detail in [
         "vrcresolver-extract-abc",
         "WKVRCProxy-extract-1",
         "vrcresolver-cache",
         "other-extract-1",
     ] {
-        write(&dir.path().join(d).join("f.txt"), "x");
+        write(&dir.path().join(detail).join("f.txt"), "x");
     }
-    for f in [
+    for field in [
         "vrcresolver-v1.zip",
         "WKVRCProxy-v1.zip",
         "vrcresolver-.zip",
         "notes.zip",
         "vrcresolver-v1.txt",
     ] {
-        write(&dir.path().join(f), "x");
+        write(&dir.path().join(field), "x");
     }
     assert_eq!(temp::sweep(dir.path(), SystemTime::now()), 0);
     let later = SystemTime::now() + Duration::from_secs(2 * 24 * 3600);

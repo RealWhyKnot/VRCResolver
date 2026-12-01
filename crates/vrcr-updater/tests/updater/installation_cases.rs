@@ -110,7 +110,7 @@ fn copy_over_replaces_files_skips_the_updater_and_drops_removed_ones() {
         &manifest(&["vrcresolver.exe", "tools/yt-dlp.exe", "TOOLS/retired.dll"]),
     );
 
-    atomic_copy_over(from.path(), to.path()).unwrap_or_else(|e| panic!("{e}"));
+    atomic_copy_over(from.path(), to.path()).unwrap_or_else(|error| panic!("{error}"));
 
     assert_eq!(read(&to.path().join("vrcresolver.exe")), "new watchdog");
     assert_eq!(
@@ -143,7 +143,7 @@ fn copy_over_without_an_old_manifest_deletes_nothing() {
         &manifest(&["vrcresolver.exe"]),
     );
     write(&to.path().join("extra.dll"), "kept");
-    atomic_copy_over(from.path(), to.path()).unwrap_or_else(|e| panic!("{e}"));
+    atomic_copy_over(from.path(), to.path()).unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(read(&to.path().join("extra.dll")), "kept");
 }
 
@@ -182,7 +182,7 @@ fn copy_over_names_a_locked_yt_dlp_and_leaves_the_install_untouched() {
         .read(true)
         .share_mode(0)
         .open(to.path().join("tools/yt-dlp.exe"))
-        .unwrap_or_else(|e| panic!("{e}"));
+        .unwrap_or_else(|error| panic!("{error}"));
 
     let err = atomic_copy_over(from.path(), to.path())
         .err()

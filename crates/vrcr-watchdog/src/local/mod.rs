@@ -156,7 +156,7 @@ pub fn client(tls: rustls::ClientConfig) -> Result<Client, String> {
         .timeout(REQUEST_TIMEOUT)
         .user_agent(youtube::USER_AGENT)
         .build()
-        .map_err(|e| format!("configure local resolve HTTP client: {e}"))
+        .map_err(|error| format!("configure local resolve HTTP client: {error}"))
 }
 
 impl Local {
@@ -234,7 +234,7 @@ impl Local {
         let known = self
             .visitor
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone();
         if let Some((visitor, fetched)) = known
             && fetched.elapsed() < VISITOR_TTL
@@ -261,13 +261,19 @@ impl Local {
             .header(REFERER, referer.as_str());
         let body = read(request, VISITOR_CAP, "visitor_failed").await?;
         let visitor = youtube::visitor_data(&body).ok_or("visitor_unreadable")?;
-        *self.visitor.lock().unwrap_or_else(|e| e.into_inner()) =
+        *self
+            .visitor
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) =
             Some((visitor.clone(), Instant::now()));
         Ok(visitor)
     }
 
     fn forget_visitor(&self) {
-        *self.visitor.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *self
+            .visitor
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
     }
 
     async fn player(&self, id: &str, visitor: &str) -> Result<String, &'static str> {

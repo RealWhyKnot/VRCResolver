@@ -59,15 +59,15 @@ fn playback_feedback_payload_drops_empty_optionals() {
         delivered_height: Some(0),
         detail: Some(""),
     });
-    let v: Value = serde_json::from_str(&text).unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(v["action"], action::PLAYBACK_FEEDBACK);
-    assert_eq!(v["kind"], feedback::PLAYING);
-    assert_eq!(v["ms_since_open"], 1200);
-    assert_eq!(v["client_id"], "cid0");
-    assert!(v.get("correlation_id").is_none_or(Value::is_null));
-    assert!(v.get("source_url").is_none_or(Value::is_null));
-    assert!(v.get("delivered_height").is_none_or(Value::is_null));
-    assert!(v.get("detail").is_none_or(Value::is_null));
+    let value: Value = serde_json::from_str(&text).unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(value["action"], action::PLAYBACK_FEEDBACK);
+    assert_eq!(value["kind"], feedback::PLAYING);
+    assert_eq!(value["ms_since_open"], 1200);
+    assert_eq!(value["client_id"], "cid0");
+    assert!(value.get("correlation_id").is_none_or(Value::is_null));
+    assert!(value.get("source_url").is_none_or(Value::is_null));
+    assert!(value.get("delivered_height").is_none_or(Value::is_null));
+    assert!(value.get("detail").is_none_or(Value::is_null));
     let text = playback_feedback_payload(vrcr_watchdog::mesh::frames::PlaybackFeedback {
         context: None,
         url: "https://x",
@@ -80,11 +80,11 @@ fn playback_feedback_payload_drops_empty_optionals() {
         delivered_height: Some(720),
         detail: Some("d"),
     });
-    let v: Value = serde_json::from_str(&text).unwrap_or_else(|e| panic!("{e}"));
-    assert_eq!(v["correlation_id"], "k1");
-    assert_eq!(v["source_url"], "https://www.youtube.com/watch?v=k1");
-    assert_eq!(v["delivered_height"], 720);
-    assert_eq!(v["detail"], "d");
+    let value: Value = serde_json::from_str(&text).unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(value["correlation_id"], "k1");
+    assert_eq!(value["source_url"], "https://www.youtube.com/watch?v=k1");
+    assert_eq!(value["delivered_height"], 720);
+    assert_eq!(value["detail"], "d");
 }
 
 #[test]
@@ -109,20 +109,20 @@ fn url_parts_for_reports() {
 #[test]
 fn sanitize_scrubs_identity_paths_ips_and_tokens() {
     let (post, _) = recording_post(200);
-    let (r, _) = reporter(true, post);
+    let (reporter, _) = reporter(true, post);
     let url = "https://youtu.be/dQw4w9WgXcQ";
     let raw = format!(
         "C:\\Users\\alice\\x.txt on DESKTOP-1 at 10.0.0.5 key abcdefghijklmnopqrstuvwxyz for {url}"
     );
     assert_eq!(
-        r.sanitize(&raw, Some(url)),
+        reporter.sanitize(&raw, Some(url)),
         "<path> on <machine> at <ip> key <token> for <url>"
     );
     assert_eq!(
-        r.sanitize("/home/bob/.cache/x failed", None),
+        reporter.sanitize("/home/bob/.cache/x failed", None),
         "<path> failed"
     );
-    assert_eq!(r.sanitize("", Some(url)), "");
+    assert_eq!(reporter.sanitize("", Some(url)), "");
 }
 
 #[test]
@@ -135,45 +135,54 @@ fn sanitize_leaves_short_user_names_alone() {
         user_profile: None,
         machine_name: None,
     };
-    let r = Reporter::new(true, "1", ux, short, post);
-    assert_eq!(r.sanitize("al was here", None), "al was here");
+    let reporter = Reporter::new(true, "1", ux, short, post);
+    assert_eq!(reporter.sanitize("al was here", None), "al was here");
 }
 
 #[test]
 fn reports_are_limited_per_session_and_spaced_out() {
     let (post, _) = recording_post(200);
-    let (r, _) = reporter(true, post);
+    let (reporter, _) = reporter(true, post);
     let t0 = std::time::Instant::now();
-    assert!(r.take_slot(t0));
-    assert!(!r.take_slot(t0 + MIN_INTERVAL - Duration::from_secs(1)));
-    for i in 1..MAX_PER_SESSION {
-        assert!(r.take_slot(t0 + MIN_INTERVAL * i), "slot {i}");
+    assert!(reporter.take_slot(t0));
+    assert!(!reporter.take_slot(t0 + MIN_INTERVAL - Duration::from_secs(1)));
+    for index in 1..MAX_PER_SESSION {
+        assert!(
+            reporter.take_slot(t0 + MIN_INTERVAL * index),
+            "slot {index}"
+        );
     }
-    assert!(!r.take_slot(t0 + MIN_INTERVAL * (MAX_PER_SESSION + 5)));
+    assert!(!reporter.take_slot(t0 + MIN_INTERVAL * (MAX_PER_SESSION + 5)));
 }
 
 #[test]
 fn build_hashes_the_url_and_scrubs_the_summary() {
     let (post, _) = recording_post(200);
-    let (r, _) = reporter(true, post);
+    let (reporter, _) = reporter(true, post);
     let req = yt_request();
     let summary = format!("yt-dlp failed for {} as alice", req.url);
-    let p = r
+    let report_payload = reporter
         .build(&req, "AllStrategiesFailed", Some(&summary))
         .unwrap_or_else(|| panic!("no payload"));
-    assert_eq!(p.app_version, "1.2.3");
-    assert_eq!(p.failure_kind, "AllStrategiesFailed");
-    assert_eq!(p.url_domain, "youtube.com");
-    assert_eq!(p.player, "unity");
-    assert_eq!(p.stream_type, "vod");
+    assert_eq!(report_payload.app_version, "1.2.3");
+    assert_eq!(report_payload.failure_kind, "AllStrategiesFailed");
+    assert_eq!(report_payload.url_domain, "youtube.com");
+    assert_eq!(report_payload.player, "unity");
+    assert_eq!(report_payload.stream_type, "vod");
     assert_eq!(
-        p.url_path_hash_short,
+        report_payload.url_path_hash_short,
         hash_short("/watch?v=dQw4w9WgXcQ&t=5")
     );
-    assert_eq!(p.video_id_hash_short, hash_short("dQw4w9WgXcQ"));
-    assert_eq!(p.error_summary, "yt-dlp failed for <url> as <user>");
+    assert_eq!(
+        report_payload.video_id_hash_short,
+        hash_short("dQw4w9WgXcQ")
+    );
+    assert_eq!(
+        report_payload.error_summary,
+        "yt-dlp failed for <url> as <user>"
+    );
     let long = "x ".repeat(MAX_SUMMARY_CHARS);
-    let p = r
+    let report_payload = reporter
         .build(
             &ResolveRequest {
                 player: None,
@@ -183,22 +192,25 @@ fn build_hashes_the_url_and_scrubs_the_summary() {
             Some(&long),
         )
         .unwrap_or_else(|| panic!("no payload"));
-    assert_eq!(p.player, "avpro");
-    assert_eq!(p.error_summary.chars().count(), MAX_SUMMARY_CHARS);
+    assert_eq!(report_payload.player, "avpro");
+    assert_eq!(
+        report_payload.error_summary.chars().count(),
+        MAX_SUMMARY_CHARS
+    );
     let bad = ResolveRequest {
         url: "not a url".to_owned(),
         ..yt_request()
     };
-    assert!(r.build(&bad, "Unknown", None).is_none());
+    assert!(reporter.build(&bad, "Unknown", None).is_none());
 }
 
 #[test]
 fn report_fallback_posts_once_for_a_reportable_reason() {
     let (post, sent) = recording_post(200);
-    let (r, _) = reporter(true, post);
-    let r = Arc::new(r);
-    r.report_fallback(&yt_request(), fallback::DISCOVERY_IN_PROGRESS, None);
-    r.report_fallback(
+    let (reporter, _) = reporter(true, post);
+    let reporter = Arc::new(reporter);
+    reporter.report_fallback(&yt_request(), fallback::DISCOVERY_IN_PROGRESS, None);
+    reporter.report_fallback(
         &ResolveRequest {
             url: String::new(),
             ..yt_request()
@@ -206,11 +218,14 @@ fn report_fallback_posts_once_for_a_reportable_reason() {
         fallback::ALL_CONFIGS_FAILED,
         None,
     );
-    r.report_fallback(&yt_request(), fallback::ALL_CONFIGS_FAILED, Some("boom"));
+    reporter.report_fallback(&yt_request(), fallback::ALL_CONFIGS_FAILED, Some("boom"));
     wait_for(&sent, 1);
-    r.report_fallback(&yt_request(), fallback::ALL_CONFIGS_FAILED, Some("again"));
+    reporter.report_fallback(&yt_request(), fallback::ALL_CONFIGS_FAILED, Some("again"));
     std::thread::sleep(Duration::from_millis(100));
-    let got = sent.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let got = sent
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
     assert_eq!(got.len(), 1);
     assert_eq!(got[0].error_summary, "boom");
 }
@@ -223,10 +238,10 @@ fn disabled_reporter_never_posts() {
         seen.fetch_add(1, Ordering::SeqCst);
         Ok(200)
     });
-    let (r, _) = reporter(false, post);
-    let r = Arc::new(r);
-    assert!(!r.enabled());
-    r.report_fallback(&yt_request(), fallback::ALL_CONFIGS_FAILED, None);
+    let (reporter, _) = reporter(false, post);
+    let reporter = Arc::new(reporter);
+    assert!(!reporter.enabled());
+    reporter.report_fallback(&yt_request(), fallback::ALL_CONFIGS_FAILED, None);
     std::thread::sleep(Duration::from_millis(100));
     assert_eq!(calls.load(Ordering::SeqCst), 0);
 }

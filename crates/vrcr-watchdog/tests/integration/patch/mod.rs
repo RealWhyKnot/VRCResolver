@@ -26,42 +26,44 @@ fn bundled_len() -> usize {
 
 fn non_pe(len: usize) -> Vec<u8> {
     (0..len)
-        .map(|i| u8::try_from((i * 7 + 1) & 0xFF).expect("masked fixture value fits one byte"))
+        .map(|index| {
+            u8::try_from((index * 7 + 1) & 0xFF).expect("masked fixture value fits one byte")
+        })
         .collect()
 }
 
 fn skeleton(len: usize) -> Vec<u8> {
-    let mut d = non_pe(len);
-    d[PE_OFFSET..DIRECTORIES + 16 * 8].fill(0);
-    d[0] = b'M';
-    d[1] = b'Z';
-    d[0x3C..0x40].copy_from_slice(&u32::try_from(PE_OFFSET).unwrap_or(0).to_le_bytes());
-    d[PE_OFFSET..PE_OFFSET + 4].copy_from_slice(b"PE\0\0");
-    d[PE_OFFSET + 24..PE_OFFSET + 26].copy_from_slice(&0x20Bu16.to_le_bytes());
-    d
+    let mut bytes = non_pe(len);
+    bytes[PE_OFFSET..DIRECTORIES + 16 * 8].fill(0);
+    bytes[0] = b'M';
+    bytes[1] = b'Z';
+    bytes[0x3C..0x40].copy_from_slice(&u32::try_from(PE_OFFSET).unwrap_or(0).to_le_bytes());
+    bytes[PE_OFFSET..PE_OFFSET + 4].copy_from_slice(b"PE\0\0");
+    bytes[PE_OFFSET + 24..PE_OFFSET + 26].copy_from_slice(&0x20Bu16.to_le_bytes());
+    bytes
 }
 
 fn signed(len: usize, cert: usize) -> Vec<u8> {
-    let mut d = skeleton(len);
+    let mut bytes = skeleton(len);
     let start = u32::try_from(len - cert).unwrap_or(0);
-    d[DIRECTORIES + 32..DIRECTORIES + 36].copy_from_slice(&start.to_le_bytes());
-    d[DIRECTORIES + 36..DIRECTORIES + 40]
+    bytes[DIRECTORIES + 32..DIRECTORIES + 36].copy_from_slice(&start.to_le_bytes());
+    bytes[DIRECTORIES + 36..DIRECTORIES + 40]
         .copy_from_slice(&u32::try_from(cert).unwrap_or(0).to_le_bytes());
-    d
+    bytes
 }
 
 fn unsigned_with_cookie(len: usize) -> Vec<u8> {
-    let mut d = skeleton(len);
+    let mut bytes = skeleton(len);
     let cookie = wrapper_identity::PYINSTALLER_COOKIE;
     let at = len - cookie.len() - COOKIE_TRAILER;
-    d[at..at + cookie.len()].copy_from_slice(cookie);
-    d[at + cookie.len()..].fill(0);
-    d
+    bytes[at..at + cookie.len()].copy_from_slice(cookie);
+    bytes[at + cookie.len()..].fill(0);
+    bytes
 }
 
-fn cut(mut d: Vec<u8>, n: usize) -> Vec<u8> {
-    d.truncate(d.len() - n);
-    d
+fn cut(mut bytes: Vec<u8>, count: usize) -> Vec<u8> {
+    bytes.truncate(bytes.len() - count);
+    bytes
 }
 
 fn vrc_bundled() -> Vec<u8> {
@@ -69,20 +71,20 @@ fn vrc_bundled() -> Vec<u8> {
 }
 
 fn wrapper_bytes() -> Vec<u8> {
-    let mut d: Vec<u8> = (0..8192)
-        .map(|i| u8::try_from((i * 31) & 0xFF).expect("masked fixture value fits one byte"))
+    let mut bytes: Vec<u8> = (0..8192)
+        .map(|index| u8::try_from((index * 31) & 0xFF).expect("masked fixture value fits one byte"))
         .collect();
     let marker = wrapper_identity::marker();
-    d[256..256 + marker.len()].copy_from_slice(&marker);
-    d
+    bytes[256..256 + marker.len()].copy_from_slice(&marker);
+    bytes
 }
 
-fn read(p: &Path) -> Vec<u8> {
-    fs::read(p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
+fn read(path: &Path) -> Vec<u8> {
+    fs::read(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
 
-fn write(p: &Path, bytes: &[u8]) {
-    fs::write(p, bytes).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+fn write(path: &Path, bytes: &[u8]) {
+    fs::write(path, bytes).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
 }
 
 struct Rig {
@@ -98,12 +100,12 @@ struct Rig {
 
 impl Rig {
     fn new() -> Rig {
-        let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+        let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
         let install = dir.path().join("install");
         let tools = dir.path().join("vrc-tools");
         let state = dir.path().join("state");
-        fs::create_dir_all(install.join("tools")).unwrap_or_else(|e| panic!("{e}"));
-        fs::create_dir_all(&tools).unwrap_or_else(|e| panic!("{e}"));
+        fs::create_dir_all(install.join("tools")).unwrap_or_else(|error| panic!("{error}"));
+        fs::create_dir_all(&tools).unwrap_or_else(|error| panic!("{error}"));
         Rig {
             wrapper: install.join("tools").join("yt-dlp.exe"),
             target: tools.join("yt-dlp.exe"),
@@ -147,10 +149,10 @@ impl Rig {
 
     fn entries(&self) -> Vec<String> {
         let mut names: Vec<String> = fs::read_dir(&self.tools)
-            .unwrap_or_else(|e| panic!("{e}"))
+            .unwrap_or_else(|error| panic!("{error}"))
             .flatten()
-            .filter(|e| e.path().is_file())
-            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|entry| entry.path().is_file())
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
             .collect();
         names.sort();
         names
@@ -165,20 +167,20 @@ impl Rig {
     }
 
     fn snapshot(&self) -> Vec<(String, u64, SystemTime)> {
-        let mut v: Vec<(String, u64, SystemTime)> = fs::read_dir(&self.tools)
-            .unwrap_or_else(|e| panic!("{e}"))
+        let mut items: Vec<(String, u64, SystemTime)> = fs::read_dir(&self.tools)
+            .unwrap_or_else(|error| panic!("{error}"))
             .flatten()
-            .map(|e| {
-                let m = e.metadata().unwrap_or_else(|e| panic!("{e}"));
+            .map(|entry| {
+                let metadata = entry.metadata().unwrap_or_else(|error| panic!("{error}"));
                 (
-                    e.file_name().to_string_lossy().into_owned(),
-                    m.len(),
-                    m.modified().unwrap_or(UNIX_EPOCH),
+                    entry.file_name().to_string_lossy().into_owned(),
+                    metadata.len(),
+                    metadata.modified().unwrap_or(UNIX_EPOCH),
                 )
             })
             .collect();
-        v.sort();
-        v
+        items.sort();
+        items
     }
 }
 

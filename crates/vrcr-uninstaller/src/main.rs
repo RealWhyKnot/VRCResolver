@@ -15,7 +15,7 @@ use vrcr_uninstaller::flow::{self, Host};
 use vrcr_uninstaller::{SETTLE, WATCHDOG_PROCESSES, state_roots};
 
 const VERSION: &str = match option_env!("VRCR_VERSION") {
-    Some(v) => v,
+    Some(value) => value,
     None => env!("CARGO_PKG_VERSION"),
 };
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
@@ -129,13 +129,13 @@ impl Host for RealHost {
             return Ok(());
         }
         let key = win::HkcuKey::create(wininet::KEY_PATH)
-            .map_err(|e| format!("open WinINet registry key: {e}"))?;
+            .map_err(|error| format!("open WinINet registry key: {error}"))?;
         let mut store = win::RegDword {
             key: &key,
             name: wininet::VALUE_NAME,
         };
         wininet::restore(Some(&mut store), &marker, &mut |line| self.say(&line))
-            .map_err(|e| format!("restore WinINet settings: {e}"))
+            .map_err(|error| format!("restore WinINet settings: {error}"))
     }
 
     fn close_log(&self) {
@@ -148,7 +148,7 @@ impl Host for RealHost {
         }
         std::fs::remove_dir_all(dir)
             .map(|()| true)
-            .map_err(|e| format!("remove installation directory: {e}"))
+            .map_err(|error| format!("remove installation directory: {error}"))
     }
 
     fn remove_file(&self, path: &Path) -> Result<bool, String> {
@@ -157,7 +157,7 @@ impl Host for RealHost {
         }
         std::fs::remove_file(path)
             .map(|()| true)
-            .map_err(|e| format!("remove installation file: {e}"))
+            .map_err(|error| format!("remove installation file: {error}"))
     }
 
     fn remove_empty_dir(&self, dir: &Path) -> bool {
@@ -185,7 +185,7 @@ impl Host for RealHost {
             .current_dir(cwd)
             .spawn()
             .map(drop)
-            .map_err(|e| format!("could not start cmd.exe: {e}"))
+            .map_err(|error| format!("could not start cmd.exe: {error}"))
     }
 }
 

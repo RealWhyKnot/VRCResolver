@@ -92,20 +92,20 @@ fn a_live_watchdog_we_cannot_inspect_blocks_the_uninstall() {
 #[test]
 fn unclosable_watchdog_stops_before_touching_anything() {
     let inst = install(true);
-    let mut f = Fake::new();
-    f.pids = vec![11];
-    f.images = HashMap::from([(11, Some(inst.path.join("vrcresolver.exe")))]);
-    f.stop_ok = false;
-    assert_eq!(flow::run(&f, &inst.exe, &roots()), EXIT_ERRORS);
-    assert_eq!(f.events(), vec!["stop 11".to_owned()]);
+    let mut fake = Fake::new();
+    fake.pids = vec![11];
+    fake.images = HashMap::from([(11, Some(inst.path.join("vrcresolver.exe")))]);
+    fake.stop_ok = false;
+    assert_eq!(flow::run(&fake, &inst.exe, &roots()), EXIT_ERRORS);
+    assert_eq!(fake.events(), vec!["stop 11".to_owned()]);
     assert!(
-        f.errs()
+        fake.errs()
             .starts_with("[uninstall] close-watchdog ERROR 1 VRCResolver watchdog"),
         "{}",
-        f.errs()
+        fake.errs()
     );
     assert_eq!(
-        f.out.borrow().last().map(String::as_str),
+        fake.out.borrow().last().map(String::as_str),
         Some("Uninstall stopped at close-watchdog -- see the message above.")
     );
 }
@@ -113,30 +113,32 @@ fn unclosable_watchdog_stops_before_touching_anything() {
 #[test]
 fn other_installs_are_left_running() {
     let inst = install(true);
-    let mut f = Fake::new();
-    f.pids = vec![5];
-    f.images = HashMap::from([(5, Some(PathBuf::from(r"Z:\elsewhere\vrcresolver.exe")))]);
-    assert_eq!(flow::run(&f, &inst.exe, &roots()), EXIT_OK);
+    let mut fake = Fake::new();
+    fake.pids = vec![5];
+    fake.images = HashMap::from([(5, Some(PathBuf::from(r"Z:\elsewhere\vrcresolver.exe")))]);
+    assert_eq!(flow::run(&fake, &inst.exe, &roots()), EXIT_OK);
     assert!(
-        !f.events()
+        !fake
+            .events()
             .iter()
-            .any(|e| e.starts_with("stop") || e == "settle")
+            .any(|text| text.starts_with("stop") || text == "settle")
     );
-    assert!(f.out().contains("skipped_other_installs=1"));
+    assert!(fake.out().contains("skipped_other_installs=1"));
 }
 
 #[test]
 fn missing_watchdog_exe_skips_both_elevated_steps() {
     let inst = install(false);
-    let mut f = Fake::new();
-    f.hosts_entry = true;
-    assert_eq!(flow::run(&f, &inst.exe, &roots()), EXIT_OK);
+    let mut fake = Fake::new();
+    fake.hosts_entry = true;
+    assert_eq!(flow::run(&fake, &inst.exe, &roots()), EXIT_OK);
     assert!(
-        !f.events()
+        !fake
+            .events()
             .iter()
-            .any(|e| e.starts_with("elevate") || e.starts_with("check"))
+            .any(|text| text.starts_with("elevate") || text.starts_with("check"))
     );
-    let out = f.out();
+    let out = fake.out();
     assert!(out.contains(
         "[uninstall] remove-hosts skipped: watchdog exe missing (can't re-exec elevated)"
     ));

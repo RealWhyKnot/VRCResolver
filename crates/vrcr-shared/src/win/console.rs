@@ -19,42 +19,42 @@ use super::{CTRL_HANDLER, CtrlHandler, KeyEvent, QUICK_EDIT_MODE, ctrl_event, wi
 
 fn std_handle(which: u32) -> Option<HANDLE> {
     // SAFETY: GetStdHandle takes a scalar selector and returns a borrowed handle or failure sentinel.
-    let h = unsafe { GetStdHandle(which) };
-    (!h.is_null() && h != INVALID_HANDLE_VALUE).then_some(h)
+    let handle = unsafe { GetStdHandle(which) };
+    (!handle.is_null() && handle != INVALID_HANDLE_VALUE).then_some(handle)
 }
 
-fn mode_of(h: HANDLE) -> Option<u32> {
+fn mode_of(handle: HANDLE) -> Option<u32> {
     let mut mode = 0u32;
     // SAFETY: h is a checked standard handle and mode is a live writable u32.
-    (unsafe { GetConsoleMode(h, &mut mode) } != 0).then_some(mode)
+    (unsafe { GetConsoleMode(handle, &mut mode) } != 0).then_some(mode)
 }
 
 pub fn enable_vt_output() -> bool {
-    let Some(h) = std_handle(STD_OUTPUT_HANDLE) else {
+    let Some(handle) = std_handle(STD_OUTPUT_HANDLE) else {
         return false;
     };
-    let Some(mode) = mode_of(h) else {
+    let Some(mode) = mode_of(handle) else {
         return false;
     };
     if mode & ENABLE_VIRTUAL_TERMINAL_PROCESSING != 0 {
         return true;
     }
     // SAFETY: h is a checked console handle and mode only adds the documented output flag.
-    unsafe { SetConsoleMode(h, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING) != 0 }
+    unsafe { SetConsoleMode(handle, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING) != 0 }
 }
 
 pub fn disable_quick_edit() -> &'static str {
-    let Some(h) = std_handle(STD_INPUT_HANDLE) else {
+    let Some(handle) = std_handle(STD_INPUT_HANDLE) else {
         return "unavailable";
     };
-    let Some(mode) = mode_of(h) else {
+    let Some(mode) = mode_of(handle) else {
         return "unavailable";
     };
     if mode & QUICK_EDIT_MODE == 0 {
         return "already_off";
     }
     // SAFETY: h is a checked console handle and the mode preserves all unrelated flags.
-    if unsafe { SetConsoleMode(h, without_quick_edit(mode)) } != 0 {
+    if unsafe { SetConsoleMode(handle, without_quick_edit(mode)) } != 0 {
         "disabled"
     } else {
         "failed"
@@ -62,15 +62,15 @@ pub fn disable_quick_edit() -> &'static str {
 }
 
 pub fn console_width() -> Option<usize> {
-    let h = std_handle(STD_OUTPUT_HANDLE)?;
+    let handle = std_handle(STD_OUTPUT_HANDLE)?;
     // SAFETY: CONSOLE_SCREEN_BUFFER_INFO contains only integer fields, valid when zeroed.
     let mut info = unsafe { std::mem::zeroed::<CONSOLE_SCREEN_BUFFER_INFO>() };
     // SAFETY: h is a checked standard handle and info is a live writable buffer of the required type.
-    if unsafe { GetConsoleScreenBufferInfo(h, &mut info) } == 0 {
+    if unsafe { GetConsoleScreenBufferInfo(handle, &mut info) } == 0 {
         return None;
     }
     let width = i32::from(info.srWindow.Right) - i32::from(info.srWindow.Left) + 1;
-    usize::try_from(width).ok().filter(|w| *w > 0)
+    usize::try_from(width).ok().filter(|width| *width > 0)
 }
 
 pub struct KeyReader {
@@ -153,12 +153,12 @@ impl NamedMutex {
         // SAFETY: wide is a live NUL-terminated name and null security attributes request the default descriptor.
         let handle = unsafe { CreateMutexW(std::ptr::null(), 0, wide.as_ptr()) };
         if handle.is_null() {
-            let e = io::Error::last_os_error();
+            let error = io::Error::last_os_error();
             return Err(
-                if e.raw_os_error() == i32::try_from(ERROR_ACCESS_DENIED).ok() {
+                if error.raw_os_error() == i32::try_from(ERROR_ACCESS_DENIED).ok() {
                     MutexError::AccessDenied
                 } else {
-                    MutexError::Other(e)
+                    MutexError::Other(error)
                 },
             );
         }
@@ -171,8 +171,8 @@ impl NamedMutex {
     pub fn try_acquire(&mut self) -> bool {
         if !self.owned {
             // SAFETY: self owns a non-null mutex handle returned by CreateMutexW.
-            let r = unsafe { WaitForSingleObject(self.handle, 0) };
-            self.owned = r == WAIT_OBJECT_0 || r == WAIT_ABANDONED;
+            let code = unsafe { WaitForSingleObject(self.handle, 0) };
+            self.owned = code == WAIT_OBJECT_0 || code == WAIT_ABANDONED;
         }
         self.owned
     }

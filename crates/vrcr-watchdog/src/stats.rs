@@ -52,7 +52,11 @@ impl Activity {
 }
 
 fn within(at: Option<SystemTime>, now: SystemTime, window: Duration) -> bool {
-    at.is_some_and(|t| now.duration_since(t).map(|d| d <= window).unwrap_or(true))
+    at.is_some_and(|time| {
+        now.duration_since(time)
+            .map(|duration| duration <= window)
+            .unwrap_or(true)
+    })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -107,8 +111,9 @@ impl Stats {
     }
 
     pub fn record_bytes_estimate(&self, bytes: i64) {
-        if let Ok(b) = u64::try_from(bytes) {
-            self.bytes_estimate_total.fetch_add(b, Ordering::Relaxed);
+        if let Ok(byte_count) = u64::try_from(bytes) {
+            self.bytes_estimate_total
+                .fetch_add(byte_count, Ordering::Relaxed);
         }
     }
 
@@ -135,13 +140,16 @@ impl Stats {
         let since = now.duration_since(UNIX_EPOCH).unwrap_or_default();
         let second = since.as_secs();
         {
-            let mut b = self.bandwidth.lock().unwrap_or_else(|e| e.into_inner());
-            let slot = &mut b[bucket(second)];
+            let mut guard = self
+                .bandwidth
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let slot = &mut guard[bucket(second)];
             if slot.0 != second {
                 *slot = (second, 0);
             }
             slot.1 = slot.1.saturating_add(bytes);
-            drop(b);
+            drop(guard);
         }
         let ms = u64::try_from(since.as_millis()).unwrap_or(u64::MAX).max(1);
         self.last_relay_ms.store(ms, Ordering::Relaxed);
@@ -151,7 +159,7 @@ impl Stats {
     }
 
     pub fn activity(&self) -> Activity {
-        let get = |a: &AtomicU64| a.load(Ordering::Relaxed);
+        let get = |counter: &AtomicU64| counter.load(Ordering::Relaxed);
         Activity {
             resolves_total: get(&self.resolves_total),
             resolves_via_lh_yt: get(&self.resolves_via_lh_yt),
@@ -170,13 +178,17 @@ impl Stats {
     pub fn bandwidth(&self, now: SystemTime, seconds: usize) -> Bandwidth {
         let seconds = seconds.clamp(1, BANDWIDTH_BUCKETS);
         let now_second = now.duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
-        let b = self.bandwidth.lock().unwrap_or_else(|e| e.into_inner());
+        let guard = self
+            .bandwidth
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let history: Vec<u64> = (0..seconds)
-            .map(|i| {
-                let second = now_second
-                    .saturating_sub(u64::try_from(seconds - 1 - i).expect("bucket age fits u64"));
-                let (s, bytes) = b[bucket(second)];
-                if s == second { bytes } else { 0 }
+            .map(|index| {
+                let second = now_second.saturating_sub(
+                    u64::try_from(seconds - 1 - index).expect("bucket age fits u64"),
+                );
+                let (seconds, bytes) = guard[bucket(second)];
+                if seconds == second { bytes } else { 0 }
             })
             .collect();
         Bandwidth {
@@ -220,11 +232,11 @@ pub struct Series {
 
 impl Series {
     pub fn push(&mut self, ms: i64) {
-        let v = u32::try_from(ms.max(0)).unwrap_or(u32::MAX);
+        let number = u32::try_from(ms.max(0)).unwrap_or(u32::MAX);
         self.count += 1;
-        self.max = self.max.max(v);
+        self.max = self.max.max(number);
         if self.samples.len() < PERF_SAMPLE_CAP {
-            self.samples.push(v);
+            self.samples.push(number);
         }
     }
 
@@ -233,9 +245,9 @@ impl Series {
             return None;
         }
         self.samples.sort_unstable();
-        let rank = |p: usize| {
-            let n = self.samples.len();
-            self.samples[(p * n).div_ceil(100).clamp(1, n) - 1]
+        let rank = |position: usize| {
+            let count = self.samples.len();
+            self.samples[(position * count).div_ceil(100).clamp(1, count) - 1]
         };
         Some(Spread {
             count: self.count,
@@ -296,19 +308,19 @@ impl PerfWindow {
         if !self.enabled() {
             return;
         }
-        let mut w = self.lock();
-        w.relay_requests += 1;
-        w.relay_bytes = w.relay_bytes.saturating_add(bytes);
+        let mut guard = self.lock();
+        guard.relay_requests += 1;
+        guard.relay_bytes = guard.relay_bytes.saturating_add(bytes);
         if failed {
-            w.relay_errors += 1;
+            guard.relay_errors += 1;
             return;
         }
         match kind {
             RelayKind::Segment => {
-                w.segment_header.push(header_ms);
-                w.segment_total.push(total_ms);
+                guard.segment_header.push(header_ms);
+                guard.segment_total.push(total_ms);
             }
-            RelayKind::Manifest => w.manifest_total.push(total_ms),
+            RelayKind::Manifest => guard.manifest_total.push(total_ms),
             RelayKind::Other => {}
         }
     }
@@ -317,15 +329,15 @@ impl PerfWindow {
         if !self.enabled() {
             return;
         }
-        let mut w = self.lock();
-        w.resolves += 1;
+        let mut guard = self.lock();
+        guard.resolves += 1;
         match status {
-            ResolveStatus::Resolved if via_cache => w.resolves_cached += 1,
-            ResolveStatus::Resolved => w
+            ResolveStatus::Resolved if via_cache => guard.resolves_cached += 1,
+            ResolveStatus::Resolved => guard
                 .resolve_ms
                 .push(i64::try_from(elapsed.as_millis()).unwrap_or(i64::MAX)),
-            ResolveStatus::Fallback | ResolveStatus::Local => w.resolves_fallback += 1,
-            ResolveStatus::Failed | ResolveStatus::Unexpected => w.resolves_failed += 1,
+            ResolveStatus::Fallback | ResolveStatus::Local => guard.resolves_fallback += 1,
+            ResolveStatus::Failed | ResolveStatus::Unexpected => guard.resolves_failed += 1,
         }
     }
 
@@ -359,6 +371,8 @@ impl PerfWindow {
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, PerfSnapshot> {
-        self.window.lock().unwrap_or_else(|e| e.into_inner())
+        self.window
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 }

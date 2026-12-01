@@ -8,7 +8,7 @@ const ZIP_PREFIXES: [&str; 2] = ["vrcresolver-", "wkvrcproxy-"];
 
 pub fn is_stale_extract_dir(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
-    DIR_PREFIXES.iter().any(|p| lower.starts_with(p))
+    DIR_PREFIXES.iter().any(|part| lower.starts_with(part))
 }
 
 pub fn is_stale_zip(name: &str) -> bool {
@@ -16,7 +16,7 @@ pub fn is_stale_zip(name: &str) -> bool {
     lower.ends_with(".zip")
         && ZIP_PREFIXES
             .iter()
-            .any(|p| lower.starts_with(p) && lower.len() >= p.len() + 4)
+            .any(|part| lower.starts_with(part) && lower.len() >= part.len() + 4)
 }
 
 pub fn sweep(temp_dir: &Path, now: SystemTime) -> usize {
@@ -32,7 +32,7 @@ pub fn sweep(temp_dir: &Path, now: SystemTime) -> usize {
         let Ok(meta) = entry.metadata() else {
             continue;
         };
-        if !meta.modified().is_ok_and(|m| m < cutoff) {
+        if !meta.modified().is_ok_and(|time| time < cutoff) {
             continue;
         }
         let path = entry.path();

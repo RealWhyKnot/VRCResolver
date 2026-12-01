@@ -14,7 +14,7 @@ pub fn fresh_id() -> String {
 }
 
 pub fn parse_simple_guid(text: &str) -> Option<String> {
-    (text.len() == 32 && text.bytes().all(|b| b.is_ascii_hexdigit()))
+    (text.len() == 32 && text.bytes().all(|byte| byte.is_ascii_hexdigit()))
         .then(|| text.to_ascii_lowercase())
 }
 
@@ -27,7 +27,7 @@ pub fn load_or_create_with(path: &Path, wait: &mut dyn FnMut(Duration)) -> Strin
         match read_existing(path) {
             Ok(Some(id)) => return id,
             Ok(None) => break,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => break,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => break,
             Err(_) if attempt < READ_RETRIES => wait(READ_RETRY_DELAY),
             Err(_) => return fresh_id(),
         }

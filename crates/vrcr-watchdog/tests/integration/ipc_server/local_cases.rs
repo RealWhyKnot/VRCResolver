@@ -42,7 +42,7 @@ impl local::Step for FakeStep {
         self.calls.fetch_add(1, Ordering::SeqCst);
         self.heights
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
             .push(ask.max_height);
         Box::pin(async move {
             match self.answer {
@@ -91,20 +91,20 @@ async fn a_server_fallback_is_answered_locally() {
             move |_, reason| {
                 reported
                     .lock()
-                    .unwrap_or_else(|e| e.into_inner())
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
                     .push(reason.to_owned());
             }
         })
         .build();
-    let v = ask(&ipc, &yt("avpro", "")).await;
-    assert_eq!(v["action"], action::RESOLVED);
-    assert_eq!(v["id"], "x1");
-    assert_eq!(v["url"], LOCAL_MEDIA);
-    assert_eq!(v["engine"], local::ENGINE);
-    assert_eq!(v["protocol"], "hls");
-    assert_eq!(v["video_codec"], "h264");
-    assert_eq!(v["audio_codec"], "aac");
-    assert_eq!(v["resolved_height"], 1080);
+    let value = ask(&ipc, &yt("avpro", "")).await;
+    assert_eq!(value["action"], action::RESOLVED);
+    assert_eq!(value["id"], "x1");
+    assert_eq!(value["url"], LOCAL_MEDIA);
+    assert_eq!(value["engine"], local::ENGINE);
+    assert_eq!(value["protocol"], "hls");
+    assert_eq!(value["video_codec"], "h264");
+    assert_eq!(value["audio_codec"], "aac");
+    assert_eq!(value["resolved_height"], 1080);
     assert_eq!(step.calls(), 1);
     let text = output.text();
     assert_eq!(text.matches("Playing").count(), 1);
@@ -115,7 +115,9 @@ async fn a_server_fallback_is_answered_locally() {
             .contains("all_configs_failed -- The video is private.")
     );
     assert_eq!(
-        *reported.lock().unwrap_or_else(|e| e.into_inner()),
+        *reported
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()),
         Vec::<String>::new()
     );
 }
@@ -124,8 +126,8 @@ async fn a_server_fallback_is_answered_locally() {
 async fn a_server_answer_never_reaches_the_local_step() {
     let mesh = FakeMesh::connected(vec![resolved_step()]);
     let step = FakeStep::new(Answer::Plays);
-    let v = ask(&with_step(&mesh, &step), &yt("avpro", "")).await;
-    assert_eq!(v["url"], MESH_MEDIA);
+    let value = ask(&with_step(&mesh, &step), &yt("avpro", "")).await;
+    assert_eq!(value["url"], MESH_MEDIA);
     assert_eq!(step.calls(), 0);
 }
 
@@ -146,9 +148,9 @@ async fn a_hung_local_step_gives_way_to_the_fallback_inside_its_budget() {
     let mesh = FakeMesh::connected(vec![fallback_step(fallback::ALL_CONFIGS_FAILED)]);
     let step = FakeStep::new(Answer::Hangs);
     let started = Instant::now();
-    let v = ask(&with_step(&mesh, &step), &yt("avpro", "")).await;
-    assert_eq!(v["action"], action::FALLBACK_NATIVE);
-    assert_eq!(reason(&v), fallback::ALL_CONFIGS_FAILED);
+    let value = ask(&with_step(&mesh, &step), &yt("avpro", "")).await;
+    assert_eq!(value["action"], action::FALLBACK_NATIVE);
+    assert_eq!(reason(&value), fallback::ALL_CONFIGS_FAILED);
     assert_eq!(started.elapsed(), local::MAX_BUDGET);
 }
 
@@ -172,16 +174,16 @@ async fn unity_and_other_sites_skip_the_local_step() {
 async fn a_mesh_error_is_answered_locally() {
     let mesh = FakeMesh::connected(vec![Step::Fail]);
     let step = FakeStep::new(Answer::Plays);
-    let v = ask(&with_step(&mesh, &step), &yt("avpro", "")).await;
-    assert_eq!(v["url"], LOCAL_MEDIA);
+    let value = ask(&with_step(&mesh, &step), &yt("avpro", "")).await;
+    assert_eq!(value["url"], LOCAL_MEDIA);
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_spent_deadline_goes_straight_to_the_fallback() {
     let mesh = FakeMesh::always(Step::Hang);
     let step = FakeStep::new(Answer::Plays);
-    let v = ask(&with_step(&mesh, &step), &yt("avpro", "")).await;
-    assert_eq!(reason(&v), fallback::CLIENT_DEADLINE_EXCEEDED);
+    let value = ask(&with_step(&mesh, &step), &yt("avpro", "")).await;
+    assert_eq!(reason(&value), fallback::CLIENT_DEADLINE_EXCEEDED);
     assert_eq!(step.calls(), 0);
 }
 
@@ -189,12 +191,12 @@ async fn a_spent_deadline_goes_straight_to_the_fallback() {
 async fn a_short_wrapper_deadline_skips_the_local_step() {
     let mesh = FakeMesh::connected(vec![fallback_step(fallback::ALL_CONFIGS_FAILED)]);
     let step = FakeStep::new(Answer::Plays);
-    let v = ask(
+    let value = ask(
         &with_step(&mesh, &step),
         &yt("avpro", ",\"wrapper_deadline_ms\":1200"),
     )
     .await;
-    assert_eq!(reason(&v), fallback::ALL_CONFIGS_FAILED);
+    assert_eq!(reason(&value), fallback::ALL_CONFIGS_FAILED);
     assert_eq!(step.calls(), 0);
 }
 
@@ -243,7 +245,7 @@ async fn a_failed_load_sends_the_next_attempt_to_the_game_resolver() {
 
 #[tokio::test(start_paused = true)]
 async fn local_answers_are_not_cached() {
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let mesh = FakeMesh::always(fallback_step(fallback::ALL_CONFIGS_FAILED));
     let step = FakeStep::new(Answer::Plays);
     let ipc = Ipc::builder(Arc::clone(&mesh), Ux::sink(), Log::disabled())
@@ -262,7 +264,10 @@ async fn the_local_step_gets_the_capped_height() {
     let step = FakeStep::new(Answer::Plays);
     ask(&with_step(&mesh, &step), &yt("avpro", ",\"maxHeight\":720")).await;
     assert_eq!(
-        *step.heights.lock().unwrap_or_else(|e| e.into_inner()),
+        *step
+            .heights
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()),
         vec![Some(720)]
     );
 }

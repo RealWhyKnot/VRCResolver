@@ -35,9 +35,9 @@ fn describe_connect_failure_names_the_phase() {
             "connect to vrcresolver.com failed after 8000 ms during upgrade (dns 3 ms, tcp 40 ms): handshake_error",
         ),
     ];
-    for (p, cause, want) in cases {
+    for (probe, cause, want) in cases {
         assert_eq!(
-            describe_connect_failure("vrcresolver.com", 8000, &p, cause),
+            describe_connect_failure("vrcresolver.com", 8000, &probe, cause),
             want
         );
     }
@@ -164,34 +164,38 @@ fn replace_ignore_ascii_case_replaces_every_match() {
 #[test]
 fn youtube_ids_are_found_in_the_usual_shapes() {
     let (post, _) = recording_post(200);
-    let (r, _) = reporter(true, post);
+    let (reporter, _) = reporter(true, post);
     for url in [
         "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
         "https://youtu.be/dQw4w9WgXcQ?t=3",
         "https://www.youtube.com/embed/dQw4w9WgXcQ",
         "https://www.youtube.com/live/dQw4w9WgXcQ",
     ] {
-        assert_eq!(r.youtube_id(url).as_deref(), Some("dQw4w9WgXcQ"), "{url}");
+        assert_eq!(
+            reporter.youtube_id(url).as_deref(),
+            Some("dQw4w9WgXcQ"),
+            "{url}"
+        );
     }
-    assert_eq!(r.youtube_id("https://twitch.tv/x"), None);
+    assert_eq!(reporter.youtube_id("https://twitch.tv/x"), None);
 }
 
 #[test]
 fn rejected_and_failed_posts_are_warned_about() {
     let (post, _) = recording_post(429);
-    let (r, out) = reporter(true, post);
-    let payload = r
+    let (rejected, out) = reporter(true, post);
+    let payload = rejected
         .build(&yt_request(), "Unknown", None)
         .unwrap_or_else(|| panic!("no payload"));
-    r.send(&payload);
+    rejected.send(&payload);
     assert!(
         out.logs().contains("server rejected report: 429"),
         "{}",
         out.logs()
     );
     let failing: Post = Arc::new(|_: &ReportPayload| Err("dns failure".to_owned()));
-    let (r, out) = reporter(true, failing);
-    r.send(&payload);
+    let (failed, out) = reporter(true, failing);
+    failed.send(&payload);
     assert!(
         out.logs().contains("post failed: dns failure"),
         "{}",

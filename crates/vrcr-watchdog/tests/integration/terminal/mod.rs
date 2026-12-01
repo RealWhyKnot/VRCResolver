@@ -33,7 +33,7 @@ fn fixed_now() -> SystemTime {
 }
 
 fn tmp() -> TempDir {
-    TempDir::new().unwrap_or_else(|e| panic!("{e}"))
+    TempDir::new().unwrap_or_else(|error| panic!("{error}"))
 }
 
 fn idle() -> Activity {
@@ -107,7 +107,9 @@ fn harness_styled(width: Option<usize>, style: vrcr_shared::console::Style) -> H
         }),
         update_check: Arc::new(move || {
             check_counter.fetch_add(1, Ordering::SeqCst);
-            *check_result.lock().unwrap_or_else(|e| e.into_inner())
+            *check_result
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
         }),
         width: width_fn,
         animations_available: false,
@@ -132,8 +134,8 @@ fn harness() -> Harness {
 
 impl Harness {
     fn typed(&self, text: &str) {
-        for c in text.chars() {
-            self.core.handle_key(Key::Char(c));
+        for character in text.chars() {
+            self.core.handle_key(Key::Char(character));
         }
     }
 

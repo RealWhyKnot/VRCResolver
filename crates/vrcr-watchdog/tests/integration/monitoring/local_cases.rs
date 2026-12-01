@@ -49,96 +49,96 @@ impl LocalRig {
 
 #[test]
 fn a_failed_local_load_sends_the_next_try_to_the_stock_resolver() {
-    let mut r = LocalRig::new();
-    assert!(!r.prefers_og());
-    r.fail();
-    assert!(r.prefers_og());
-    assert!(!r.plays.is_resting());
-    let text = r.rig.out.logs();
+    let mut rig = LocalRig::new();
+    assert!(!rig.prefers_og());
+    rig.fail();
+    assert!(rig.prefers_og());
+    assert!(!rig.plays.is_resting());
+    let text = rig.rig.out.logs();
     assert!(text.contains("load_failure ms=2000 url="), "{text}");
     assert!(text.contains(" og_hint=armed"), "{text}");
 }
 
 #[test]
 fn a_stalled_local_load_sends_the_next_try_to_the_stock_resolver() {
-    let mut r = LocalRig::new();
-    r.open();
-    r.rig.tick(&mut r.monitor, secs(300));
-    assert!(r.prefers_og());
-    let text = r.rig.out.logs();
+    let mut rig = LocalRig::new();
+    rig.open();
+    rig.rig.tick(&mut rig.monitor, secs(300));
+    assert!(rig.prefers_og());
+    let text = rig.rig.out.logs();
     assert!(text.contains("silent_stall ms="), "{text}");
 }
 
 #[test]
 fn local_plays_never_reach_the_server_or_its_health_gate() {
-    let mut r = LocalRig::new();
+    let mut rig = LocalRig::new();
     for _ in 0..health::OPEN_THRESHOLD + FAILURES_BEFORE_REST {
-        r.fail();
+        rig.fail();
     }
-    r.open();
-    r.rig.feed(&mut r.monitor, "fwidth=1920 fheight=1080\n");
-    r.rig.tick(&mut r.monitor, secs(60));
-    assert_eq!(r.rig.sink.all(), Vec::new());
-    assert!(!r.rig.gate_open());
+    rig.open();
+    rig.rig.feed(&mut rig.monitor, "fwidth=1920 fheight=1080\n");
+    rig.rig.tick(&mut rig.monitor, secs(60));
+    assert_eq!(rig.rig.sink.all(), Vec::new());
+    assert!(!rig.rig.gate_open());
 }
 
 #[test]
 fn two_failed_local_loads_in_a_row_rest_the_local_step() {
-    let mut r = LocalRig::new();
+    let mut rig = LocalRig::new();
     for _ in 1..FAILURES_BEFORE_REST {
-        r.fail();
+        rig.fail();
     }
-    assert!(!r.plays.is_resting());
-    r.fail();
-    assert!(r.plays.is_resting());
+    assert!(!rig.plays.is_resting());
+    rig.fail();
+    assert!(rig.plays.is_resting());
 }
 
 #[test]
 fn a_local_play_that_starts_clears_the_failure_count() {
-    let mut r = LocalRig::new();
+    let mut rig = LocalRig::new();
     for _ in 1..FAILURES_BEFORE_REST {
-        r.fail();
+        rig.fail();
     }
-    r.open();
-    r.rig.feed(&mut r.monitor, "fwidth=1920 fheight=1080\n");
+    rig.open();
+    rig.rig.feed(&mut rig.monitor, "fwidth=1920 fheight=1080\n");
     for _ in 1..FAILURES_BEFORE_REST {
-        r.fail();
+        rig.fail();
     }
-    assert!(!r.plays.is_resting());
-    r.open();
-    r.rig.feed(&mut r.monitor, "fwidth=1920 fheight=1080\n");
+    assert!(!rig.plays.is_resting());
+    rig.open();
+    rig.rig.feed(&mut rig.monitor, "fwidth=1920 fheight=1080\n");
     for _ in 1..FAILURES_BEFORE_REST {
-        r.fail();
+        rig.fail();
     }
-    assert!(!r.plays.is_resting());
+    assert!(!rig.plays.is_resting());
 }
 
 #[test]
 fn a_local_address_the_watchdog_never_issued_changes_nothing() {
-    let mut r = LocalRig::new();
+    let mut rig = LocalRig::new();
     for _ in 0..health::OPEN_THRESHOLD {
-        r.rig.feed(
-            &mut r.monitor,
+        rig.rig.feed(
+            &mut rig.monitor,
             "[AVProVideo] Opening https://localhost.youtube.com:4443/play/local-unknown/master.m3u8\n",
         );
-        r.rig
-            .feed(&mut r.monitor, "[AVProVideo] Error: Loading failed\n");
+        rig.rig
+            .feed(&mut rig.monitor, "[AVProVideo] Error: Loading failed\n");
     }
-    assert!(!r.prefers_og());
-    assert!(!r.plays.is_resting());
-    assert!(!r.rig.gate_open());
-    assert_eq!(r.rig.sink.all(), Vec::new());
+    assert!(!rig.prefers_og());
+    assert!(!rig.plays.is_resting());
+    assert!(!rig.rig.gate_open());
+    assert_eq!(rig.rig.sink.all(), Vec::new());
 }
 
 #[test]
 fn a_confirmed_local_play_clears_the_failure_hint_and_its_strikes() {
-    let mut r = LocalRig::new();
-    let hint = r.rig.hint.clone().unwrap_or_else(|| panic!("hint"));
+    let mut rig = LocalRig::new();
+    let hint = rig.rig.hint.clone().unwrap_or_else(|| panic!("hint"));
     hint.record_load_failure(WATCH);
-    assert!(r.prefers_og());
-    r.open();
-    r.rig.feed(&mut r.monitor, "fwidth=1280 fheight=720\n");
-    assert!(!r.prefers_og());
+    assert!(rig.prefers_og());
+    rig.open();
+    rig.rig.feed(&mut rig.monitor, "fwidth=1280 fheight=720\n");
+    assert!(!rig.prefers_og());
     assert_eq!(hint.strikes(WATCH), 0);
-    assert!(r.rig.file_log().contains("failure hint cleared"));
+    assert!(rig.rig.file_log().contains("failure hint cleared"));
 }

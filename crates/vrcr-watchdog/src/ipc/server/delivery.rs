@@ -18,7 +18,7 @@ impl<M: Mesh> Ipc<M> {
     pub(super) fn is_first_party_playback(&self, url: &str) -> bool {
         self.first_party
             .read()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
             .is_playback_proxy_url(url)
     }
 

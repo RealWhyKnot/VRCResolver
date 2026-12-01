@@ -7,14 +7,14 @@ use vrcr_ytdlp::shim::{Shim, ShimConfig, exec_og_without_runtime};
 static MARKER: [u8; WRAPPER_MARKER.len()] = WRAPPER_MARKER;
 
 const VERSION: &str = match option_env!("VRCR_VERSION") {
-    Some(v) => v,
+    Some(value) => value,
     None => env!("CARGO_PKG_VERSION"),
 };
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args_os()
         .skip(1)
-        .map(|a| a.to_string_lossy().into_owned())
+        .map(|text| text.to_string_lossy().into_owned())
         .collect();
     let cfg = ShimConfig::from_env(VERSION);
     let Ok(runtime) = tokio::runtime::Builder::new_current_thread()

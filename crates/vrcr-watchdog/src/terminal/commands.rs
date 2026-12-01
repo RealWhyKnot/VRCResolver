@@ -66,27 +66,27 @@ fn starts_with_ci(value: &str, prefix: &str) -> bool {
 
 impl Registry {
     pub fn with_defaults() -> Registry {
-        let mut r = Registry::default();
-        r.add("help", "Show commands or get help with one.", help);
-        r.add("status", "Show current video activity.", |ctx, _| {
+        let mut registry = Registry::default();
+        registry.add("help", "Show commands or get help with one.", help);
+        registry.add("status", "Show current video activity.", |ctx, _| {
             ctx.renderer.render_status()
         });
-        r.add(
+        registry.add(
             "repair",
             "Ask Windows again for permission to play videos in public worlds.",
             |ctx, _| ctx.renderer.repair(),
         );
-        r.add(
+        registry.add(
             "update",
             "Check for updates and choose whether to install.",
             update_command,
         );
-        r.add("clear", "Clear the console.", |ctx, _| {
+        registry.add("clear", "Clear the console.", |ctx, _| {
             ctx.renderer.clear_screen()
         });
-        r.set_completer("help", complete_help);
-        r.set_completer("update", complete_update);
-        r
+        registry.set_completer("help", complete_help);
+        registry.set_completer("update", complete_update);
+        registry
     }
 
     pub fn add(&mut self, name: &str, description: &str, handler: Handler) {
@@ -106,7 +106,7 @@ impl Registry {
             .commands
             .iter_mut()
             .rev()
-            .find(|c| c.name == verb)
+            .find(|command| command.name == verb)
             .unwrap_or_else(|| panic!("unknown command: {name}"));
         command.completer = Some(completer);
     }
@@ -117,7 +117,10 @@ impl Registry {
 
     pub fn get(&self, verb: &str) -> Option<&Command> {
         let verb = normalize_verb(verb);
-        self.commands.iter().rev().find(|c| c.name == verb)
+        self.commands
+            .iter()
+            .rev()
+            .find(|command| command.name == verb)
     }
 
     pub fn complete(&self, input: &str) -> Completion {
@@ -125,7 +128,10 @@ impl Registry {
         let slash = trimmed.starts_with('/');
         let body = if slash { &trimmed[1..] } else { trimmed };
         let ends_with_space = body.chars().last().is_some_and(char::is_whitespace);
-        let tokens: Vec<&str> = body.split([' ', '\t']).filter(|t| !t.is_empty()).collect();
+        let tokens: Vec<&str> = body
+            .split([' ', '\t'])
+            .filter(|text| !text.is_empty())
+            .collect();
         if !ends_with_space && tokens.len() <= 1 {
             return self.complete_command(slash, tokens.first().copied().unwrap_or(""));
         }
@@ -133,16 +139,18 @@ impl Registry {
             return self.complete_command(slash, "");
         };
         match self.get(first) {
-            Some(c) => c.completer.map_or_else(Completion::default, |f| {
-                f(
-                    self,
-                    CompletionInput {
-                        slash,
-                        tokens: &tokens,
-                        ends_with_space,
-                    },
-                )
-            }),
+            Some(command) => command
+                .completer
+                .map_or_else(Completion::default, |callback| {
+                    callback(
+                        self,
+                        CompletionInput {
+                            slash,
+                            tokens: &tokens,
+                            ends_with_space,
+                        },
+                    )
+                }),
             None => Completion::default(),
         }
     }
@@ -171,19 +179,24 @@ impl Registry {
         let mut scored: Vec<(&Command, usize)> = self
             .commands
             .iter()
-            .filter_map(|c| {
-                let best = match_score(&verb, &c.name);
-                (best <= MAX_SUGGESTION_SCORE).then_some((c, best))
+            .filter_map(|command| {
+                let best = match_score(&verb, &command.name);
+                (best <= MAX_SUGGESTION_SCORE).then_some((command, best))
             })
             .collect();
-        scored.sort_by(|a, b| {
-            a.1.cmp(&b.1)
-                .then_with(|| a.0.name.to_lowercase().cmp(&b.0.name.to_lowercase()))
+        scored.sort_by(|first, right| {
+            first.1.cmp(&right.1).then_with(|| {
+                first
+                    .0
+                    .name
+                    .to_lowercase()
+                    .cmp(&right.0.name.to_lowercase())
+            })
         });
         scored
             .into_iter()
             .take(max)
-            .map(|(c, _)| Item::new(&c.name, &c.description))
+            .map(|(command, _)| Item::new(&command.name, &command.description))
             .collect()
     }
 
@@ -192,9 +205,9 @@ impl Registry {
         let mut matches: Vec<&Command> = self
             .commands
             .iter()
-            .filter(|c| starts_with_ci(&c.name, &prefix))
+            .filter(|command| starts_with_ci(&command.name, &prefix))
             .collect();
-        matches.sort_by_key(|c| c.name.to_lowercase());
+        matches.sort_by_key(|command| command.name.to_lowercase());
         let lead = if slash { "/" } else { "" };
         if !prefix.is_empty() && matches.len() == 1 {
             return Completion::replace(format!("{lead}{} ", matches[0].name));
@@ -202,7 +215,7 @@ impl Registry {
         Completion::list(
             matches
                 .iter()
-                .map(|c| Item::new(format!("{lead}{}", c.name), &c.description))
+                .map(|command| Item::new(format!("{lead}{}", command.name), &command.description))
                 .collect(),
         )
     }
@@ -220,31 +233,31 @@ fn match_score(verb: &str, candidate: &str) -> usize {
 
 fn is_subsequence(needle: &str, haystack: &str) -> bool {
     let needle: Vec<char> = needle.to_lowercase().chars().collect();
-    let mut i = 0;
-    for c in haystack.to_lowercase().chars() {
-        if i < needle.len() && c == needle[i] {
-            i += 1;
+    let mut index = 0;
+    for character in haystack.to_lowercase().chars() {
+        if index < needle.len() && character == needle[index] {
+            index += 1;
         }
     }
-    i == needle.len()
+    index == needle.len()
 }
 
-pub fn edit_distance(a: &str, b: &str) -> usize {
-    let a: Vec<char> = a.to_lowercase().chars().collect();
-    let b: Vec<char> = b.to_lowercase().chars().collect();
-    let mut previous: Vec<usize> = (0..=b.len()).collect();
-    let mut current = vec![0; b.len() + 1];
-    for i in 1..=a.len() {
-        current[0] = i;
-        for j in 1..=b.len() {
-            let cost = usize::from(a[i - 1] != b[j - 1]);
-            current[j] = (current[j - 1] + 1)
-                .min(previous[j] + 1)
-                .min(previous[j - 1] + cost);
+pub fn edit_distance(left: &str, right: &str) -> usize {
+    let left: Vec<char> = left.to_lowercase().chars().collect();
+    let right: Vec<char> = right.to_lowercase().chars().collect();
+    let mut previous: Vec<usize> = (0..=right.len()).collect();
+    let mut current = vec![0; right.len() + 1];
+    for row in 1..=left.len() {
+        current[0] = row;
+        for column in 1..=right.len() {
+            let cost = usize::from(left[row - 1] != right[column - 1]);
+            current[column] = (current[column - 1] + 1)
+                .min(previous[column] + 1)
+                .min(previous[column - 1] + cost);
         }
         std::mem::swap(&mut previous, &mut current);
     }
-    previous[b.len()]
+    previous[right.len()]
 }
 
 fn help(ctx: &Context<'_>, args: &str) {
@@ -279,16 +292,16 @@ fn complete_help(registry: &Registry, input: CompletionInput<'_>) -> Completion 
     let mut matches: Vec<&Command> = registry
         .all()
         .iter()
-        .filter(|c| starts_with_ci(&c.name, &prefix))
+        .filter(|command| starts_with_ci(&command.name, &prefix))
         .collect();
-    matches.sort_by_key(|c| c.name.to_lowercase());
+    matches.sort_by_key(|command| command.name.to_lowercase());
     if matches.len() == 1 {
         return Completion::replace(format!("{lead}{}", matches[0].name));
     }
     Completion::list(
         matches
             .iter()
-            .map(|c| Item::new(&c.name, &c.description))
+            .map(|command| Item::new(&command.name, &command.description))
             .collect(),
     )
 }

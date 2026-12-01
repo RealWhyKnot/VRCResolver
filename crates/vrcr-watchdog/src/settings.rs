@@ -33,12 +33,12 @@ impl Default for Preferences {
     }
 }
 
-fn null_default<'de, D, T>(d: D) -> Result<T, D::Error>
+fn null_default<'de, D, T>(delta: D) -> Result<T, D::Error>
 where
     D: Deserializer<'de>,
     T: Default + Deserialize<'de>,
 {
-    Ok(Option::<T>::deserialize(d)?.unwrap_or_default())
+    Ok(Option::<T>::deserialize(delta)?.unwrap_or_default())
 }
 
 pub struct Store {
@@ -112,9 +112,9 @@ impl Store {
         }
         match fs::read(&self.path)
             .ok()
-            .and_then(|b| serde_json::from_slice::<Option<Preferences>>(&b).ok())
+            .and_then(|bytes| serde_json::from_slice::<Option<Preferences>>(&bytes).ok())
         {
-            Some(s) => s.unwrap_or_default().maintenance,
+            Some(preferences) => preferences.unwrap_or_default().maintenance,
             None => {
                 self.quarantine("invalid");
                 Maintenance::default()
@@ -123,7 +123,11 @@ impl Store {
     }
 
     fn save(&self, maintenance: &Maintenance) -> std::io::Result<()> {
-        if let Some(dir) = self.path.parent().filter(|d| !d.as_os_str().is_empty()) {
+        if let Some(dir) = self
+            .path
+            .parent()
+            .filter(|path| !path.as_os_str().is_empty())
+        {
             fs::create_dir_all(dir)?;
         }
         let mut tmp = self.path.as_os_str().to_owned();
@@ -143,10 +147,15 @@ impl Store {
         if !self.path.exists() {
             return;
         }
-        let s = UtcStamp::at(SystemTime::now());
+        let utc_stamp = UtcStamp::at(SystemTime::now());
         let stamp = format!(
             "{:04}{:02}{:02}{:02}{:02}{:02}",
-            s.year, s.month, s.day, s.hour, s.minute, s.second
+            utc_stamp.year,
+            utc_stamp.month,
+            utc_stamp.day,
+            utc_stamp.hour,
+            utc_stamp.minute,
+            utc_stamp.second
         );
         let mut dst = self.path.as_os_str().to_owned();
         dst.push(format!(".{reason}.{stamp}.bak"));
@@ -154,7 +163,7 @@ impl Store {
         if fs::rename(&self.path, &dst).is_ok() {
             let name = dst
                 .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
+                .map(|text| text.to_string_lossy().into_owned())
                 .unwrap_or_default();
             (self.warn)(&format!("ignored invalid settings file; moved to {name}"));
         }

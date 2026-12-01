@@ -71,7 +71,9 @@ impl Lifecycle {
     }
 
     fn close_state(&self) -> std::sync::MutexGuard<'_, Close> {
-        self.closed.lock().unwrap_or_else(|e| e.into_inner())
+        self.closed
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     fn signal_closed(&self) {
@@ -93,7 +95,7 @@ impl Lifecycle {
         let _guard = self
             .wake
             .wait_while(guard, |state| *state == Close::Open)
-            .unwrap_or_else(|e| e.into_inner());
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
     }
 
     fn wait_for_finish(&self, limit: Duration) {
@@ -101,7 +103,7 @@ impl Lifecycle {
         let _guard = self
             .wake
             .wait_timeout_while(guard, limit, |state| *state != Close::Finished)
-            .unwrap_or_else(|e| e.into_inner());
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
     }
 
     fn is_closing(&self) -> bool {

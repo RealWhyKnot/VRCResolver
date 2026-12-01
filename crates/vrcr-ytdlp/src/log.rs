@@ -39,9 +39,9 @@ impl ShimLog {
             iso8601_utc(SystemTime::now()),
             self.rid
         );
-        if let Some(w) = self.writer() {
-            let _ = w.write_all(line.as_bytes());
-            let _ = w.flush();
+        if let Some(file) = self.writer() {
+            let _ = file.write_all(line.as_bytes());
+            let _ = file.flush();
         }
     }
 
@@ -56,7 +56,7 @@ impl ShimLog {
     fn open(&self) -> Option<File> {
         let path = self.path.as_ref()?;
         fs::create_dir_all(path.parent()?).ok()?;
-        if fs::metadata(path).is_ok_and(|m| m.len() > ROTATE_BYTES) {
+        if fs::metadata(path).is_ok_and(|metadata| metadata.len() > ROTATE_BYTES) {
             let mut old = path.clone().into_os_string();
             old.push(".old");
             let _ = fs::rename(path, old);
@@ -109,13 +109,15 @@ fn format_field(format_arg: Option<&str>) -> String {
 }
 
 pub fn is_http(arg: &str) -> bool {
-    let starts = |p: &str| {
-        arg.get(..p.len())
-            .is_some_and(|h| h.eq_ignore_ascii_case(p))
+    let starts = |part: &str| {
+        arg.get(..part.len())
+            .is_some_and(|host| host.eq_ignore_ascii_case(part))
     };
     starts("http://") || starts("https://")
 }
 
 pub fn extract_url(args: &[String]) -> &str {
-    args.iter().find(|a| is_http(a)).map_or("", String::as_str)
+    args.iter()
+        .find(|text| is_http(text))
+        .map_or("", String::as_str)
 }

@@ -17,7 +17,7 @@ pub fn re_ask_fits(retry_at_elapsed_ms: Option<i64>) -> bool {
 
 pub fn re_ask_is_redundant(server_reason: Option<&str>, retry_at_elapsed_ms: Option<i64>) -> bool {
     retry_at_elapsed_ms.is_none()
-        && server_reason.is_some_and(|r| r.starts_with(fallback::VALIDATION_FAILED_PREFIX))
+        && server_reason.is_some_and(|text| text.starts_with(fallback::VALIDATION_FAILED_PREFIX))
 }
 
 pub fn re_ask_delay_ms(elapsed_ms: i64, retry_at_elapsed_ms: Option<i64>) -> Option<i64> {
@@ -66,7 +66,7 @@ pub mod retry {
     ) -> bool {
         attempts_so_far < MAX_RETRIES
             && remaining_budget_ms >= MIN_BUDGET_FOR_RETRY_MS
-            && reason.is_some_and(|r| RETRYABLE.contains(&r))
+            && reason.is_some_and(|text| RETRYABLE.contains(&text))
     }
 
     pub fn next_delay_ms(attempt: u32) -> i64 {

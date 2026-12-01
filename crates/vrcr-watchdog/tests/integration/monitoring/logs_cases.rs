@@ -61,103 +61,107 @@ fn offset_rescan_and_resolution_tables() {
 
 #[test]
 fn first_log_is_tailed_from_its_end_and_truncation_restarts() {
-    let r = Rig::new();
-    let mut logs = LogDir::new(r.dir.path());
-    let mut m = r.monitor();
+    let rig = Rig::new();
+    let mut logs = LogDir::new(rig.dir.path());
+    let mut log_monitor = rig.monitor();
     let log = logs.write("output_log_a.txt", &format!("{}\n", opening(PLAYBACK)));
-    m.poll_once(r.now());
-    assert_eq!(m.last_opened_url(), None);
-    let b = "https://us1.vrcresolver.com/api/proxy/manifest.m3u8?q=b";
-    fs::write(&log, format!("{}\n", opening(b))).unwrap_or_else(|e| panic!("{e}"));
+    log_monitor.poll_once(rig.now());
+    assert_eq!(log_monitor.last_opened_url(), None);
+    let text = "https://us1.vrcresolver.com/api/proxy/manifest.m3u8?q=b";
+    fs::write(&log, format!("{}\n", opening(text))).unwrap_or_else(|error| panic!("{error}"));
     logs.touch(&log);
-    r.clock.advance(secs(1));
-    m.poll_once(r.now());
+    rig.clock.advance(secs(1));
+    log_monitor.poll_once(rig.now());
     assert_eq!(
-        m.last_opened_url(),
+        log_monitor.last_opened_url(),
         None,
         "a shrunk file resets without replaying"
     );
-    fs::write(&log, "x\n").unwrap_or_else(|e| panic!("{e}"));
+    fs::write(&log, "x\n").unwrap_or_else(|error| panic!("{error}"));
     logs.touch(&log);
-    r.clock.advance(secs(1));
-    m.poll_once(r.now());
-    logs.append(&log, &format!("{}\n", opening(b)));
-    r.clock.advance(secs(1));
-    m.poll_once(r.now());
-    assert_eq!(m.last_opened_url(), Some(b));
+    rig.clock.advance(secs(1));
+    log_monitor.poll_once(rig.now());
+    logs.append(&log, &format!("{}\n", opening(text)));
+    rig.clock.advance(secs(1));
+    log_monitor.poll_once(rig.now());
+    assert_eq!(log_monitor.last_opened_url(), Some(text));
 }
 
 #[test]
 fn half_written_line_stays_with_its_own_log() {
-    let r = Rig::new();
-    let mut logs = LogDir::new(r.dir.path());
-    let mut m = r.monitor();
+    let rig = Rig::new();
+    let mut logs = LogDir::new(rig.dir.path());
+    let mut log_monitor = rig.monitor();
     let (a1, b1) = (
         "https://us1.vrcresolver.com/api/proxy/manifest.m3u8?q=a1",
         "https://us1.vrcresolver.com/api/proxy/manifest.m3u8?q=b1",
     );
-    let a = logs.write(
+    let path = logs.write(
         "output_log_a.txt",
         "2026.10.11 10:00:00 Debug      -  boot\n",
     );
-    r.clock.advance(secs(10));
-    m.poll_once(r.now());
+    rig.clock.advance(secs(10));
+    log_monitor.poll_once(rig.now());
     logs.append(
-        &a,
+        &path,
         "2026.10.11 10:00:05 Debug      -  [AVProVideo] Opening https://us1.vrcresolver.com/api/proxy/mani",
     );
-    r.clock.advance(secs(10));
-    m.poll_once(r.now());
+    rig.clock.advance(secs(10));
+    log_monitor.poll_once(rig.now());
     logs.write("output_log_b.txt", &format!("{}\n", opening(b1)));
-    r.clock.advance(secs(10));
-    m.poll_once(r.now());
-    assert_eq!(m.last_opened_url(), Some(b1));
-    logs.append(&a, "fest.m3u8?q=a1 (offset 0) with API MediaFoundation\n");
-    r.clock.advance(secs(10));
-    m.poll_once(r.now());
-    assert_eq!(m.last_opened_url(), Some(a1));
+    rig.clock.advance(secs(10));
+    log_monitor.poll_once(rig.now());
+    assert_eq!(log_monitor.last_opened_url(), Some(b1));
+    logs.append(
+        &path,
+        "fest.m3u8?q=a1 (offset 0) with API MediaFoundation\n",
+    );
+    rig.clock.advance(secs(10));
+    log_monitor.poll_once(rig.now());
+    assert_eq!(log_monitor.last_opened_url(), Some(a1));
 }
 
 #[test]
 fn initial_tail_processes_a_completed_setting_without_replaying_history() {
-    let r = Rig::new();
-    let mut logs = LogDir::new(r.dir.path());
-    let mut monitor = r.monitor();
+    let rig = Rig::new();
+    let mut logs = LogDir::new(rig.dir.path());
+    let mut monitor = rig.monitor();
     let log = logs.write(
         "output_log_a.txt",
         &format!("{}\r\nAllow untrusted URLs: Tr", opening(PLAYBACK)),
     );
-    monitor.poll_once(r.now());
+    monitor.poll_once(rig.now());
     assert_eq!(monitor.last_opened_url(), None);
 
     let blocked = "[Video Playback] Error: AccessDenied\r\n";
     let hint = "Enable Allow Untrusted URLs in VRChat Settings > Comfort & Safety.";
     logs.append(&log, &format!("ue\r\n{blocked}"));
-    monitor.poll_once(r.now());
-    assert!(!r.out.text().contains(hint));
+    monitor.poll_once(rig.now());
+    assert!(!rig.out.text().contains(hint));
     assert_eq!(monitor.last_opened_url(), None);
 
     logs.append(&log, &format!("Allow untrusted URLs: False\r\n{blocked}"));
-    monitor.poll_once(r.now());
-    assert_eq!(r.out.text().matches(hint).count(), 1);
+    monitor.poll_once(rig.now());
+    assert_eq!(rig.out.text().matches(hint).count(), 1);
 }
 
 #[test]
 fn missing_directory_and_non_log_files_are_ignored() {
-    let r = Rig::new();
-    let mut m = r.monitor();
-    m.poll_once(r.now());
-    let mut logs = LogDir::new(r.dir.path());
+    let rig = Rig::new();
+    let mut log_monitor = rig.monitor();
+    log_monitor.poll_once(rig.now());
+    let mut logs = LogDir::new(rig.dir.path());
     logs.write("debug.txt", &format!("{}\n", opening(PLAYBACK)));
     logs.write("output_log_x.log", &format!("{}\n", opening(PLAYBACK)));
-    fs::create_dir_all(logs.path.join("output_log_dir.txt")).unwrap_or_else(|e| panic!("{e}"));
-    r.clock.advance(secs(10));
-    m.poll_once(r.now());
+    fs::create_dir_all(logs.path.join("output_log_dir.txt"))
+        .unwrap_or_else(|error| panic!("{error}"));
+    rig.clock.advance(secs(10));
+    log_monitor.poll_once(rig.now());
     let log = logs.write("OUTPUT_LOG_upper.TXT", "boot\n");
-    r.clock.advance(secs(10));
-    m.poll_once(r.now());
+    rig.clock.advance(secs(10));
+    log_monitor.poll_once(rig.now());
     logs.append(&log, &format!("{}\n", opening(PLAYBACK)));
-    r.clock.advance(secs(10));
-    m.poll_once(r.now());
-    assert_eq!(m.last_opened_url(), Some(PLAYBACK));
+    rig.clock.advance(secs(10));
+    log_monitor.poll_once(rig.now());
+    assert_eq!(log_monitor.last_opened_url(), Some(PLAYBACK));
 }

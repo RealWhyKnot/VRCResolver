@@ -74,15 +74,15 @@ pub fn is_direct_media(url: &str) -> bool {
     !allowed_extension(url.trim()).is_empty()
 }
 
-pub fn same_source(a: &str, b: &str) -> bool {
-    a == b || normalize(a) == normalize(b)
+pub fn same_source(left: &str, right: &str) -> bool {
+    left == right || normalize(left) == normalize(right)
 }
 
 fn is_youtube_id(id: &str) -> bool {
     id.len() == YOUTUBE_ID_LENGTH
         && id
             .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
 }
 
 fn is_tracking_param(key: &str) -> bool {

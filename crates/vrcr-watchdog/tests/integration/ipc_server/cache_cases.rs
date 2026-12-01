@@ -2,7 +2,7 @@ use super::*;
 
 #[tokio::test]
 async fn resolved_mesh_answers_are_cached_for_the_next_ask() {
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let cache = Arc::new(ResolveCache::new(
         dir.path().join("resolve_cache.json"),
         vrcr_watchdog::clock::system(),

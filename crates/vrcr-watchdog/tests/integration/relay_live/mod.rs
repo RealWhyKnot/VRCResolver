@@ -29,7 +29,7 @@ use vrcr_watchdog::relay::{
 };
 use vrcr_watchdog::stats::Stats;
 
-use crate::common::mesh::Capture;
+use crate::common::mesh::{Capture, lock};
 
 const WITHIN: Duration = Duration::from_secs(5);
 const MANIFEST: &str = "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2,\nhttps://us1.vrcresolver.com/api/proxy/hls/seg_000001.ts?playback_id=t\n#EXTINF:2,\nhttps://us1.vrcresolver.com/api/proxy/hls/seg_000002.ts?playback_id=t\n#EXTINF:2,\nseg_000003.ts\n#EXT-X-ENDLIST\n";
@@ -56,15 +56,13 @@ impl Script {
     }
 
     fn snapshot(&self) -> Vec<Seen> {
-        self.seen.lock().unwrap_or_else(|e| e.into_inner()).clone()
+        lock(&self.seen).clone()
     }
 
     fn seen_urls(&self) -> Vec<String> {
-        self.seen
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+        lock(&self.seen)
             .iter()
-            .map(|s| s.url.clone())
+            .map(|seen| seen.url.clone())
             .collect()
     }
 }
@@ -119,16 +117,16 @@ fn respond(
     tail: Tail,
 ) -> UpstreamResponse {
     let mut map = HeaderMap::new();
-    for (k, v) in headers {
+    for (key, value) in headers {
         map.append(
-            *k,
-            HeaderValue::from_str(v).unwrap_or_else(|e| panic!("{e}")),
+            *key,
+            HeaderValue::from_str(value).unwrap_or_else(|error| panic!("{error}")),
         );
     }
     UpstreamResponse {
         final_url: None,
         direct: false,
-        status: StatusCode::from_u16(status).unwrap_or_else(|e| panic!("{e}")),
+        status: StatusCode::from_u16(status).unwrap_or_else(|error| panic!("{error}")),
         headers: map,
         body: Box::pin(ScriptBody {
             chunks: chunks.into(),
@@ -142,23 +140,20 @@ fn filled(len: usize, byte: u8) -> Vec<io::Result<Bytes>> {
     let mut out = Vec::new();
     let mut left = len;
     while left > 0 {
-        let n = left.min(16 * 1024);
-        out.push(Ok(Bytes::from(vec![byte; n])));
-        left -= n;
+        let count = left.min(16 * 1024);
+        out.push(Ok(Bytes::from(vec![byte; count])));
+        left -= count;
     }
     out
 }
 
 impl Upstream for Script {
     fn send(&self, req: UpstreamRequest) -> Sending<'_> {
-        self.seen
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .push(Seen {
-                method: req.method.clone(),
-                url: req.url.to_string(),
-                headers: req.headers.clone(),
-            });
+        lock(&self.seen).push(Seen {
+            method: req.method.clone(),
+            url: req.url.to_string(),
+            headers: req.headers.clone(),
+        });
         Box::pin(async move { self.script(&req).await })
     }
 }
@@ -177,9 +172,11 @@ impl Script {
             .to_owned();
         let range = req.headers.get("range").is_some();
         let ts = || ("content-type", "video/mp2t".to_owned());
-        let r = match mode.as_str() {
-            m if m.starts_with("full-") => {
-                let len: usize = m[5..].parse().unwrap_or_else(|e| panic!("{e}"));
+        let upstream_response = match mode.as_str() {
+            message if message.starts_with("full-") => {
+                let len: usize = message[5..]
+                    .parse()
+                    .unwrap_or_else(|error| panic!("{error}"));
                 if range {
                     respond(
                         open,
@@ -256,7 +253,7 @@ impl Script {
             "endless" => respond(open, 200, &[ts()], Vec::new(), Tail::Endless),
             "fail" => return Err(UpstreamError::new("connect_error", "refused")),
             "status-404" | "status-500" => {
-                let code = mode[7..].parse().unwrap_or_else(|e| panic!("{e}"));
+                let code = mode[7..].parse().unwrap_or_else(|error| panic!("{error}"));
                 respond(
                     open,
                     code,
@@ -289,7 +286,7 @@ impl Script {
                 MANIFEST
                     .as_bytes()
                     .chunks(7)
-                    .map(|c| Ok(Bytes::copy_from_slice(c)))
+                    .map(|bytes| Ok(Bytes::copy_from_slice(bytes)))
                     .collect(),
                 Tail::End,
             ),
@@ -323,7 +320,7 @@ impl Script {
             ),
             other => panic!("unknown mode {other}"),
         };
-        Ok(r)
+        Ok(upstream_response)
     }
 }
 
@@ -361,7 +358,7 @@ async fn harness(timeout: Option<Duration>) -> Harness {
     cfg.timeout = timeout;
     let server = RelayServer::start(cfg, deps)
         .await
-        .unwrap_or_else(|e| panic!("{e}"));
+        .unwrap_or_else(|error| panic!("{error}"));
     Harness {
         server,
         script,
@@ -396,8 +393,8 @@ impl Reply {
     fn header(&self, name: &str) -> Option<&str> {
         self.headers
             .iter()
-            .find(|(k, _)| k.eq_ignore_ascii_case(name))
-            .map(|(_, v)| v.as_str())
+            .find(|(key, _)| key.eq_ignore_ascii_case(name))
+            .map(|(_, value)| value.as_str())
     }
 }
 
@@ -411,7 +408,7 @@ impl Conn {
     async fn open(port: u16) -> Conn {
         let stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port))
             .await
-            .unwrap_or_else(|e| panic!("{e}"));
+            .unwrap_or_else(|error| panic!("{error}"));
         Conn {
             stream,
             buf: Vec::new(),
@@ -423,7 +420,7 @@ impl Conn {
         self.stream
             .write_all(text.as_bytes())
             .await
-            .unwrap_or_else(|e| panic!("{e}"));
+            .unwrap_or_else(|error| panic!("{error}"));
     }
 
     async fn send(&mut self, method: &str, path: &str, extra: &[(&str, &str)]) {
@@ -431,8 +428,8 @@ impl Conn {
             "{method} {path} HTTP/1.1\r\nHost: localhost.youtube.com:{}\r\n",
             self.port
         );
-        for (k, v) in extra {
-            let _ = write!(text, "{k}: {v}\r\n");
+        for (key, value) in extra {
+            let _ = write!(text, "{key}: {value}\r\n");
         }
         text.push_str("\r\n");
         self.send_raw(&text).await;
@@ -447,15 +444,15 @@ impl Conn {
         let mut chunk = vec![0u8; 65536];
         match self.stream.read(&mut chunk).await {
             Ok(0) | Err(_) => false,
-            Ok(n) => {
-                self.buf.extend_from_slice(&chunk[..n]);
+            Ok(count) => {
+                self.buf.extend_from_slice(&chunk[..count]);
                 true
             }
         }
     }
 
-    async fn need(&mut self, n: usize) -> bool {
-        while self.buf.len() < n {
+    async fn need(&mut self, count: usize) -> bool {
+        while self.buf.len() < count {
             if !self.fill().await {
                 return false;
             }
@@ -465,9 +462,9 @@ impl Conn {
 
     async fn line(&mut self) -> Option<String> {
         loop {
-            if let Some(i) = self.buf.windows(2).position(|w| w == b"\r\n") {
-                let line = String::from_utf8_lossy(&self.buf[..i]).into_owned();
-                self.buf.drain(..i + 2);
+            if let Some(index) = self.buf.windows(2).position(|bytes| bytes == b"\r\n") {
+                let line = String::from_utf8_lossy(&self.buf[..index]).into_owned();
+                self.buf.drain(..index + 2);
                 return Some(line);
             }
             if !self.fill().await {
@@ -495,7 +492,7 @@ impl Conn {
         reply.status = status
             .split(' ')
             .nth(1)
-            .and_then(|s| s.parse().ok())
+            .and_then(|text| text.parse().ok())
             .unwrap_or_else(|| panic!("bad status line {status}"));
         loop {
             let Some(line) = self.line().await else {
@@ -504,10 +501,10 @@ impl Conn {
             if line.is_empty() {
                 break;
             }
-            if let Some((k, v)) = line.split_once(':') {
+            if let Some((key, value)) = line.split_once(':') {
                 reply
                     .headers
-                    .push((k.trim().to_owned(), v.trim().to_owned()));
+                    .push((key.trim().to_owned(), value.trim().to_owned()));
             }
         }
         if head || reply.status == 204 || reply.status == 304 {
@@ -516,7 +513,7 @@ impl Conn {
         }
         if reply
             .header("transfer-encoding")
-            .is_some_and(|t| t.eq_ignore_ascii_case("chunked"))
+            .is_some_and(|text| text.eq_ignore_ascii_case("chunked"))
         {
             loop {
                 let Some(size) = self.line().await else {
@@ -524,7 +521,7 @@ impl Conn {
                 };
                 let size =
                     usize::from_str_radix(size.split(';').next().unwrap_or_default().trim(), 16)
-                        .unwrap_or_else(|e| panic!("{e}"));
+                        .unwrap_or_else(|error| panic!("{error}"));
                 if size == 0 {
                     while let Some(trailer) = self.line().await {
                         if trailer.is_empty() {
@@ -535,8 +532,8 @@ impl Conn {
                     return reply;
                 }
                 if !self.need(size + 2).await {
-                    let n = self.buf.len().min(size);
-                    reply.body.extend(self.buf.drain(..n));
+                    let count = self.buf.len().min(size);
+                    reply.body.extend(self.buf.drain(..count));
                     return reply;
                 }
                 reply.body.extend(self.buf.drain(..size));
@@ -545,11 +542,11 @@ impl Conn {
         }
         if let Some(len) = reply
             .header("content-length")
-            .and_then(|l| l.parse::<usize>().ok())
+            .and_then(|line| line.parse::<usize>().ok())
         {
             let ok = self.need(len).await;
-            let n = self.buf.len().min(len);
-            reply.body.extend(self.buf.drain(..n));
+            let count = self.buf.len().min(len);
+            reply.body.extend(self.buf.drain(..count));
             reply.complete = ok;
             return reply;
         }
@@ -561,7 +558,7 @@ impl Conn {
 }
 
 fn tls() -> rustls::ClientConfig {
-    (*platform_tls().unwrap_or_else(|e| panic!("{e}"))).clone()
+    (*platform_tls().unwrap_or_else(|error| panic!("{error}"))).clone()
 }
 
 mod origin_stub;

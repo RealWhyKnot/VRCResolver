@@ -77,7 +77,7 @@ async fn an_error_after_a_unity_request_does_not_route_avpro_players() {
     rig.mesh
         .script
         .lock()
-        .unwrap_or_else(|e| e.into_inner())
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
         .push_back(fallback_step(fallback::ALL_CONFIGS_FAILED));
     reject_as_unity(&mut rig, URL, UNITY_720).await;
     assert!(!rig.hint.prefers_unity(URL));
@@ -179,7 +179,7 @@ async fn a_rejection_routes_the_screen_whose_delivery_failed_not_the_last_asker(
         rig.mesh
             .script
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
             .push_back(Step::Reply {
                 action: action::RESOLVED,
                 reason: None,

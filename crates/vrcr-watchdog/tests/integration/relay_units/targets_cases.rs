@@ -67,10 +67,10 @@ fn relative_target_maps_namespaced_segment_to_upstream_base() {
     );
     let manifest =
         Url::parse("https://us1.vrcresolver.com/api/proxy/lazy-hls/wk_abc/index.m3u8?token=abc")
-            .unwrap_or_else(|e| panic!("{e}"));
+            .unwrap_or_else(|error| panic!("{error}"));
     let dir = manifest
         .join(".")
-        .unwrap_or_else(|e| panic!("{e}"))
+        .unwrap_or_else(|error| panic!("{error}"))
         .to_string();
     assert_eq!(
         resolve_relative_target(
@@ -126,10 +126,10 @@ fn target_param_registers_a_relative_namespace() {
 fn disallowed_or_garbage_targets_resolve_but_never_register_a_base() {
     let resolver = TargetResolver::new();
     let evil = encode_target_param("https://example.com/api/proxy/index.m3u8");
-    let t = resolver
+    let relay_target = resolver
         .resolve(&policy(), "/play/a/manifest.m3u8", "", Some(&evil))
         .unwrap_or_else(|| panic!("target"));
-    assert_eq!(t.kind, TargetKind::Target);
+    assert_eq!(relay_target.kind, TargetKind::Target);
     assert_eq!(resolver.remembered(), 0);
     let junk = resolver
         .resolve(&policy(), "/play/a/manifest.m3u8", "", Some("!!!"))
@@ -150,18 +150,18 @@ fn longest_registered_prefix_wins() {
         encode_target_param("https://us1.vrcresolver.com/api/proxy/inner/deeper/index.m3u8");
     resolver.resolve(&policy(), "/play/a/manifest.m3u8", "", Some(&outer));
     resolver.resolve(&policy(), "/play/a/sub/manifest.m3u8", "", Some(&inner));
-    let t = resolver
+    let relay_target = resolver
         .resolve(&policy(), "/play/a/sub/seg_1.ts", "", None)
         .unwrap_or_else(|| panic!("target"));
     assert_eq!(
-        t.url,
+        relay_target.url,
         "https://us1.vrcresolver.com/api/proxy/inner/deeper/seg_1.ts"
     );
-    let t = resolver
+    let relay_target = resolver
         .resolve(&policy(), "/play/a/seg_2.ts", "", None)
         .unwrap_or_else(|| panic!("target"));
     assert_eq!(
-        t.url,
+        relay_target.url,
         "https://us1.vrcresolver.com/api/proxy/outer/seg_2.ts"
     );
 }
@@ -223,8 +223,9 @@ fn only_first_party_proxy_targets_are_allowed() {
 
 #[test]
 fn server_provided_families_extend_the_target_policy() {
-    let p = FirstPartyPolicy::with_server_provided(Some(&["example.net"]), Some(&["/api/media"]));
-    assert!(check_target_url(&p, "https://cdn.example.net/api/media/seg.ts").is_ok());
+    let party_policy =
+        FirstPartyPolicy::with_server_provided(Some(&["example.net"]), Some(&["/api/media"]));
+    assert!(check_target_url(&party_policy, "https://cdn.example.net/api/media/seg.ts").is_ok());
     assert!(check_target_url(&policy(), "https://cdn.example.net/api/media/seg.ts").is_err());
 }
 

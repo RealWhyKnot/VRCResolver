@@ -17,9 +17,9 @@ impl Inner {
             }
             let stayed_up = link
                 .as_ref()
-                .is_some_and(|l| l.was_ready.load(Ordering::SeqCst))
+                .is_some_and(|link| link.was_ready.load(Ordering::SeqCst))
                 && lock(&self.link_ready_at)
-                    .is_some_and(|t| t.elapsed() >= self.cfg.stable_link_after);
+                    .is_some_and(|instant| instant.elapsed() >= self.cfg.stable_link_after);
             if stayed_up {
                 self.reconnect_attempt.store(0, Ordering::SeqCst);
             }
@@ -48,15 +48,15 @@ impl Inner {
         let mut wake = self.wake.subscribe();
         let woke = tokio::select! {
             () = sleep(wait) => false,
-            _ = wake.wait_for(|w| *w) => true,
-            _ = shutdown.wait_for(|s| *s) => return false,
+            _ = wake.wait_for(|flag| *flag) => true,
+            _ = shutdown.wait_for(|flag| *flag) => return false,
         };
         if woke {
             let wake_at =
                 (*lock(&self.last_attempt_start) + self.cfg.min_wake_spacing).min(backoff_end);
             tokio::select! {
                 () = sleep_until(wake_at) => {}
-                _ = shutdown.wait_for(|s| *s) => return false,
+                _ = shutdown.wait_for(|flag| *flag) => return false,
             }
         }
         if *shutdown.borrow() {
@@ -72,7 +72,8 @@ impl Inner {
 
     pub(super) fn settle_connect(&self) {
         self.connect_in_flight.store(false, Ordering::SeqCst);
-        self.connect_settled.send_modify(|g| *g = g.wrapping_add(1));
+        self.connect_settled
+            .send_modify(|number| *number = number.wrapping_add(1));
     }
 
     pub(super) fn prepare_welcome_state(&self, node: &str) {
@@ -124,11 +125,11 @@ impl Inner {
         let mut probe = Probe::default();
         let started = Self::now();
         let outcome = tokio::select! {
-            r = timeout(
+            result = timeout(
                 self.cfg.connect_deadline,
                 connect::open(&url, &self.cfg.user_agent, || self.tls_config(), &mut probe),
-            ) => Some(r),
-            _ = shutdown.wait_for(|s| *s) => None,
+            ) => Some(result),
+            _ = shutdown.wait_for(|flag| *flag) => None,
         };
         *lock(&self.last_probe) = probe;
         let elapsed_ms = started.elapsed().as_millis();
@@ -138,12 +139,12 @@ impl Inner {
                 return Attempt::Cancelled;
             }
             Some(Ok(Ok(opened))) => opened,
-            Some(Ok(Err(e))) => {
+            Some(Ok(Err(error))) => {
                 let text = frames::describe_connect_failure(
                     &node,
                     elapsed_ms,
                     &probe,
-                    Some(&e.describe()),
+                    Some(&error.describe()),
                 );
                 self.report_failure(&text);
                 self.settle_connect();
@@ -171,10 +172,10 @@ impl Inner {
         let (sink, stream) = opened.socket.split();
         let link = Arc::new(Link::new(sink));
         *lock(&self.current) = Some(Arc::clone(&link));
-        if is_v3 && let Err(e) = self.send_client_hello(&link, &node).await {
+        if is_v3 && let Err(text) = self.send_client_hello(&link, &node).await {
             self.log.line(&format!(
                 "[mesh][v3] client_hello send failed: {}",
-                sanitize_for_console(&e, 160)
+                sanitize_for_console(&text, 160)
             ));
         }
         self.console_connected();
@@ -184,16 +185,16 @@ impl Inner {
             .log_write(Component::Mesh, &format!("connected node={node}"));
 
         let pumped = tokio::select! {
-            r = self.pump(&link, stream) => Some(r),
-            _ = shutdown.wait_for(|s| *s) => None,
+            result = self.pump(&link, stream) => Some(result),
+            _ = shutdown.wait_for(|flag| *flag) => None,
         };
         match &pumped {
             Some(Ok(())) => self
                 .ux
                 .log_write(Component::Mesh, "disconnected (clean close)"),
-            Some(Err(e)) => self.report_failure(&format!(
+            Some(Err(text)) => self.report_failure(&format!(
                 "disconnected (error): {}",
-                sanitize_for_console(e, 160)
+                sanitize_for_console(text, 160)
             )),
             None => {}
         }
@@ -204,7 +205,10 @@ impl Inner {
         link.open.store(false, Ordering::SeqCst);
         {
             let mut current = lock(&self.current);
-            if current.as_ref().is_some_and(|c| Arc::ptr_eq(c, &link)) {
+            if current
+                .as_ref()
+                .is_some_and(|active| Arc::ptr_eq(active, &link))
+            {
                 *current = None;
             }
         }
@@ -215,16 +219,24 @@ impl Inner {
     }
 
     pub(super) async fn send_client_hello(&self, link: &Link, node: &str) -> Result<(), String> {
-        let hash = self.welcome_cache.get(node).and_then(|e| e.welcome_hash);
+        let hash = self
+            .welcome_cache
+            .get(node)
+            .and_then(|entry| entry.welcome_hash);
         let hello = ClientHelloFrame {
             action: action::CLIENT_HELLO.to_owned(),
             welcome_hash: hash.clone(),
             client_id: self.client_id.clone(),
-            accept_formats: Some(format::PREFERENCE.iter().map(|f| (*f).to_owned()).collect()),
+            accept_formats: Some(
+                format::PREFERENCE
+                    .iter()
+                    .map(|field| (*field).to_owned())
+                    .collect(),
+            ),
             ..Default::default()
         };
-        let text =
-            serde_json::to_string(&hello).map_err(|e| format!("serialize client hello: {e}"))?;
+        let text = serde_json::to_string(&hello)
+            .map_err(|error| format!("serialize client hello: {error}"))?;
         self.send_text(link, text).await?;
         self.log.line(&format!(
             "[mesh][v3] client_hello sent node={node} hash={}",
@@ -240,14 +252,14 @@ impl Inner {
         tokio::spawn(async move {
             let mut rx = link.welcome.subscribe();
             let settled = tokio::select! {
-                _ = rx.wait_for(|w| *w) => true,
+                _ = rx.wait_for(|flag| *flag) => true,
                 () = sleep(wait) => false,
             };
             if !settled && link.settle_welcome() {
                 {
-                    let mut s = lock(&inner.server);
-                    if s.protocol_version == 0 {
-                        s.protocol_version = 1;
+                    let mut guard = lock(&inner.server);
+                    if guard.protocol_version == 0 {
+                        guard.protocol_version = 1;
                     }
                 }
                 inner
@@ -266,14 +278,18 @@ impl Inner {
         link.was_ready.store(true, Ordering::SeqCst);
         self.wake.send_replace(false);
         *lock(&self.ready) = Some(Arc::clone(link));
-        self.link_ready.send_modify(|g| *g = g.wrapping_add(1));
+        self.link_ready
+            .send_modify(|number| *number = number.wrapping_add(1));
         self.settle_connect();
     }
 
     pub(super) fn mark_link_down(&self, link: &Arc<Link>) {
         {
             let mut ready = lock(&self.ready);
-            if ready.as_ref().is_some_and(|r| Arc::ptr_eq(r, link)) {
+            if ready
+                .as_ref()
+                .is_some_and(|ready_link| Arc::ptr_eq(ready_link, link))
+            {
                 *ready = None;
             }
         }
@@ -300,7 +316,7 @@ impl Inner {
         }
         match timeout_at(deadline, sink.send(Message::text(text))).await {
             Ok(Ok(())) => Ok(true),
-            Ok(Err(e)) => Err(e.to_string()),
+            Ok(Err(error)) => Err(error.to_string()),
             Err(_) => {
                 self.ux.log_warn(
                     Component::Mesh,
@@ -324,20 +340,23 @@ impl Inner {
         let mut abort = link.abort.subscribe();
         loop {
             let next = tokio::select! {
-                _ = abort.wait_for(|a| *a) => return Err("connection aborted".to_owned()),
-                m = stream.next() => m,
+                _ = abort.wait_for(|flag| *flag) => return Err("connection aborted".to_owned()),
+                result = stream.next() => result,
             };
             let msg = match next {
                 None => return Err("connection closed without a close frame".to_owned()),
-                Some(Err(e)) => return Err(e.to_string()),
-                Some(Ok(m)) => m,
+                Some(Err(error)) => return Err(error.to_string()),
+                Some(Ok(message)) => message,
             };
             *lock(&self.last_inbound) = Some(Self::now());
             match msg {
-                Message::Text(t) => self.dispatch_text(Some(link), t.as_str().as_bytes()).await,
-                Message::Binary(b) => {
+                Message::Text(utf8_bytes) => {
+                    self.dispatch_text(Some(link), utf8_bytes.as_str().as_bytes())
+                        .await
+                }
+                Message::Binary(bytes) => {
                     if self.is_msgpack() {
-                        self.dispatch_binary(Some(link), &b).await;
+                        self.dispatch_binary(Some(link), &bytes).await;
                     } else {
                         self.ux.log_warn(
                             Component::Mesh,
@@ -370,7 +389,7 @@ impl Inner {
             }
             sleep(self.cfg.pong_deadline).await;
             let last_pong = *lock(&self.last_pong);
-            let Some(pong) = last_pong.filter(|p| *p >= sent_at) else {
+            let Some(pong) = last_pong.filter(|instant| *instant >= sent_at) else {
                 link.abort();
                 return;
             };
@@ -379,7 +398,8 @@ impl Inner {
     }
 
     pub(super) fn probe_if_quiet(self: &Arc<Self>, link: &Arc<Link>, quiet_since: Instant) {
-        if lock(&self.last_inbound).is_some_and(|t| t >= quiet_since) || link.is_down() {
+        if lock(&self.last_inbound).is_some_and(|instant| instant >= quiet_since) || link.is_down()
+        {
             return;
         }
         if link.probing.swap(true, Ordering::SeqCst) {
@@ -387,7 +407,7 @@ impl Inner {
         }
         {
             let mut last = lock(&link.last_probe);
-            if last.is_some_and(|t| t >= quiet_since) {
+            if last.is_some_and(|instant| instant >= quiet_since) {
                 link.probing.store(false, Ordering::SeqCst);
                 return;
             }
@@ -406,7 +426,7 @@ impl Inner {
                     () = sleep(self.cfg.stall_pong_deadline) => {}
                     () = link.wait_down() => {}
                 }
-                let answered = lock(&self.last_inbound).is_some_and(|t| t >= probe_at);
+                let answered = lock(&self.last_inbound).is_some_and(|instant| instant >= probe_at);
                 if !link.is_down() && !answered {
                     self.log.line(&format!(
                         "[mesh] no answer to a ping within {}s while a resolve waited; dropping the connection to reconnect",

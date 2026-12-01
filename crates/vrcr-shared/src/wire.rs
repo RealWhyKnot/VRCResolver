@@ -142,13 +142,14 @@ pub fn build_accept_codecs<S: AsRef<str>>(
         .copied()
         .filter(|codec| {
             !EXTENSION_BACKED_VIDEO_CODECS.contains(codec)
-                || verified_video_codecs.is_some_and(|v| v.iter().any(|c| c.as_ref() == *codec))
+                || verified_video_codecs
+                    .is_some_and(|value| value.iter().any(|item| item.as_ref() == *codec))
         })
         .collect()
 }
 
 fn strings(items: &[&str]) -> Vec<String> {
-    items.iter().map(|s| (*s).to_owned()).collect()
+    items.iter().map(|text| (*text).to_owned()).collect()
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

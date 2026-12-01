@@ -13,8 +13,8 @@ impl InputBuffer {
     pub fn new(history: impl IntoIterator<Item = String>) -> InputBuffer {
         let mut history: Vec<String> = history
             .into_iter()
-            .map(|s| s.trim().to_owned())
-            .filter(|s| !s.is_empty())
+            .map(|text| text.trim().to_owned())
+            .filter(|text| !text.is_empty())
             .collect();
         if history.len() > MAX_HISTORY {
             history.drain(..history.len() - MAX_HISTORY);

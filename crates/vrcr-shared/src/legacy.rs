@@ -12,7 +12,7 @@ pub fn wrapper_marker() -> Vec<u8> {
 }
 
 pub fn env_with_fallback(suffix: &str) -> Option<String> {
-    env_with_fallback_in(suffix, |k| std::env::var(k).ok())
+    env_with_fallback_in(suffix, |key| std::env::var(key).ok())
 }
 
 pub fn env_with_fallback_in(suffix: &str, get: impl Fn(&str) -> Option<String>) -> Option<String> {

@@ -80,9 +80,10 @@ pub fn sanitize_for_console(value: &str, max_len: usize) -> String {
     let max_len = max_len.max(1);
     let mut out = String::with_capacity(value.len().min(max_len) + 3);
     let mut chars = value.chars();
-    for c in chars.by_ref().take(max_len) {
-        let control = u32::from(c) < 0x20 || matches!(c, '\u{7F}' | '\u{2028}' | '\u{2029}');
-        out.push(if control { '?' } else { c });
+    for character in chars.by_ref().take(max_len) {
+        let control =
+            u32::from(character) < 0x20 || matches!(character, '\u{7F}' | '\u{2028}' | '\u{2029}');
+        out.push(if control { '?' } else { character });
     }
     if chars.next().is_some() {
         out.push_str("...");
@@ -139,10 +140,10 @@ pub fn redact_url(url: &str) -> String {
 
 pub fn bare_host(url: &str) -> String {
     match Url::parse(url) {
-        Ok(u) => {
-            let host = u.host_str().unwrap_or_default();
+        Ok(url) => {
+            let host = url.host_str().unwrap_or_default();
             match host.get(..4) {
-                Some(p) if p.eq_ignore_ascii_case("www.") => host[4..].to_owned(),
+                Some(part) if part.eq_ignore_ascii_case("www.") => host[4..].to_owned(),
                 _ => host.to_owned(),
             }
         }
@@ -156,9 +157,9 @@ pub fn iso8601_utc(at: std::time::SystemTime) -> String {
     let ticks = since.subsec_nanos() / 100;
     let days = i64::try_from(secs / 86_400).unwrap_or(0);
     let rem = secs % 86_400;
-    let (y, m, d) = civil_from_days(days);
+    let (year, minutes, days) = civil_from_days(days);
     format!(
-        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}.{ticks:07}Z",
+        "{year:04}-{minutes:02}-{days:02}T{:02}:{:02}:{:02}.{ticks:07}Z",
         rem / 3600,
         (rem % 3600) / 60,
         rem % 60
@@ -208,36 +209,36 @@ impl UtcStamp {
     }
 }
 
-fn civil_from_days(z: i64) -> (i64, u32, u32) {
-    let z = z + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
+fn civil_from_days(number: i64) -> (i64, u32, u32) {
+    let number = number + 719_468;
+    let era = number.div_euclid(146_097);
+    let doe = number.rem_euclid(146_097);
     let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     let mp = (5 * doy + 2) / 153;
-    let d = u32::try_from(doy - (153 * mp + 2) / 5 + 1).unwrap_or(1);
-    let m = u32::try_from(if mp < 10 { mp + 3 } else { mp - 9 }).unwrap_or(1);
-    let y = yoe + era * 400 + i64::from(m <= 2);
-    (y, m, d)
+    let days = u32::try_from(doy - (153 * mp + 2) / 5 + 1).unwrap_or(1);
+    let minutes = u32::try_from(if mp < 10 { mp + 3 } else { mp - 9 }).unwrap_or(1);
+    let year = yoe + era * 400 + i64::from(minutes <= 2);
+    (year, minutes, days)
 }
 
 pub fn parse_iso8601_utc(text: &str) -> Option<std::time::SystemTime> {
-    let t = text.trim();
-    let b = t.as_bytes();
-    if b.len() < 19
-        || b[4] != b'-'
-        || b[7] != b'-'
-        || !matches!(b[10], b'T' | b't' | b' ')
-        || b[13] != b':'
-        || b[16] != b':'
+    let text = text.trim();
+    let bytes = text.as_bytes();
+    if bytes.len() < 19
+        || bytes[4] != b'-'
+        || bytes[7] != b'-'
+        || !matches!(bytes[10], b'T' | b't' | b' ')
+        || bytes[13] != b':'
+        || bytes[16] != b':'
     {
         return None;
     }
-    let num = |r: std::ops::Range<usize>| -> Option<i64> {
-        let s = t.get(r)?;
-        s.bytes()
-            .all(|c| c.is_ascii_digit())
-            .then(|| s.parse().ok())?
+    let num = |range: std::ops::Range<usize>| -> Option<i64> {
+        let text = text.get(range)?;
+        text.bytes()
+            .all(|byte| byte.is_ascii_digit())
+            .then(|| text.parse().ok())?
     };
     let (year, month, day) = (num(0..4)?, num(5..7)?, num(8..10)?);
     let (hour, minute, second) = (num(11..13)?, num(14..16)?, num(17..19)?);
@@ -249,16 +250,16 @@ pub fn parse_iso8601_utc(text: &str) -> Option<std::time::SystemTime> {
     {
         return None;
     }
-    let mut rest = &t[19..];
+    let mut rest = &text[19..];
     let mut nanos: u64 = 0;
     if let Some(frac) = rest.strip_prefix('.') {
         let digits = frac.bytes().take_while(u8::is_ascii_digit).count();
         if digits == 0 {
             return None;
         }
-        for (i, c) in frac.bytes().take(digits).enumerate() {
-            if i < 9 {
-                nanos = nanos * 10 + u64::from(c - b'0');
+        for (index, byte) in frac.bytes().take(digits).enumerate() {
+            if index < 9 {
+                nanos = nanos * 10 + u64::from(byte - b'0');
             }
         }
         for _ in digits..9 {
@@ -268,11 +269,15 @@ pub fn parse_iso8601_utc(text: &str) -> Option<std::time::SystemTime> {
     }
     let offset_secs: i64 = match rest {
         "" | "Z" | "z" => 0,
-        o if o.len() == 6 && matches!(&o[..1], "+" | "-") && &o[3..4] == ":" => {
-            let h: i64 = o[1..3].parse().ok()?;
-            let m: i64 = o[4..6].parse().ok()?;
-            let v = h * 3600 + m * 60;
-            if o.starts_with('-') { -v } else { v }
+        text if text.len() == 6 && matches!(&text[..1], "+" | "-") && &text[3..4] == ":" => {
+            let height: i64 = text[1..3].parse().ok()?;
+            let minutes: i64 = text[4..6].parse().ok()?;
+            let number = height * 3600 + minutes * 60;
+            if text.starts_with('-') {
+                -number
+            } else {
+                number
+            }
         }
         _ => return None,
     };
@@ -282,12 +287,16 @@ pub fn parse_iso8601_utc(text: &str) -> Option<std::time::SystemTime> {
     std::time::UNIX_EPOCH.checked_add(std::time::Duration::new(secs, u32::try_from(nanos).ok()?))
 }
 
-fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
-    let y = if m <= 2 { y - 1 } else { y };
-    let era = y.div_euclid(400);
-    let yoe = y.rem_euclid(400);
-    let mp = i64::from(if m > 2 { m - 3 } else { m + 9 });
-    let doy = (153 * mp + 2) / 5 + i64::from(d) - 1;
+fn days_from_civil(year: i64, minutes: u32, days: u32) -> i64 {
+    let year = if minutes <= 2 { year - 1 } else { year };
+    let era = year.div_euclid(400);
+    let yoe = year.rem_euclid(400);
+    let mp = i64::from(if minutes > 2 {
+        minutes - 3
+    } else {
+        minutes + 9
+    });
+    let doy = (153 * mp + 2) / 5 + i64::from(days) - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     era * 146_097 + doe - 719_468
 }

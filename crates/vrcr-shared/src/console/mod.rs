@@ -118,8 +118,8 @@ pub trait Overlay: Send {
 pub type Clock = fn() -> String;
 
 pub fn local_clock() -> String {
-    let (h, m, s) = crate::win::local_hms();
-    format!("{h:02}:{m:02}:{s:02}")
+    let (height, minutes, seconds) = crate::win::local_hms();
+    format!("{height:02}:{minutes:02}:{seconds:02}")
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -140,7 +140,8 @@ impl Style {
         if redirected {
             return Style::plain();
         }
-        let ascii = ascii_terminal.is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"));
+        let ascii =
+            ascii_terminal.is_some_and(|value| value == "1" || value.eq_ignore_ascii_case("true"));
         Style {
             color: no_color.is_none_or(str::is_empty),
             unicode: !ascii,
@@ -237,23 +238,23 @@ impl Ux {
         }
     }
 
-    pub fn with_lock<R>(&self, f: impl FnOnce(&mut dyn Write) -> R) -> R {
+    pub fn with_lock<R>(&self, callback: impl FnOnce(&mut dyn Write) -> R) -> R {
         let mut st = self.state();
-        f(&mut *st.out)
+        callback(&mut *st.out)
     }
 
     pub fn tee_to(&self, log: crate::log::Log) {
         self.state().tee = Some(log);
     }
 
-    pub fn with_overlay_cleared<R>(&self, f: impl FnOnce(&mut dyn Write) -> R) -> R {
+    pub fn with_overlay_cleared<R>(&self, callback: impl FnOnce(&mut dyn Write) -> R) -> R {
         let mut st = self.state();
         clear_overlay(&mut st);
-        let r = f(&mut *st.out);
+        let result = callback(&mut *st.out);
         let _ = st.out.flush();
         render_overlay(&mut st);
         drop(st);
-        r
+        result
     }
 
     pub fn refresh_overlay(&self) {
@@ -261,18 +262,22 @@ impl Ux {
         render_overlay(&mut st);
     }
 
-    pub fn resolve_outcome(&self, o: &Outcome<'_>) {
-        let (_, line) = resolve_outcome_line("*", o);
+    pub fn resolve_outcome(&self, outcome: &Outcome<'_>) {
+        let (_, line) = resolve_outcome_line("*", outcome);
         self.log_stamped(&line);
-        match o.status {
+        match outcome.status {
             ResolveStatus::Resolved | ResolveStatus::Local => {
                 self.video(
                     VideoStatus::Playing,
-                    o.host,
-                    &presentation::playing_sentence(o),
+                    outcome.host,
+                    &presentation::playing_sentence(outcome),
                 );
             }
-            _ => self.skipped(o.host, o.reason.unwrap_or_default(), o.public_message),
+            _ => self.skipped(
+                outcome.host,
+                outcome.reason.unwrap_or_default(),
+                outcome.public_message,
+            ),
         }
     }
 
@@ -302,9 +307,9 @@ impl Ux {
         self.log_stamped(&line);
     }
 
-    pub fn banner(&self, b: &Banner<'_>) {
+    pub fn banner(&self, banner: &Banner<'_>) {
         let mut st = self.state();
-        for (_, line) in banner_lines(b) {
+        for (_, line) in banner_lines(banner) {
             if let Some(log) = &st.tee {
                 log.line(&line);
             }
@@ -314,7 +319,7 @@ impl Ux {
             &mut st,
             self.style,
             Color::White,
-            &format!("VRCResolver {}", b.version),
+            &format!("VRCResolver {}", banner.version),
         );
         raw(
             &mut st,
@@ -322,7 +327,7 @@ impl Ux {
             Color::DarkGray,
             "Type help for commands.",
         );
-        if b.dev {
+        if banner.dev {
             raw(
                 &mut st,
                 self.style,
@@ -339,7 +344,9 @@ impl Ux {
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
-        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+        self.inner
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 }
 
@@ -359,8 +366,8 @@ fn raw(st: &mut State, style: Style, color: Color, text: &str) {
 
 fn clear_overlay(st: &mut State) {
     let State { out, overlay, .. } = st;
-    if let Some((_, o)) = overlay
-        && o.clear(&mut **out).is_err()
+    if let Some((_, shown)) = overlay
+        && shown.clear(&mut **out).is_err()
     {
         *overlay = None;
     }
@@ -368,8 +375,8 @@ fn clear_overlay(st: &mut State) {
 
 fn render_overlay(st: &mut State) {
     let State { out, overlay, .. } = st;
-    if let Some((_, o)) = overlay
-        && o.render(&mut **out).is_err()
+    if let Some((_, shown)) = overlay
+        && shown.render(&mut **out).is_err()
     {
         *overlay = None;
     }
@@ -437,31 +444,35 @@ impl PlaybackError {
     }
 }
 
-pub fn resolve_outcome_line(bullet: &str, o: &Outcome<'_>) -> (Color, String) {
-    let (color, token, word) = match o.status {
+pub fn resolve_outcome_line(bullet: &str, outcome: &Outcome<'_>) -> (Color, String) {
+    let (color, token, word) = match outcome.status {
         ResolveStatus::Resolved => (
             Color::Green,
             "OK",
-            if o.via_cache { "cached" } else { "resolved" },
+            if outcome.via_cache {
+                "cached"
+            } else {
+                "resolved"
+            },
         ),
         ResolveStatus::Local => (Color::Green, "OK", "local"),
         ResolveStatus::Fallback => (Color::Yellow, "!!", "fallback"),
         ResolveStatus::Failed => (Color::Red, "XX", "failed"),
         ResolveStatus::Unexpected => (Color::DarkGray, "??", "unknown"),
     };
-    let yt = if o.via_lh_yt { " [yt]" } else { "     " };
-    let reason = o
+    let yt = if outcome.via_lh_yt { " [yt]" } else { "     " };
+    let reason = outcome
         .reason
-        .filter(|r| !r.is_empty())
-        .map(|r| format!("   {r}"))
+        .filter(|text| !text.is_empty())
+        .map(|text| format!("   {text}"))
         .unwrap_or_default();
     let mut line = format!(
         "{bullet} [resolve] {token}  {word:<OUTCOME_WIDTH$} {}{yt}  {}  {:>6}{reason}",
-        truncate_pad(o.host, HOST_WIDTH),
-        truncate_pad(o.player, PLAYER_WIDTH),
-        format_elapsed(o.elapsed)
+        truncate_pad(outcome.host, HOST_WIDTH),
+        truncate_pad(outcome.player, PLAYER_WIDTH),
+        format_elapsed(outcome.elapsed)
     );
-    let message = crate::logutil::public_message(o.public_message.unwrap_or_default());
+    let message = crate::logutil::public_message(outcome.public_message.unwrap_or_default());
     if !message.is_empty() {
         line.push_str(" -- ");
         line.push_str(&message);
@@ -478,21 +489,24 @@ pub struct Banner<'a> {
     pub paths: &'a [(&'a str, String)],
 }
 
-pub fn banner_lines(b: &Banner<'_>) -> Vec<(Color, String)> {
-    let channel = b.channel.map(|c| format!(" ({c})")).unwrap_or_default();
+pub fn banner_lines(banner: &Banner<'_>) -> Vec<(Color, String)> {
+    let channel = banner
+        .channel
+        .map(|text| format!(" ({text})"))
+        .unwrap_or_default();
     let mut lines = vec![
         (Color::DarkGray, DIVIDER.to_owned()),
         (
             Color::White,
-            format!("  VRCResolver {}{channel}", b.version),
+            format!("  VRCResolver {}{channel}", banner.version),
         ),
         (Color::Gray, "  local video relay for VRChat".to_owned()),
         (
             Color::Gray,
-            format!("  sha {}  built {}", b.sha, b.build_time),
+            format!("  sha {}  built {}", banner.sha, banner.build_time),
         ),
     ];
-    if b.dev {
+    if banner.dev {
         lines.push((
             Color::Yellow,
             "  debug: on (relay trace and hitch warnings here, timings and perf numbers in the log)"
@@ -500,14 +514,14 @@ pub fn banner_lines(b: &Banner<'_>) -> Vec<(Color, String)> {
         ));
     }
     lines.push((Color::DarkGray, SUBDIVIDER.to_owned()));
-    let width = b
+    let width = banner
         .paths
         .iter()
-        .map(|(l, _)| l.chars().count())
+        .map(|(line, _)| line.chars().count())
         .max()
         .unwrap_or(0)
         + 2;
-    for (label, value) in b.paths {
+    for (label, value) in banner.paths {
         lines.push((
             Color::Gray,
             format!("  {:<width$} {value}", format!("{label}:")),
@@ -525,25 +539,25 @@ pub fn phase_divider_line(label: &str) -> String {
     format!("{}{body}{}", "-".repeat(left), "-".repeat(pad - left))
 }
 
-pub fn truncate_pad(s: &str, width: usize) -> String {
-    let len = s.chars().count();
+pub fn truncate_pad(text: &str, width: usize) -> String {
+    let len = text.chars().count();
     if len > width {
         if width >= 4 {
-            let head: String = s.chars().take(width - 2).collect();
+            let head: String = text.chars().take(width - 2).collect();
             format!("{head}..")
         } else {
-            s.chars().take(width).collect()
+            text.chars().take(width).collect()
         }
     } else {
-        format!("{s:<width$}")
+        format!("{text:<width$}")
     }
 }
 
-pub fn format_elapsed(t: Duration) -> String {
-    let seconds = t.as_secs_f64();
+pub fn format_elapsed(duration: Duration) -> String {
+    let seconds = duration.as_secs_f64();
     if seconds < 60.0 {
         return format!("{seconds:.1}s");
     }
-    let total = t.as_secs();
+    let total = duration.as_secs();
     format!("{}m{}s", total / 60, total % 60)
 }

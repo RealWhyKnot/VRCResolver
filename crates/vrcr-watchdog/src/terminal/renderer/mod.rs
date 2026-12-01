@@ -70,7 +70,10 @@ impl Renderer {
     }
 
     pub fn input(&self) -> MutexGuard<'_, InputState> {
-        self.inner.input.lock().unwrap_or_else(|e| e.into_inner())
+        self.inner
+            .input
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     pub fn tick(&self) {
@@ -102,8 +105,12 @@ impl Renderer {
     }
 
     pub fn fast_refresh(&self) -> bool {
-        let s = &self.inner.services;
-        fast_refresh(&s.stats.activity(), (s.now)(), s.animations_available)
+        let services = &self.inner.services;
+        fast_refresh(
+            &services.stats.activity(),
+            (services.now)(),
+            services.animations_available,
+        )
     }
 
     pub fn echo_command(&self, command: &str) {
@@ -120,9 +127,9 @@ impl Renderer {
     pub fn render_help(&self, commands: &[Command]) {
         let palette: Vec<PaletteCommand<'_>> = commands
             .iter()
-            .map(|c| PaletteCommand {
-                name: &c.name,
-                description: &c.description,
+            .map(|command| PaletteCommand {
+                name: &command.name,
+                description: &command.description,
             })
             .collect();
         self.write_frames(&blocks::command_palette(
@@ -162,14 +169,14 @@ impl Renderer {
     }
 
     pub fn render_status(&self) {
-        let s = &self.inner.services;
-        let now = (s.now)();
-        let activity = s.stats.activity();
-        let bandwidth = s.stats.bandwidth(now, BANDWIDTH_SECONDS);
+        let services = &self.inner.services;
+        let now = (services.now)();
+        let activity = services.stats.activity();
+        let bandwidth = services.stats.bandwidth(now, BANDWIDTH_SECONDS);
         let rows = status_rows(
             &activity,
             &bandwidth,
-            (s.mesh_connected)(),
+            (services.mesh_connected)(),
             now,
             self.glyphs(),
         );
@@ -233,7 +240,7 @@ impl Inner {
 }
 
 pub fn console_width(window: Option<usize>) -> usize {
-    window.map_or(DEFAULT_WIDTH, |w| w.saturating_sub(1).max(20))
+    window.map_or(DEFAULT_WIDTH, |width| width.saturating_sub(1).max(20))
 }
 
 pub fn usable_width(console: usize) -> usize {
@@ -252,7 +259,7 @@ pub fn status_rows(
     bandwidth: &Bandwidth,
     mesh_connected: bool,
     now: SystemTime,
-    g: &Glyphs,
+    glyphs: &Glyphs,
 ) -> Vec<(String, String, String)> {
     let recent = super::text::RECENT_WINDOW;
     let relay_active = activity.relay_active(now, recent);
@@ -320,7 +327,7 @@ pub fn status_rows(
         (
             "peak speed".to_owned(),
             peak,
-            sparkline(&bandwidth.history, 12, g),
+            sparkline(&bandwidth.history, 12, glyphs),
         ),
     ]
 }
@@ -329,7 +336,9 @@ pub fn describe_age(at: Option<SystemTime>, now: SystemTime) -> String {
     let Some(at) = at else {
         return "not yet".to_owned();
     };
-    let secs = now.duration_since(at).map_or(0, |d| d.as_secs());
+    let secs = now
+        .duration_since(at)
+        .map_or(0, |duration| duration.as_secs());
     if secs < 2 {
         "now".to_owned()
     } else if secs < 60 {
@@ -353,14 +362,18 @@ impl Overlay for StatusOverlay {
     }
 
     fn render(&mut self, out: &mut dyn Write) -> io::Result<()> {
-        let s = &self.inner.services;
-        let now = (s.now)();
-        let activity = s.stats.activity();
-        let bandwidth = s.stats.bandwidth(now, BANDWIDTH_SECONDS);
+        let services = &self.inner.services;
+        let now = (services.now)();
+        let activity = services.stats.activity();
+        let bandwidth = services.stats.bandwidth(now, BANDWIDTH_SECONDS);
         let width = self.inner.console_width();
-        let style = s.ux.style();
+        let style = services.ux.style();
         let (input, cursor, ghost) = {
-            let st = self.inner.input.lock().unwrap_or_else(|e| e.into_inner());
+            let st = self
+                .inner
+                .input
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
             (st.buffer.text(), st.buffer.cursor(), st.ghost.clone())
         };
         let resized = self.gate.last_width() != Some(width);
@@ -369,11 +382,11 @@ impl Overlay for StatusOverlay {
             &bandwidth,
             now,
             &LineInput {
-                mesh_connected: (s.mesh_connected)(),
+                mesh_connected: (services.mesh_connected)(),
                 spinner: self.inner.spinner.load(Ordering::Relaxed),
                 width,
                 input: &input,
-                animations: s.animations_available,
+                animations: services.animations_available,
                 unicode: style.unicode,
                 ghost: &ghost,
                 cursor: Some(cursor),

@@ -169,14 +169,18 @@ fn select(
 
 #[test]
 fn fallback_prefers_og_next_to_the_wrapper() {
-    let picked = select(Some(VRC), |p| p == og(EXE) || p == og(VRC), |_| false);
+    let picked = select(
+        Some(VRC),
+        |path| path == og(EXE) || path == og(VRC),
+        |_| false,
+    );
     assert_eq!(picked, Some(og(EXE)));
 }
 
 #[test]
 fn fallback_uses_vrc_tools_og_when_the_local_og_is_missing() {
     assert_eq!(
-        select(Some(VRC), |p| p == og(VRC), |_| false),
+        select(Some(VRC), |path| path == og(VRC), |_| false),
         Some(og(VRC))
     );
 }
@@ -184,7 +188,7 @@ fn fallback_uses_vrc_tools_og_when_the_local_og_is_missing() {
 #[test]
 fn fallback_uses_vrc_vanilla_ytdlp_when_no_og_exists() {
     assert_eq!(
-        select(Some(VRC), |p| p == ytdlp(VRC), |_| false),
+        select(Some(VRC), |path| path == ytdlp(VRC), |_| false),
         Some(ytdlp(VRC))
     );
 }
@@ -193,8 +197,8 @@ fn fallback_uses_vrc_vanilla_ytdlp_when_no_og_exists() {
 fn fallback_skips_candidates_that_are_our_wrapper() {
     let picked = select(
         Some(VRC),
-        |p| p == og(EXE) || p == ytdlp(VRC),
-        |p| p == og(EXE),
+        |path| path == og(EXE) || path == ytdlp(VRC),
+        |path| path == og(EXE),
     );
     assert_eq!(picked, Some(ytdlp(VRC)));
 }
@@ -202,11 +206,14 @@ fn fallback_skips_candidates_that_are_our_wrapper() {
 #[test]
 fn fallback_returns_none_when_nothing_usable_exists() {
     assert_eq!(select(Some(VRC), |_| false, |_| false), None);
-    assert_eq!(select(Some(VRC), |p| p == ytdlp(VRC), |_| true), None);
+    assert_eq!(select(Some(VRC), |path| path == ytdlp(VRC), |_| true), None);
 }
 
 #[test]
 fn fallback_handles_a_missing_vrc_tools_dir() {
-    assert_eq!(select(None, |p| p == og(EXE), |_| false), Some(og(EXE)));
+    assert_eq!(
+        select(None, |path| path == og(EXE), |_| false),
+        Some(og(EXE))
+    );
     assert_eq!(select(None, |_| false, |_| false), None);
 }

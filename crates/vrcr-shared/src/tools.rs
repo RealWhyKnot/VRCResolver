@@ -109,9 +109,9 @@ pub fn restore(
                 RestoreOutcome::Restored,
                 "moved yt-dlp-og.exe into place".to_owned(),
             ),
-            Err(e) => (
+            Err(error) => (
                 RestoreOutcome::Failed,
-                format!("restore failed: {}", kind(&e)),
+                format!("restore failed: {}", kind(&error)),
             ),
         };
     }
@@ -131,12 +131,12 @@ pub fn restore(
     }
 
     let stale = stale_path(&target);
-    if let Err(e) = move_file(&target, &stale, false) {
+    if let Err(error) = move_file(&target, &stale, false) {
         return (
             RestoreOutcome::Failed,
             format!(
                 "yt-dlp.exe is locked and could not be moved aside: {}",
-                kind(&e)
+                kind(&error)
             ),
         );
     }
@@ -160,10 +160,10 @@ fn put_back(stale: &Path, target: &Path, cause: &io::Error) -> String {
     );
     match move_file(stale, target, false) {
         Ok(()) => prefix + "yt-dlp.exe put back",
-        Err(e) => format!(
+        Err(error) => format!(
             "{prefix}yt-dlp.exe left as {} ({})",
             file_name(stale),
-            kind(&e)
+            kind(&error)
         ),
     }
 }
@@ -172,18 +172,23 @@ fn discard(path: &Path) -> bool {
     fs::remove_file(path).is_ok() || move_file(path, &stale_path(path), false).is_ok()
 }
 
-fn known_to_differ(ops: &dyn RestoreOps, a: &Path, b: &Path) -> bool {
-    let Some(ha) = ops.hash(a) else {
+fn known_to_differ(ops: &dyn RestoreOps, left: &Path, right: &Path) -> bool {
+    let Some(ha) = ops.hash(left) else {
         return false;
     };
-    ops.hash(b).is_some_and(|hb| hb != ha)
+    ops.hash(right).is_some_and(|hb| hb != ha)
 }
 
 fn stale_path(path: &Path) -> PathBuf {
-    let s = UtcStamp::at(SystemTime::now());
+    let utc_stamp = UtcStamp::at(SystemTime::now());
     let stamp = format!(
         "{:04}{:02}{:02}{:02}{:02}{:02}",
-        s.year, s.month, s.day, s.hour, s.minute, s.second
+        utc_stamp.year,
+        utc_stamp.month,
+        utc_stamp.day,
+        utc_stamp.hour,
+        utc_stamp.minute,
+        utc_stamp.second
     );
     let mut name = path.as_os_str().to_owned();
     name.push(format!(".stale-{stamp}"));
@@ -192,12 +197,12 @@ fn stale_path(path: &Path) -> PathBuf {
 
 fn file_name(path: &Path) -> String {
     path.file_name()
-        .map(|n| n.to_string_lossy().into_owned())
+        .map(|text| text.to_string_lossy().into_owned())
         .unwrap_or_default()
 }
 
-fn kind(e: &io::Error) -> String {
-    format!("{:?}", e.kind())
+fn kind(error: &io::Error) -> String {
+    format!("{:?}", error.kind())
 }
 
 fn lower_name(path: &Path) -> String {
@@ -206,7 +211,7 @@ fn lower_name(path: &Path) -> String {
 
 pub fn is_sidecar(name: &str) -> bool {
     let lower = name.to_ascii_lowercase();
-    SIDECAR_PREFIXES.iter().any(|p| lower.starts_with(p)) || lower == WRAPPER_LOG
+    SIDECAR_PREFIXES.iter().any(|part| lower.starts_with(part)) || lower == WRAPPER_LOG
 }
 
 pub fn pyinstaller_temp_pid(name: &str) -> Option<u32> {
@@ -215,7 +220,7 @@ pub fn pyinstaller_temp_pid(name: &str) -> Option<u32> {
     if !head.eq_ignore_ascii_case("_mei") || digits.is_empty() || digits.len() > 9 {
         return None;
     }
-    if !digits.bytes().all(|b| b.is_ascii_digit()) {
+    if !digits.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
     }
     digits.parse().ok()
@@ -228,8 +233,8 @@ pub fn sweep(tools_dir: &Path, log: &Log, alive: &dyn Fn(u32) -> bool) {
     restore_bundled_stale(tools_dir, log);
 
     if let Ok(entries) = fs::read_dir(tools_dir) {
-        for e in entries.flatten() {
-            let path = e.path();
+        for entry in entries.flatten() {
+            let path = entry.path();
             if path.is_file() && is_sidecar(&file_name(&path)) {
                 let _ = fs::remove_file(&path);
             }
@@ -237,8 +242,8 @@ pub fn sweep(tools_dir: &Path, log: &Log, alive: &dyn Fn(u32) -> bool) {
     }
 
     if let Ok(entries) = fs::read_dir(tools_dir) {
-        for e in entries.flatten() {
-            let path = e.path();
+        for entry in entries.flatten() {
+            let path = entry.path();
             if !path.is_dir() {
                 continue;
             }
@@ -263,9 +268,9 @@ fn restore_bundled_stale(tools_dir: &Path, log: &Log) {
     };
     let newest = entries
         .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.is_file() && lower_name(p).starts_with("yt-dlp.exe.stale-"))
-        .max_by(|a, b| file_name(a).cmp(&file_name(b)));
+        .map(|entry| entry.path())
+        .filter(|path| path.is_file() && lower_name(path).starts_with("yt-dlp.exe.stale-"))
+        .max_by(|path, right| file_name(path).cmp(&file_name(right)));
     let Some(newest) = newest else {
         return;
     };

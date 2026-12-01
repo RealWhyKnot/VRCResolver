@@ -4,26 +4,29 @@ pub fn thumbprint(der: &[u8]) -> String {
     hex::encode_upper(Sha1::digest(der))
 }
 
-pub(super) fn unix(t: SystemTime) -> i64 {
-    match t.duration_since(UNIX_EPOCH) {
-        Ok(d) => i64::try_from(d.as_secs()).unwrap_or(i64::MAX),
-        Err(e) => -i64::try_from(e.duration().as_secs()).unwrap_or(i64::MAX),
+pub(super) fn unix(time: SystemTime) -> i64 {
+    match time.duration_since(UNIX_EPOCH) {
+        Ok(duration) => i64::try_from(duration.as_secs()).unwrap_or(i64::MAX),
+        Err(error) => -i64::try_from(error.duration().as_secs()).unwrap_or(i64::MAX),
     }
 }
 
-pub(super) fn ymd(t: SystemTime) -> Result<(i32, u8, u8), String> {
-    let s = UtcStamp::at(t);
-    let year = i32::try_from(s.year).map_err(|e| format!("convert certificate year: {e}"))?;
-    let month = u8::try_from(s.month).map_err(|e| format!("convert certificate month: {e}"))?;
-    let day = u8::try_from(s.day).map_err(|e| format!("convert certificate day: {e}"))?;
+pub(super) fn ymd(time: SystemTime) -> Result<(i32, u8, u8), String> {
+    let utc_stamp = UtcStamp::at(time);
+    let year = i32::try_from(utc_stamp.year)
+        .map_err(|error| format!("convert certificate year: {error}"))?;
+    let month = u8::try_from(utc_stamp.month)
+        .map_err(|error| format!("convert certificate month: {error}"))?;
+    let day =
+        u8::try_from(utc_stamp.day).map_err(|error| format!("convert certificate day: {error}"))?;
     Ok((year, month, day))
 }
 
 pub fn generate(now: SystemTime) -> Result<CertMaterial, String> {
     let key = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256)
-        .map_err(|e| format!("generate certificate key: {e}"))?;
+        .map_err(|error| format!("generate certificate key: {error}"))?;
     let mut params = CertificateParams::new(vec![GATEWAY_HOST.to_owned(), "localhost".to_owned()])
-        .map_err(|e| format!("set certificate names: {e}"))?;
+        .map_err(|error| format!("set certificate names: {error}"))?;
     params
         .subject_alt_names
         .push(SanType::IpAddress(IpAddr::V4(Ipv4Addr::LOCALHOST)));
@@ -33,13 +36,13 @@ pub fn generate(now: SystemTime) -> Result<CertMaterial, String> {
     params.is_ca = IsCa::ExplicitNoCa;
     params.key_usages = vec![KeyUsagePurpose::DigitalSignature];
     params.extended_key_usages = vec![ExtendedKeyUsagePurpose::ServerAuth];
-    let (y, m, d) = ymd(now - DAY)?;
-    params.not_before = date_time_ymd(y, m, d);
-    let (y, m, d) = ymd(now + DAY * u32::try_from(VALIDITY_DAYS).unwrap_or(u32::MAX))?;
-    params.not_after = date_time_ymd(y, m, d);
+    let (year, month, day) = ymd(now - DAY)?;
+    params.not_before = date_time_ymd(year, month, day);
+    let (year, month, day) = ymd(now + DAY * u32::try_from(VALIDITY_DAYS).unwrap_or(u32::MAX))?;
+    params.not_after = date_time_ymd(year, month, day);
     let cert = params
         .self_signed(&key)
-        .map_err(|e| format!("sign certificate: {e}"))?;
+        .map_err(|error| format!("sign certificate: {error}"))?;
     Ok(CertMaterial {
         cert_der: cert.der().to_vec(),
         key_der: key.serialize_der(),
@@ -47,43 +50,43 @@ pub fn generate(now: SystemTime) -> Result<CertMaterial, String> {
 }
 
 pub fn inspect(der: &[u8]) -> Result<CertFacts, String> {
-    let (rest, cert) =
-        x509_parser::parse_x509_certificate(der).map_err(|e| format!("decode certificate: {e}"))?;
+    let (rest, cert) = x509_parser::parse_x509_certificate(der)
+        .map_err(|error| format!("decode certificate: {error}"))?;
     if !rest.is_empty() {
         return Err("trailing bytes after certificate".to_owned());
     }
     let cn_matches = cert.subject().iter_common_name().any(|cn| {
         cn.as_str()
-            .is_ok_and(|v| v.eq_ignore_ascii_case(GATEWAY_HOST))
+            .is_ok_and(|value| value.eq_ignore_ascii_case(GATEWAY_HOST))
     });
     let ours = cn_matches && cert.subject().as_raw() == cert.issuer().as_raw();
     let ca = cert
         .basic_constraints()
-        .map_err(|e| format!("read certificate basic constraints: {e}"))?
-        .is_some_and(|b| b.value.ca);
+        .map_err(|error| format!("read certificate basic constraints: {error}"))?
+        .is_some_and(|basic_extension| basic_extension.value.ca);
     let server_auth_only = cert
         .extended_key_usage()
-        .map_err(|e| format!("read certificate key usage: {e}"))?
-        .is_some_and(|e| {
-            let u = e.value;
-            u.server_auth
-                && !u.any
-                && !u.client_auth
-                && !u.code_signing
-                && !u.email_protection
-                && !u.time_stamping
-                && !u.ocsp_signing
-                && u.other.is_empty()
+        .map_err(|error| format!("read certificate key usage: {error}"))?
+        .is_some_and(|usage_extension| {
+            let key_usage = usage_extension.value;
+            key_usage.server_auth
+                && !key_usage.any
+                && !key_usage.client_auth
+                && !key_usage.code_signing
+                && !key_usage.email_protection
+                && !key_usage.time_stamping
+                && !key_usage.ocsp_signing
+                && key_usage.other.is_empty()
         });
     let mut dns_names = Vec::new();
     let mut ips = Vec::new();
     if let Some(san) = cert
         .subject_alternative_name()
-        .map_err(|e| format!("read certificate alternative names: {e}"))?
+        .map_err(|error| format!("read certificate alternative names: {error}"))?
     {
         for name in &san.value.general_names {
             match name {
-                GeneralName::DNSName(d) => dns_names.push((*d).to_owned()),
+                GeneralName::DNSName(dns_name) => dns_names.push((*dns_name).to_owned()),
                 GeneralName::IPAddress(raw) => match raw.len() {
                     4 => ips.push(IpAddr::from(<[u8; 4]>::try_from(*raw).unwrap_or_default())),
                     16 => ips.push(IpAddr::from(<[u8; 16]>::try_from(*raw).unwrap_or_default())),
@@ -105,7 +108,7 @@ pub fn inspect(der: &[u8]) -> Result<CertFacts, String> {
 }
 
 pub fn is_ours(der: &[u8]) -> bool {
-    inspect(der).is_ok_and(|f| f.ours)
+    inspect(der).is_ok_and(|cert_facts| cert_facts.ours)
 }
 
 pub fn usable(facts: &CertFacts, now: SystemTime) -> bool {
@@ -125,8 +128,9 @@ pub fn validate_for_trust(der: &[u8], now: SystemTime) -> Result<CertFacts, Stri
     if !facts.server_auth_only {
         return Err("certificate is not limited to server authentication".to_owned());
     }
-    let allowed_dns =
-        |d: &String| d.eq_ignore_ascii_case(GATEWAY_HOST) || d.eq_ignore_ascii_case("localhost");
+    let allowed_dns = |detail: &String| {
+        detail.eq_ignore_ascii_case(GATEWAY_HOST) || detail.eq_ignore_ascii_case("localhost")
+    };
     if facts.dns_names.is_empty() || !facts.dns_names.iter().all(allowed_dns) {
         return Err("certificate names hosts other than the local relay".to_owned());
     }
@@ -151,13 +155,13 @@ pub fn server_config(material: &CertMaterial) -> Result<Arc<rustls::ServerConfig
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let mut config = rustls::ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
-        .map_err(|e| format!("select TLS protocol versions: {e}"))?
+        .map_err(|error| format!("select TLS protocol versions: {error}"))?
         .with_no_client_auth()
         .with_single_cert(
             vec![CertificateDer::from(material.cert_der.clone())],
             PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(material.key_der.clone())),
         )
-        .map_err(|e| format!("configure TLS certificate: {e}"))?;
+        .map_err(|error| format!("configure TLS certificate: {error}"))?;
     config.alpn_protocols = vec![b"http/1.1".to_vec()];
     Ok(Arc::new(config))
 }

@@ -48,7 +48,7 @@ const CONTRACT: &str = include_str!(concat!(
 ));
 
 fn contract() -> Value {
-    serde_json::from_str(CONTRACT).unwrap_or_else(|e| panic!("{e}"))
+    serde_json::from_str(CONTRACT).unwrap_or_else(|error| panic!("{error}"))
 }
 
 fn strings(root: &Value, name: &str) -> Vec<String> {
@@ -56,8 +56,9 @@ fn strings(root: &Value, name: &str) -> Vec<String> {
         .as_array()
         .unwrap_or_else(|| panic!("{name} is not an array"))
         .iter()
-        .map(|v| {
-            v.as_str()
+        .map(|value| {
+            value
+                .as_str()
                 .unwrap_or_else(|| panic!("{name} holds a non-string"))
                 .to_owned()
         })
@@ -67,7 +68,7 @@ fn strings(root: &Value, name: &str) -> Vec<String> {
 }
 
 fn sorted(items: &[&str]) -> Vec<String> {
-    let mut out: Vec<String> = items.iter().map(|s| (*s).to_owned()).collect();
+    let mut out: Vec<String> = items.iter().map(|text| (*text).to_owned()).collect();
     out.sort();
     out
 }
@@ -75,7 +76,7 @@ fn sorted(items: &[&str]) -> Vec<String> {
 fn number(root: &Value, section: &str, name: &str) -> i32 {
     root[section][name]
         .as_i64()
-        .and_then(|n| i32::try_from(n).ok())
+        .and_then(|count| i32::try_from(count).ok())
         .unwrap_or_else(|| panic!("{section}.{name} is not an i32"))
 }
 
@@ -83,14 +84,14 @@ fn json_sample(root: &Value, name: &str) -> Value {
     let text = root["json_samples"][name]
         .as_str()
         .unwrap_or_else(|| panic!("no json sample for {name}"));
-    serde_json::from_str(text).unwrap_or_else(|e| panic!("{e}"))
+    serde_json::from_str(text).unwrap_or_else(|error| panic!("{error}"))
 }
 
 fn msgpack_sample(root: &Value, name: &str) -> Vec<u8> {
     let text = root["msgpack_samples_hex"][name]
         .as_str()
         .unwrap_or_else(|| panic!("no msgpack sample for {name}"));
-    hex::decode(text).unwrap_or_else(|e| panic!("{e}"))
+    hex::decode(text).unwrap_or_else(|error| panic!("{error}"))
 }
 
 fn text(root: &Value, name: &str) -> Option<String> {
@@ -103,30 +104,31 @@ fn int(root: &Value, name: &str) -> Option<i64> {
 
 fn encode(items: Vec<Mp>) -> Vec<u8> {
     let mut out = Vec::new();
-    rmpv::encode::write_value(&mut out, &Mp::Array(items)).unwrap_or_else(|e| panic!("{e}"));
+    rmpv::encode::write_value(&mut out, &Mp::Array(items))
+        .unwrap_or_else(|error| panic!("{error}"));
     out
 }
 
-fn s(v: &str) -> Mp {
-    Mp::from(v)
+fn mp_text(value: &str) -> Mp {
+    Mp::from(value)
 }
 
 fn resolved(payload: &[u8]) -> ResolveResponse {
     match decode_binary(payload) {
-        Ok(BinaryFrame::Resolved(r)) => r,
+        Ok(BinaryFrame::Resolved(resolve_response)) => resolve_response,
         other => panic!("expected resolved, got {other:?}"),
     }
 }
 
 fn fallback_frame(payload: &[u8]) -> ResolveResponse {
     match decode_binary(payload) {
-        Ok(BinaryFrame::FallbackNative(r)) => r,
+        Ok(BinaryFrame::FallbackNative(resolve_response)) => resolve_response,
         other => panic!("expected fallback_native, got {other:?}"),
     }
 }
 
 fn is_simple_guid(id: &str) -> bool {
-    id.len() == 32 && id.bytes().all(|b| b.is_ascii_hexdigit())
+    id.len() == 32 && id.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 fn probe(phase: Phase, dns_ms: Option<u64>, tcp_ms: Option<u64>) -> Probe {
@@ -153,7 +155,7 @@ struct IdFile {
 }
 
 fn id_file() -> IdFile {
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let root = dir.path().to_path_buf();
     IdFile {
         path: root.join(identity::FILE_NAME),
@@ -164,7 +166,7 @@ fn id_file() -> IdFile {
 
 fn read_trimmed(path: &Path) -> String {
     fs::read_to_string(path)
-        .unwrap_or_else(|e| panic!("{e}"))
+        .unwrap_or_else(|error| panic!("{error}"))
         .trim()
         .to_owned()
 }
@@ -176,14 +178,14 @@ fn lock_exclusively(path: &Path) -> fs::File {
         .read(true)
         .share_mode(0)
         .open(path)
-        .unwrap_or_else(|e| panic!("{e}"))
+        .unwrap_or_else(|error| panic!("{error}"))
 }
 
 fn list(dir: &Path) -> Vec<String> {
     let mut names: Vec<String> = fs::read_dir(dir)
-        .unwrap_or_else(|e| panic!("{e}"))
+        .unwrap_or_else(|error| panic!("{error}"))
         .filter_map(Result::ok)
-        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
         .collect();
     names.sort();
     names
@@ -196,7 +198,7 @@ struct CacheDir {
 }
 
 fn cache_dir() -> CacheDir {
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let root = dir.path().to_path_buf();
     CacheDir {
         path: root.join(welcome_cache::FILE_NAME),
@@ -205,8 +207,8 @@ fn cache_dir() -> CacheDir {
     }
 }
 
-fn cache(c: &CacheDir) -> WelcomeCache {
-    WelcomeCache::new(c.path.clone(), Log::disabled())
+fn cache(cache_dir: &CacheDir) -> WelcomeCache {
+    WelcomeCache::new(cache_dir.path.clone(), Log::disabled())
 }
 
 fn welcome(node: Option<&str>) -> WelcomeFrame {
@@ -218,7 +220,7 @@ fn welcome(node: Option<&str>) -> WelcomeFrame {
 }
 
 fn owned(items: &[&str]) -> Option<Vec<String>> {
-    Some(items.iter().map(|s| (*s).to_owned()).collect())
+    Some(items.iter().map(|text| (*text).to_owned()).collect())
 }
 
 fn machine() -> Machine {
@@ -234,10 +236,10 @@ type Sent = Arc<Mutex<Vec<ReportPayload>>>;
 fn recording_post(status: u16) -> (Post, Sent) {
     let sent: Sent = Arc::new(Mutex::new(Vec::new()));
     let keep = Arc::clone(&sent);
-    let post: Post = Arc::new(move |p: &ReportPayload| {
+    let post: Post = Arc::new(move |report_payload: &ReportPayload| {
         keep.lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .push(p.clone());
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .push(report_payload.clone());
         Ok(status)
     });
     (post, sent)
@@ -260,7 +262,12 @@ fn yt_request() -> ResolveRequest {
 
 fn wait_for(sent: &Sent, count: usize) {
     let until = std::time::Instant::now() + Duration::from_secs(5);
-    while sent.lock().unwrap_or_else(|e| e.into_inner()).len() < count {
+    while sent
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .len()
+        < count
+    {
         assert!(std::time::Instant::now() < until, "report never posted");
         std::thread::sleep(Duration::from_millis(10));
     }

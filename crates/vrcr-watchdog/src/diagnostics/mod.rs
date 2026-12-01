@@ -310,7 +310,7 @@ impl PlaybackLog {
         let mut requests = self
             .resolve_requests
             .lock()
-            .unwrap_or_else(|e| e.into_inner());
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         requests.retain(|_, at| request_is_recent(now, *at));
         if requests.len() >= CAPACITY
             && let Some(oldest) = requests
@@ -326,7 +326,7 @@ impl PlaybackLog {
     pub(crate) fn recently_requested(&self, url: &str, now: SystemTime) -> bool {
         self.resolve_requests
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
             .get(&resolve_request_key(url))
             .is_some_and(|at| request_is_recent(now, *at))
     }

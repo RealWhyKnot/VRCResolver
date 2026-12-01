@@ -26,9 +26,9 @@ fn second_store_id_is_tried_only_after_the_first_fails() {
 fn media_foundation_probe_answers_on_this_machine() {
     let all = codec::probe_all();
     let verified = all.unwrap_or_else(|| panic!("Media Foundation did not start"));
-    for c in &verified {
-        assert!(wire::EXTENSION_BACKED_VIDEO_CODECS.contains(&c.as_str()));
-        assert_eq!(codec::probe_decoder(c), Some(true));
+    for text in &verified {
+        assert!(wire::EXTENSION_BACKED_VIDEO_CODECS.contains(&text.as_str()));
+        assert_eq!(codec::probe_decoder(text), Some(true));
     }
 }
 
@@ -44,12 +44,14 @@ fn parent_process_names_whoever_started_the_test_binary() {
         !name.is_empty() && !name.contains(' ') && !name.to_lowercase().ends_with(".exe"),
         "{parent}"
     );
-    let pid: u32 = pid.parse().unwrap_or_else(|e| panic!("{parent}: {e}"));
+    let pid: u32 = pid
+        .parse()
+        .unwrap_or_else(|error| panic!("{parent}: {error}"));
     assert_ne!(pid, std::process::id());
     let procs = vrcr_shared::win::list_processes();
     let found = procs
         .iter()
-        .find(|p| p.pid == pid)
+        .find(|process_info| process_info.pid == pid)
         .unwrap_or_else(|| panic!("{parent}"));
     assert_eq!(vrcr_shared::win::process_stem(&found.exe), name);
     let mine = vrcr_shared::win::process_start_time(std::process::id());
@@ -62,16 +64,16 @@ fn parent_process_names_whoever_started_the_test_binary() {
 #[test]
 fn describe_parent_handles_missing_and_self_parented_entries() {
     use vrcr_shared::win::{ProcessInfo, describe_parent};
-    let p = |pid, parent_pid, exe: &str| ProcessInfo {
+    let callback = |pid, parent_pid, exe: &str| ProcessInfo {
         pid,
         parent_pid,
         exe: exe.to_owned(),
     };
     let list = vec![
-        p(4, 0, "System"),
-        p(100, 50, "cargo.exe"),
-        p(200, 100, "tests.EXE"),
-        p(300, 300, "odd.exe"),
+        callback(4, 0, "System"),
+        callback(100, 50, "cargo.exe"),
+        callback(200, 100, "tests.EXE"),
+        callback(300, 300, "odd.exe"),
     ];
     assert_eq!(
         describe_parent(&list, 200).as_deref(),

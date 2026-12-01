@@ -89,13 +89,13 @@ pub fn select_release(
         zip_url,
         zip_name,
         zip_digest,
-        integrity_url: integrity_url.filter(|u| !u.trim().is_empty()),
+        integrity_url: integrity_url.filter(|url| !url.trim().is_empty()),
         body: text(entry, "body"),
     })
 }
 
 pub fn is_sha256_hex(value: &str) -> bool {
-    value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit())
+    value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 pub fn integrity_sha(text: &str, zip_name: &str) -> Option<String> {
@@ -144,7 +144,7 @@ pub fn expected_sha(
                     return Some(sha);
                 }
             }
-            Err(e) => log(format!("[updater] integrity asset read failed: {e}")),
+            Err(text) => log(format!("[updater] integrity asset read failed: {text}")),
         }
     }
     asset_digest_sha(release.zip_digest.as_deref()).or_else(|| legacy_body_sha(&release.body))
@@ -159,9 +159,9 @@ pub fn include_prereleases(settings_json: Option<&str>) -> bool {
 
 pub fn safe_file_token(tag: &str) -> String {
     tag.chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') {
-                c
+        .map(|character| {
+            if character.is_ascii_alphanumeric() || matches!(character, '.' | '-' | '_') {
+                character
             } else {
                 '_'
             }

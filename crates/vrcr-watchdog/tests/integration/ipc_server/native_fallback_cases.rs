@@ -63,7 +63,7 @@ fn one_failure_from_open() -> Arc<HealthGate> {
 }
 
 fn rig(mesh: Arc<FakeMesh>, hosts: &[&str]) -> Rig {
-    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let out = Capture::default();
     let hint = Arc::new(OgFallbackHint::default());
     let gate = one_failure_from_open();
@@ -78,7 +78,7 @@ fn rig(mesh: Arc<FakeMesh>, hosts: &[&str]) -> Rig {
         .local(Some(step))
         .report_fallback(move |_, reason| {
             sink.lock()
-                .unwrap_or_else(|e| e.into_inner())
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .push(reason.to_owned());
         })
         .native_fallback(listed(hosts))
@@ -101,20 +101,22 @@ fn resolve_line(id: &str, url: &str, extra: &str) -> String {
     )
 }
 
-fn assert_nothing_counted(r: &Rig, url: &str) {
-    assert_eq!(r.local.calls.load(Ordering::SeqCst), 0);
+fn assert_nothing_counted(rig: &Rig, url: &str) {
+    assert_eq!(rig.local.calls.load(Ordering::SeqCst), 0);
     assert_eq!(
-        *r.reports.lock().unwrap_or_else(|e| e.into_inner()),
+        *rig.reports
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()),
         Vec::<String>::new()
     );
-    assert_eq!(r.hint.strikes(url), 0);
-    assert!(!r.hint.should_prefer_og(url));
+    assert_eq!(rig.hint.strikes(url), 0);
+    assert!(!rig.hint.should_prefer_og(url));
     assert_eq!(
-        r.gate.should_short_circuit(true, URL),
+        rig.gate.should_short_circuit(true, URL),
         (false, Transition::None)
     );
     assert_eq!(
-        r.gate.record_resolve_outcome(
+        rig.gate.record_resolve_outcome(
             URL,
             health::ResolveOutcome {
                 healthy: false,
@@ -127,66 +129,66 @@ fn assert_nothing_counted(r: &Rig, url: &str) {
 
 #[tokio::test(start_paused = true)]
 async fn listed_host_falls_back_natively_without_asking_the_server() {
-    let r = rig(
+    let rig = rig(
         FakeMesh::always(resolved_step()),
         &["ksync.arcanescripts.com"],
     );
 
-    let v = ask(&r.ipc, &resolve_line("n1", KSYNC_URL, "")).await;
+    let value = ask(&rig.ipc, &resolve_line("n1", KSYNC_URL, "")).await;
 
-    assert_eq!(v["action"], action::FALLBACK_NATIVE);
-    assert_eq!(v["id"], "n1");
-    assert_eq!(reason(&v), fallback::NATIVE_FALLBACK_HOST);
-    assert_eq!(v.get("public_message"), None);
-    assert_eq!(r.mesh.resolves().len(), 0);
-    assert_eq!(r.mesh.feedback(), Vec::<Feedback>::new());
-    assert_nothing_counted(&r, KSYNC_URL);
+    assert_eq!(value["action"], action::FALLBACK_NATIVE);
+    assert_eq!(value["id"], "n1");
+    assert_eq!(reason(&value), fallback::NATIVE_FALLBACK_HOST);
+    assert_eq!(value.get("public_message"), None);
+    assert_eq!(rig.mesh.resolves().len(), 0);
+    assert_eq!(rig.mesh.feedback(), Vec::<Feedback>::new());
+    assert_nothing_counted(&rig, KSYNC_URL);
 }
 
 #[tokio::test(start_paused = true)]
 async fn wrapper_re_ask_for_a_listed_host_stays_local() {
-    let r = rig(
+    let rig = rig(
         FakeMesh::always(resolved_step()),
         &["ksync.arcanescripts.com"],
     );
 
-    let v = ask(
-        &r.ipc,
+    let value = ask(
+        &rig.ipc,
         &resolve_line("n2", KSYNC_URL, ",\"skip_native_hint\":true"),
     )
     .await;
 
-    assert_eq!(reason(&v), fallback::NATIVE_FALLBACK_HOST);
-    assert_eq!(r.mesh.resolves().len(), 0);
-    assert_nothing_counted(&r, KSYNC_URL);
+    assert_eq!(reason(&value), fallback::NATIVE_FALLBACK_HOST);
+    assert_eq!(rig.mesh.resolves().len(), 0);
+    assert_nothing_counted(&rig, KSYNC_URL);
 }
 
 #[tokio::test(start_paused = true)]
 async fn wildcard_entries_cover_subdomains_but_not_the_apex() {
-    let r = rig(
+    let rig = rig(
         FakeMesh::always(resolved_step()),
         &["*.native.example.test"],
     );
 
     let sub = ask(
-        &r.ipc,
+        &rig.ipc,
         &resolve_line("w1", "https://cdn.native.example.test/a", ""),
     )
     .await;
     let apex = ask(
-        &r.ipc,
+        &rig.ipc,
         &resolve_line("w2", "https://native.example.test/a", ""),
     )
     .await;
 
     assert_eq!(reason(&sub), fallback::NATIVE_FALLBACK_HOST);
     assert_eq!(apex["url"], MESH_MEDIA);
-    assert_eq!(r.mesh.resolves().len(), 1);
+    assert_eq!(rig.mesh.resolves().len(), 1);
 }
 
 #[tokio::test(start_paused = true)]
 async fn look_alike_hosts_still_go_to_the_server() {
-    let r = rig(
+    let rig = rig(
         FakeMesh::always(resolved_step()),
         &["ksync.arcanescripts.com"],
     );
@@ -197,33 +199,33 @@ async fn look_alike_hosts_still_go_to_the_server() {
     ];
 
     for (index, url) in urls.iter().enumerate() {
-        let v = ask(&r.ipc, &resolve_line(&format!("l{index}"), url, "")).await;
-        assert_eq!(v["url"], MESH_MEDIA, "{url}");
+        let value = ask(&rig.ipc, &resolve_line(&format!("l{index}"), url, "")).await;
+        assert_eq!(value["url"], MESH_MEDIA, "{url}");
     }
 
-    assert_eq!(r.mesh.resolves().len(), urls.len());
+    assert_eq!(rig.mesh.resolves().len(), urls.len());
 }
 
 #[tokio::test(start_paused = true)]
 async fn empty_list_sends_every_host_to_the_server() {
-    let r = rig(FakeMesh::always(resolved_step()), &[]);
+    let rig = rig(FakeMesh::always(resolved_step()), &[]);
 
-    let v = ask(&r.ipc, &resolve_line("e1", KSYNC_URL, "")).await;
+    let value = ask(&rig.ipc, &resolve_line("e1", KSYNC_URL, "")).await;
 
-    assert_eq!(v["url"], MESH_MEDIA);
-    assert_eq!(r.mesh.resolves().len(), 1);
+    assert_eq!(value["url"], MESH_MEDIA);
+    assert_eq!(rig.mesh.resolves().len(), 1);
 }
 
 #[tokio::test(start_paused = true)]
 async fn listed_host_shows_one_calm_console_line() {
-    let r = rig(
+    let rig = rig(
         FakeMesh::always(resolved_step()),
         &["ksync.arcanescripts.com"],
     );
 
-    ask(&r.ipc, &resolve_line("c1", KSYNC_URL, "")).await;
+    ask(&rig.ipc, &resolve_line("c1", KSYNC_URL, "")).await;
 
-    let console = r.out.text();
+    let console = rig.out.text();
     assert_eq!(
         console.matches(NATIVE_FALLBACK_SENTENCE).count(),
         1,
@@ -235,7 +237,7 @@ async fn listed_host_shows_one_calm_console_line() {
         !console.contains("VRChat will try it on its own"),
         "{console}"
     );
-    let logs = r.out.logs();
+    let logs = rig.out.logs();
     assert!(!logs.contains("resolve failed"), "{logs}");
     assert!(
         logs.contains("native fallback (site blocks the server) id=c1"),
@@ -245,29 +247,29 @@ async fn listed_host_shows_one_calm_console_line() {
 
 #[tokio::test(start_paused = true)]
 async fn server_native_fallback_host_reply_is_expected_and_not_retried() {
-    let r = rig(
+    let rig = rig(
         FakeMesh::always(fallback_step(fallback::NATIVE_FALLBACK_HOST)),
         &[],
     );
 
-    let v = ask(&r.ipc, &resolve_line("s1", KSYNC_URL, "")).await;
+    let value = ask(&rig.ipc, &resolve_line("s1", KSYNC_URL, "")).await;
 
-    assert_eq!(v["action"], action::FALLBACK_NATIVE);
-    assert_eq!(v["id"], "s1");
-    assert_eq!(reason(&v), fallback::NATIVE_FALLBACK_HOST);
-    assert_eq!(r.mesh.resolves().len(), 1);
-    assert_nothing_counted(&r, KSYNC_URL);
-    assert_eq!(r.out.text().matches(NATIVE_FALLBACK_SENTENCE).count(), 1);
+    assert_eq!(value["action"], action::FALLBACK_NATIVE);
+    assert_eq!(value["id"], "s1");
+    assert_eq!(reason(&value), fallback::NATIVE_FALLBACK_HOST);
+    assert_eq!(rig.mesh.resolves().len(), 1);
+    assert_nothing_counted(&rig, KSYNC_URL);
+    assert_eq!(rig.out.text().matches(NATIVE_FALLBACK_SENTENCE).count(), 1);
 }
 
 #[tokio::test(start_paused = true)]
 async fn other_server_fallbacks_still_count_against_health() {
-    let r = rig(
+    let rig = rig(
         FakeMesh::always(fallback_step(fallback::SERVER_UNREACHABLE)),
         &["ksync.arcanescripts.com"],
     );
 
-    ask(&r.ipc, &resolve_line("o1", URL, "")).await;
+    ask(&rig.ipc, &resolve_line("o1", URL, "")).await;
 
-    assert!(r.gate.should_short_circuit(true, URL).0);
+    assert!(rig.gate.should_short_circuit(true, URL).0);
 }

@@ -152,7 +152,8 @@ impl<M: Mesh> Ipc<M> {
                     "resolver restored -- mesh resolving re-enabled",
                 );
             }
-            og_rescue = paused && hint.is_some_and(|h| h.is_og_blocked(&req.url));
+            og_rescue =
+                paused && hint.is_some_and(|fallback_hint| fallback_hint.is_og_blocked(&req.url));
             if og_rescue {
                 self.ux.log_write(
                     Component::Ipc,
@@ -319,7 +320,7 @@ impl<M: Mesh> Ipc<M> {
                     )
                     .await;
                 }
-                Err(f) => failure = Some(f),
+                Err(failed) => failure = Some(failed),
             }
         }
 
@@ -369,15 +370,15 @@ impl<M: Mesh> Ipc<M> {
             )
         } else if outcome == action::RESOLVED {
             (ResolveStatus::Resolved, None)
-        } else if let Some(r) = fail_reason {
-            (ResolveStatus::Failed, Some(r.to_owned()))
+        } else if let Some(text) = fail_reason {
+            (ResolveStatus::Failed, Some(text.to_owned()))
         } else if outcome == action::FALLBACK_NATIVE {
             (
                 ResolveStatus::Fallback,
                 Some(
                     server_reason
                         .clone()
-                        .filter(|r| !r.is_empty())
+                        .filter(|text| !text.is_empty())
                         .unwrap_or_else(|| "unspecified".to_owned()),
                 ),
             )
@@ -517,7 +518,7 @@ impl<M: Mesh> Ipc<M> {
                     cid_suffix(cid),
                     result
                         .retry_after_ms
-                        .map(|v| v.to_string())
+                        .map(|number| number.to_string())
                         .unwrap_or_default()
                 ));
                 return Ok(result);
@@ -546,7 +547,7 @@ impl<M: Mesh> Ipc<M> {
         deadline: Instant,
     ) -> Result<MeshResult, Failure> {
         match tokio::time::timeout_at(deadline, self.mesh.resolve(req, deadline)).await {
-            Ok(Ok(r)) => Ok(r),
+            Ok(Ok(mesh_result)) => Ok(mesh_result),
             Ok(Err(_)) => Err(Failure::Internal),
             Err(_) => Err(Failure::Deadline),
         }

@@ -73,9 +73,9 @@ fn playback_proxy_urls_accept_only_first_party_proxy_shapes() {
         ),
         ("not a url", false),
     ];
-    let p = builtin();
+    let party_policy = builtin();
     for (url, expected) in cases {
-        assert_eq!(p.is_playback_proxy_url(url), expected, "{url}");
+        assert_eq!(party_policy.is_playback_proxy_url(url), expected, "{url}");
     }
 }
 
@@ -90,9 +90,9 @@ fn first_party_hosts_cover_both_families() {
         ("vrcresolver.com.evil.com", false),
         ("example.com", false),
     ];
-    let p = builtin();
+    let party_policy = builtin();
     for (host, expected) in cases {
-        assert_eq!(p.is_first_party_host(host), expected, "{host}");
+        assert_eq!(party_policy.is_first_party_host(host), expected, "{host}");
     }
 }
 
@@ -121,17 +121,18 @@ fn trust_gateway_extension_keeps_the_avpro_dispatch_extension() {
         ("https://cdn.example.com/video/no-extension?sig=abc", ""),
         ("not a url", ""),
     ];
-    let p = builtin();
+    let party_policy = builtin();
     for (url, expected) in cases {
-        assert_eq!(p.trust_gateway_extension(url), expected, "{url}");
+        assert_eq!(party_policy.trust_gateway_extension(url), expected, "{url}");
     }
 }
 
 #[test]
 fn trust_gateway_wraps_only_first_party_playback_targets() {
-    let p = builtin();
+    let party_policy = builtin();
     let target = "https://node1.whyknot.dev/api/proxy/manifest.m3u8?q=abc";
-    let local = trust_gateway::build(&p, 51234, target, Some("test-session"), "http").unwrap();
+    let local =
+        trust_gateway::build(&party_policy, 51234, target, Some("test-session"), "http").unwrap();
     assert!(
         local.starts_with(
             "http://localhost.youtube.com:51234/play/testsession/manifest.m3u8?target="
@@ -143,7 +144,7 @@ fn trust_gateway_wraps_only_first_party_playback_targets() {
     );
     assert!(
         trust_gateway::build(
-            &p,
+            &party_policy,
             51234,
             "https://cdn.example.com/video/seg.ts",
             Some("s"),
@@ -153,7 +154,7 @@ fn trust_gateway_wraps_only_first_party_playback_targets() {
     );
     assert!(
         trust_gateway::build(
-            &p,
+            &party_policy,
             51234,
             "http://localhost.youtube.com:51234/play/a/manifest.m3u8?target=x",
             Some("s"),
@@ -163,7 +164,7 @@ fn trust_gateway_wraps_only_first_party_playback_targets() {
     );
     assert!(
         trust_gateway::build(
-            &p,
+            &party_policy,
             51234,
             "https://node1.whyknot.dev/api/proxy/manifest.m3u8?note=localhost.youtube.com",
             Some("s"),
@@ -175,9 +176,10 @@ fn trust_gateway_wraps_only_first_party_playback_targets() {
 
 #[test]
 fn trust_gateway_can_emit_https_urls() {
-    let p = builtin();
+    let party_policy = builtin();
     let target = "https://node1.whyknot.dev/api/proxy/manifest.m3u8?q=abc";
-    let local = trust_gateway::build(&p, 51234, target, Some("test-session"), "https").unwrap();
+    let local =
+        trust_gateway::build(&party_policy, 51234, target, Some("test-session"), "https").unwrap();
     assert!(
         local.starts_with(
             "https://localhost.youtube.com:51234/play/testsession/manifest.m3u8?target="
@@ -191,16 +193,16 @@ fn trust_gateway_can_emit_https_urls() {
 
 #[test]
 fn trust_gateway_rejects_bad_ports_and_generates_a_session_when_none_is_given() {
-    let p = builtin();
+    let party_policy = builtin();
     let target = "https://node1.whyknot.dev/api/proxy/manifest.m3u8?q=abc";
-    assert!(trust_gateway::build(&p, 1024, target, None, "http").is_none());
-    assert!(trust_gateway::build(&p, 65536, target, None, "http").is_none());
-    assert!(trust_gateway::build(&p, 51234, target, Some("!!!"), "http").is_none());
-    let local = trust_gateway::build(&p, 51234, target, None, "http").unwrap();
+    assert!(trust_gateway::build(&party_policy, 1024, target, None, "http").is_none());
+    assert!(trust_gateway::build(&party_policy, 65536, target, None, "http").is_none());
+    assert!(trust_gateway::build(&party_policy, 51234, target, Some("!!!"), "http").is_none());
+    let local = trust_gateway::build(&party_policy, 51234, target, None, "http").unwrap();
     let session = local.split('/').nth(4).unwrap();
     assert_eq!(session.len(), 12);
     let long = "a".repeat(100);
-    let local = trust_gateway::build(&p, 51234, target, Some(&long), "http").unwrap();
+    let local = trust_gateway::build(&party_policy, 51234, target, Some(&long), "http").unwrap();
     assert_eq!(local.split('/').nth(4).unwrap().len(), 64);
 }
 
@@ -258,37 +260,38 @@ fn trust_gateway_extract_rejects_non_gateway_urls() {
 #[test]
 fn wrap_for_relay_passes_through_without_a_live_relay() {
     let dir = tempfile::tempdir().unwrap();
-    let p = builtin();
+    let party_policy = builtin();
     let target = "https://node1.whyknot.dev/api/proxy/manifest.m3u8?q=abc";
     assert_eq!(
-        trust_gateway::wrap_for_relay(&p, dir.path(), target, |_| true),
+        trust_gateway::wrap_for_relay(&party_policy, dir.path(), target, |_| true),
         target
     );
     std::fs::write(dir.path().join("relay_port.txt"), "51234\n").unwrap();
     assert_eq!(
-        trust_gateway::wrap_for_relay(&p, dir.path(), target, |_| false),
+        trust_gateway::wrap_for_relay(&party_policy, dir.path(), target, |_| false),
         target
     );
-    let wrapped = trust_gateway::wrap_for_relay(&p, dir.path(), target, |port| port == 51234);
+    let wrapped =
+        trust_gateway::wrap_for_relay(&party_policy, dir.path(), target, |port| port == 51234);
     assert!(wrapped.starts_with("http://localhost.youtube.com:51234/play/"));
     std::fs::write(dir.path().join("relay_scheme.txt"), "HTTPS").unwrap();
-    let wrapped = trust_gateway::wrap_for_relay(&p, dir.path(), target, |_| true);
+    let wrapped = trust_gateway::wrap_for_relay(&party_policy, dir.path(), target, |_| true);
     assert!(wrapped.starts_with("https://localhost.youtube.com:51234/play/"));
     let other = "https://cdn.example.com/v.mp4";
     assert_eq!(
-        trust_gateway::wrap_for_relay(&p, dir.path(), other, |_| true),
+        trust_gateway::wrap_for_relay(&party_policy, dir.path(), other, |_| true),
         other
     );
 }
 
 #[test]
 fn server_provided_hosts_extend_the_built_ins_and_never_replace_them() {
-    let p = FirstPartyPolicy::with_server_provided(Some(&["example-cdn.net"]), NONE);
-    assert!(p.is_first_party_host("example-cdn.net"));
-    assert!(p.is_first_party_host("node1.example-cdn.net"));
-    assert!(p.is_first_party_host("vrcresolver.com"));
-    assert!(p.is_first_party_host("proxy.whyknot.dev"));
-    assert!(!p.is_first_party_host("evil-example-cdn.net.attacker.io"));
+    let party_policy = FirstPartyPolicy::with_server_provided(Some(&["example-cdn.net"]), NONE);
+    assert!(party_policy.is_first_party_host("example-cdn.net"));
+    assert!(party_policy.is_first_party_host("node1.example-cdn.net"));
+    assert!(party_policy.is_first_party_host("vrcresolver.com"));
+    assert!(party_policy.is_first_party_host("proxy.whyknot.dev"));
+    assert!(!party_policy.is_first_party_host("evil-example-cdn.net.attacker.io"));
 }
 
 #[test]
@@ -301,18 +304,20 @@ fn server_provided_hosts_drop_invalid_entries() {
         "bad host.com",
         "",
     ] {
-        let p = FirstPartyPolicy::with_server_provided(Some(&[entry]), NONE);
-        assert!(!p.is_first_party_host(entry), "{entry}");
-        assert!(p.host_families().is_empty(), "{entry}");
+        let party_policy = FirstPartyPolicy::with_server_provided(Some(&[entry]), NONE);
+        assert!(!party_policy.is_first_party_host(entry), "{entry}");
+        assert!(party_policy.host_families().is_empty(), "{entry}");
     }
 }
 
 #[test]
 fn server_provided_hosts_cap_at_eight_entries() {
-    let many: Vec<String> = (0..12).map(|i| format!("host{i}.example")).collect();
-    let p = FirstPartyPolicy::with_server_provided(Some(&many), NONE);
-    assert!(p.is_first_party_host("host7.example"));
-    assert!(!p.is_first_party_host("host8.example"));
+    let many: Vec<String> = (0..12)
+        .map(|index| format!("host{index}.example"))
+        .collect();
+    let party_policy = FirstPartyPolicy::with_server_provided(Some(&many), NONE);
+    assert!(party_policy.is_first_party_host("host7.example"));
+    assert!(!party_policy.is_first_party_host("host8.example"));
 }
 
 #[test]
@@ -324,9 +329,11 @@ fn server_provided_paths_must_stay_under_api() {
         "/api/x/../y",
         "/api/trail/",
     ];
-    let p = FirstPartyPolicy::with_server_provided(NONE, Some(&paths));
-    assert!(p.is_playback_proxy_url("https://vrcresolver.com/api/next-proxy/manifest.m3u8"));
-    assert!(!p.is_playback_proxy_url("https://vrcresolver.com/anything/manifest.m3u8"));
+    let party_policy = FirstPartyPolicy::with_server_provided(NONE, Some(&paths));
+    assert!(
+        party_policy.is_playback_proxy_url("https://vrcresolver.com/api/next-proxy/manifest.m3u8")
+    );
+    assert!(!party_policy.is_playback_proxy_url("https://vrcresolver.com/anything/manifest.m3u8"));
     assert!(!builtin().is_playback_proxy_url("https://vrcresolver.com/api/next-proxy/x.m3u8"));
 }
 
@@ -355,8 +362,8 @@ fn re_ask_is_redundant_only_after_a_hintless_validation_reject() {
     assert!(!budget::re_ask_is_redundant(None, None));
 }
 
-fn ms(n: u64) -> Duration {
-    Duration::from_millis(n)
+fn ms(count: u64) -> Duration {
+    Duration::from_millis(count)
 }
 
 #[test]

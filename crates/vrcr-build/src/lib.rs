@@ -16,7 +16,7 @@ pub struct Exe<'a> {
 
 pub fn numeric_version(version: &str) -> [u16; 4] {
     let head = version.trim().trim_start_matches(['v', 'V']);
-    let head = head.split_once('-').map_or(head, |(h, _)| h);
+    let head = head.split_once('-').map_or(head, |(host, _)| host);
     let parts: Vec<&str> = head.split('.').collect();
     let mut out = [0u16; 4];
     if parts.is_empty() || parts.len() > 4 {
@@ -24,7 +24,7 @@ pub fn numeric_version(version: &str) -> [u16; 4] {
     }
     for (slot, part) in out.iter_mut().zip(&parts) {
         match part.parse::<u16>() {
-            Ok(n) => *slot = n,
+            Ok(count) => *slot = count,
             Err(_) => return [0; 4],
         }
     }
@@ -32,8 +32,8 @@ pub fn numeric_version(version: &str) -> [u16; 4] {
 }
 
 pub fn file_version(version: &str) -> String {
-    let [a, b, c, d] = numeric_version(version);
-    format!("{a}.{b}.{c}.{d}")
+    let [number, byte_count, count, days] = numeric_version(version);
+    format!("{number}.{byte_count}.{count}.{days}")
 }
 
 pub fn packed_version(version: &str) -> u64 {
@@ -48,9 +48,15 @@ pub fn rustc_version() -> String {
         .arg("-V")
         .output()
         .ok()
-        .and_then(|o| String::from_utf8(o.stdout).ok())
-        .map(|v| v.split_whitespace().take(2).collect::<Vec<_>>().join(" "))
-        .filter(|v| !v.is_empty())
+        .and_then(|output| String::from_utf8(output.stdout).ok())
+        .map(|value| {
+            value
+                .split_whitespace()
+                .take(2)
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .filter(|value| !value.is_empty())
         .unwrap_or_else(|| "rustc".to_owned())
 }
 
@@ -87,8 +93,8 @@ pub fn stamp(exe: &Exe<'_>) {
         .set_version_info(winresource::VersionInfo::FILEVERSION, packed)
         .set_version_info(winresource::VersionInfo::PRODUCTVERSION, packed)
         .set_manifest_file("app.manifest");
-    if let Err(e) = res.compile() {
-        writeln!(std::io::stderr(), "version resource failed: {e}")
+    if let Err(error) = res.compile() {
+        writeln!(std::io::stderr(), "version resource failed: {error}")
             .expect("build-script output must remain writable");
         std::process::exit(1);
     }

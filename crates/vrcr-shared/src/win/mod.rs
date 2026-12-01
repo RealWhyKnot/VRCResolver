@@ -139,10 +139,12 @@ pub fn process_stem(exe: &str) -> &str {
 }
 
 pub fn describe_parent(processes: &[ProcessInfo], own_pid: u32) -> Option<String> {
-    let me = processes.iter().find(|p| p.pid == own_pid)?;
+    let me = processes
+        .iter()
+        .find(|process_info| process_info.pid == own_pid)?;
     let parent = processes
         .iter()
-        .find(|p| p.pid == me.parent_pid && p.pid != own_pid)?;
+        .find(|process_info| process_info.pid == me.parent_pid && process_info.pid != own_pid)?;
     Some(format!("{} pid={}", process_stem(&parent.exe), parent.pid))
 }
 

@@ -26,25 +26,25 @@ const SHA_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 const SHA_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
 fn tmp() -> tempfile::TempDir {
-    tempfile::tempdir().unwrap_or_else(|e| panic!("{e}"))
+    tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"))
 }
 
 fn write(path: &Path, text: &str) {
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).unwrap_or_else(|e| panic!("{e}"));
+        fs::create_dir_all(parent).unwrap_or_else(|error| panic!("{error}"));
     }
-    fs::write(path, text).unwrap_or_else(|e| panic!("{e}"));
+    fs::write(path, text).unwrap_or_else(|error| panic!("{error}"));
 }
 
 fn read(path: &Path) -> String {
-    fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()))
+    fs::read_to_string(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
 
 fn names(dir: &Path) -> Vec<String> {
     let mut out: Vec<String> = fs::read_dir(dir)
-        .unwrap_or_else(|e| panic!("{e}"))
+        .unwrap_or_else(|error| panic!("{error}"))
         .filter_map(Result::ok)
-        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
         .collect();
     out.sort();
     out
@@ -63,21 +63,24 @@ fn zip_asset(name: &str) -> serde_json::Value {
 }
 
 fn manifest(files: &[&str]) -> String {
-    files.iter().map(|f| format!("{SHA_A}\t1\t{f}\n")).collect()
+    files
+        .iter()
+        .map(|field| format!("{SHA_A}\t1\t{field}\n"))
+        .collect()
 }
 
 fn build_zip(path: &Path, files: &[(&str, &str)]) {
-    let file = fs::File::create(path).unwrap_or_else(|e| panic!("{e}"));
+    let file = fs::File::create(path).unwrap_or_else(|error| panic!("{error}"));
     let mut zip = zip::ZipWriter::new(file);
     let options = zip::write::SimpleFileOptions::default()
         .compression_method(zip::CompressionMethod::Deflated);
     for (name, text) in files {
         zip.start_file(*name, options)
-            .unwrap_or_else(|e| panic!("{e}"));
+            .unwrap_or_else(|error| panic!("{error}"));
         zip.write_all(text.as_bytes())
-            .unwrap_or_else(|e| panic!("{e}"));
+            .unwrap_or_else(|error| panic!("{error}"));
     }
-    zip.finish().unwrap_or_else(|e| panic!("{e}"));
+    zip.finish().unwrap_or_else(|error| panic!("{error}"));
 }
 
 struct Fake {
@@ -178,7 +181,7 @@ impl Host for Fake {
     }
 
     fn download(&self, _url: &str, dest: &Path) -> Result<(), String> {
-        fs::write(dest, &self.zip_bytes).map_err(|e| format!("write fixture archive: {e}"))
+        fs::write(dest, &self.zip_bytes).map_err(|error| format!("write fixture archive: {error}"))
     }
 
     fn extract(&self, zip: &Path, dest: &Path) -> Result<(), String> {
@@ -217,7 +220,7 @@ fn world() -> World {
     write(&install.join("vrcresolver.exe"), "old watchdog");
     write(&install.join("vrcresolver.Updater.exe"), "running updater");
     write(&install.join("tools/yt-dlp.exe"), "old shim");
-    fs::create_dir_all(&temp).unwrap_or_else(|e| panic!("{e}"));
+    fs::create_dir_all(&temp).unwrap_or_else(|error| panic!("{error}"));
     World {
         _root: root,
         install,
@@ -243,9 +246,9 @@ fn release_zip(temp: &Path) -> (Vec<u8>, String) {
             ),
         ],
     );
-    let bytes = fs::read(&path).unwrap_or_else(|e| panic!("{e}"));
+    let bytes = fs::read(&path).unwrap_or_else(|error| panic!("{error}"));
     let sha = sha256_hex(&path).unwrap_or_default();
-    fs::remove_file(&path).unwrap_or_else(|e| panic!("{e}"));
+    fs::remove_file(&path).unwrap_or_else(|error| panic!("{error}"));
     (bytes, sha)
 }
 

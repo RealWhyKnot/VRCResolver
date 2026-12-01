@@ -34,7 +34,7 @@ impl ShimConfig {
         let paths = AppPaths::from_env();
         let exe_dir = std::env::current_exe()
             .ok()
-            .and_then(|p| p.parent().map(PathBuf::from))
+            .and_then(|path| path.parent().map(PathBuf::from))
             .unwrap_or_default();
         Self {
             pipe_name: wire::PIPE_NAME.to_owned(),
@@ -86,8 +86,8 @@ fn id8(id: &str) -> &str {
     id.char_indices().nth(8).map_or(id, |(cut, _)| &id[..cut])
 }
 
-fn ms(d: Duration) -> i64 {
-    i64::try_from(d.as_millis()).unwrap_or(i64::MAX)
+fn ms(duration: Duration) -> i64 {
+    i64::try_from(duration.as_millis()).unwrap_or(i64::MAX)
 }
 
 fn re_ask_allowed(reason: &str) -> bool {
@@ -102,8 +102,8 @@ fn select_og(cfg: &ShimConfig) -> Option<PathBuf> {
     fallback_binary::select(
         &cfg.exe_dir,
         cfg.vrc_tools_dir.as_deref(),
-        |p| p.is_file(),
-        |p| wrapper_identity::classify(p, Some(&known_hashes)) == WrapperKind::Ours,
+        |path| path.is_file(),
+        |path| wrapper_identity::classify(path, Some(&known_hashes)) == WrapperKind::Ours,
     )
 }
 
@@ -120,7 +120,7 @@ pub fn exec_og_without_runtime(cfg: &ShimConfig, args: &[String]) -> i32 {
         .stdin(std::process::Stdio::null());
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut cmd, og::CREATE_NO_WINDOW);
-    cmd.status().ok().and_then(|s| s.code()).unwrap_or(1)
+    cmd.status().ok().and_then(|exit| exit.code()).unwrap_or(1)
 }
 
 impl Shim {
@@ -340,7 +340,7 @@ impl Shim {
         let mut retries = 0;
         let mut stream = loop {
             match pipe::connect(&self.cfg.pipe_name, pipe::CONNECT_TIMEOUT).await {
-                Ok(s) => {
+                Ok(pipe_client) => {
                     let elapsed = ms(started.elapsed());
                     if retries == 0 {
                         self.log(&format!("pipe connect OK elapsed_ms={elapsed}"));
@@ -349,11 +349,11 @@ impl Shim {
                             "pipe reconnect OK retry={retries} elapsed_ms={elapsed}"
                         ));
                     }
-                    break s;
+                    break pipe_client;
                 }
-                Err(e) => {
+                Err(error) => {
                     let elapsed = ms(started.elapsed());
-                    self.log(&match &e {
+                    self.log(&match &error {
                         ConnectError::TimedOut => {
                             format!(
                                 "pipe connect TIMED OUT after {elapsed} ms (watchdog not running?)"
@@ -362,10 +362,10 @@ impl Shim {
                         ConnectError::NotFound => {
                             "pipe connect ENOENT (watchdog not running)".to_owned()
                         }
-                        ConnectError::Other(e) => format!("pipe connect failed: {e:?}"),
+                        ConnectError::Other(error) => format!("pipe connect failed: {error:?}"),
                     });
                     if retries == 0
-                        && matches!(e, ConnectError::TimedOut)
+                        && matches!(error, ConnectError::TimedOut)
                         && total_ms - elapsed > 2000
                         && !self.policy.is_playback_proxy_url(url)
                     {
@@ -429,15 +429,15 @@ impl Shim {
         started: Instant,
     ) -> PipeOutcome {
         let payload = match wire::to_line(req) {
-            Ok(p) => p,
-            Err(e) => {
-                self.log(&format!("request serialize failed: {e}"));
+            Ok(bytes) => bytes,
+            Err(error) => {
+                self.log(&format!("request serialize failed: {error}"));
                 return PipeOutcome::failed(og_reason::PIPE_RESOLVE_FAILED);
             }
         };
         let send_started = Instant::now();
-        if let Err(e) = pipe::send_frame(stream, &payload).await {
-            self.log(&format!("pipe write failed: {:?}: {e}", e.kind()));
+        if let Err(error) = pipe::send_frame(stream, &payload).await {
+            self.log(&format!("pipe write failed: {:?}: {error}", error.kind()));
             return PipeOutcome::failed(og_reason::PIPE_RESOLVE_FAILED);
         }
         self.log(&format!(
@@ -451,7 +451,7 @@ impl Shim {
         let request_sent = Instant::now();
         let read_started = Instant::now();
         let line = match pipe::read_line(stream).await {
-            Ok(Some(l)) => l,
+            Ok(Some(line)) => line,
             Ok(None) => {
                 self.log(&format!(
                     "pipe returned empty response after {} ms",
@@ -459,8 +459,8 @@ impl Shim {
                 ));
                 return PipeOutcome::failed(og_reason::PIPE_RESOLVE_FAILED);
             }
-            Err(e) => {
-                self.log(&format!("pipe read failed: {:?}: {e}", e.kind()));
+            Err(error) => {
+                self.log(&format!("pipe read failed: {:?}: {error}", error.kind()));
                 return PipeOutcome::failed(og_reason::PIPE_RESOLVE_FAILED);
             }
         };
@@ -470,9 +470,9 @@ impl Shim {
             ms(read_started.elapsed())
         ));
         let resp: ResolveResponse = match serde_json::from_str(&line) {
-            Ok(r) => r,
-            Err(e) => {
-                self.log(&format!("response parse failed: {e}"));
+            Ok(resolve_response) => resolve_response,
+            Err(error) => {
+                self.log(&format!("response parse failed: {error}"));
                 return PipeOutcome::failed(og_reason::PIPE_RESOLVE_FAILED);
             }
         };
@@ -498,14 +498,14 @@ impl Shim {
         if resp.action == action::FALLBACK_NATIVE {
             self.server_retry_at_ms = resp
                 .retry_after_ms
-                .map(|r| self.elapsed_ms() + i64::from(r));
+                .map(|code| self.elapsed_ms() + i64::from(code));
             if !req.skip_native_hint.unwrap_or(false) {
                 self.server_fallback_reason.clone_from(&resp.reason);
             }
             self.log(&format!(
                 "response action=fallback_native id={rid} reason={} retry_after_ms={} elapsed_ms_since_request_sent={} remaining_budget_ms={}",
                 resp.reason.as_deref().unwrap_or("?"),
-                resp.retry_after_ms.map_or_else(|| "-".to_owned(), |r| r.to_string()),
+                resp.retry_after_ms.map_or_else(|| "-".to_owned(), |code| code.to_string()),
                 ms(request_sent.elapsed()),
                 total_ms - ms(started.elapsed())
             ));
@@ -528,8 +528,8 @@ impl Shim {
         };
         let name = self.cfg.pipe_name.clone();
         let _ = tokio::time::timeout(pipe::NOTIFY_TIMEOUT, async move {
-            if let Ok(mut s) = pipe::connect(&name, pipe::NOTIFY_TIMEOUT).await {
-                let _ = pipe::send_frame(&mut s, &line).await;
+            if let Ok(mut pipe_client) = pipe::connect(&name, pipe::NOTIFY_TIMEOUT).await {
+                let _ = pipe::send_frame(&mut pipe_client, &line).await;
             }
         })
         .await;
@@ -580,8 +580,8 @@ impl Shim {
             .stdout
             .write_all(line.as_bytes())
             .and_then(|()| self.stdout.flush());
-        if let Err(e) = written {
-            self.log(&format!("stdout write failed: {:?}: {e}", e.kind()));
+        if let Err(error) = written {
+            self.log(&format!("stdout write failed: {:?}: {error}", error.kind()));
         }
     }
 }
