@@ -419,6 +419,8 @@ mod cache_cases;
 
 mod contracts_cases;
 
+mod delivery_order_cases;
+
 mod events_cases;
 
 mod fallback_cases;

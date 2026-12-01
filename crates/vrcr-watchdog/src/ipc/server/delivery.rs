@@ -9,9 +9,21 @@ pub(super) struct Delivery<'a> {
     pub(super) cached: bool,
 }
 
+struct Recorded {
+    caller_id: String,
+    unity: Option<ServedDelivery>,
+}
+
 fn correlation(req: &ResolveRequest, cid: Option<&str>) -> String {
     cid.filter(|id| !id.is_empty())
         .map_or_else(|| req.id.clone(), str::to_owned)
+}
+
+fn origin(req: &ResolveRequest, cid: Option<&str>) -> Origin {
+    Origin {
+        source_url: req.url.clone(),
+        correlation_id: Some(correlation(req, cid)),
+    }
 }
 
 impl<M: Mesh> Ipc<M> {
@@ -22,21 +34,11 @@ impl<M: Mesh> Ipc<M> {
             .is_playback_proxy_url(url)
     }
 
-    fn remember_emitted(
-        &self,
-        req: &ResolveRequest,
-        emitted: &str,
-        cid: Option<&str>,
-        caller_id: &str,
-    ) {
+    fn remember_ids(&self, req: &ResolveRequest, cid: Option<&str>, caller_id: &str) {
         let Some(map) = self.emitted.as_deref() else {
             return;
         };
-        let origin = Origin {
-            source_url: req.url.clone(),
-            correlation_id: Some(correlation(req, cid)),
-        };
-        map.remember(emitted, &origin);
+        let origin = origin(req, cid);
         map.remember_id(&req.id, &origin);
         if caller_id != req.id {
             map.remember_id(caller_id, &origin);
@@ -66,7 +68,9 @@ impl<M: Mesh> Ipc<M> {
             .url
             .filter(|url| !url.is_empty())
             .filter(|_| parsed.action == action::RESOLVED)?;
-        self.remember_emitted(req, &url, cid, &parsed.id);
+        if let Some(map) = self.emitted.as_deref() {
+            map.remember(&url, &origin(req, cid));
+        }
         Some((url, parsed.id))
     }
 
@@ -78,22 +82,39 @@ impl<M: Mesh> Ipc<M> {
         trace: &mut crate::diagnostics::resolve::ResolveTrace<'_>,
         delivery: Delivery<'_>,
     ) -> bool {
+        let (cached, cid) = (delivery.cached, delivery.correlation);
+        let recorded = self.record_before_reply(req, frame, trace, delivery);
         if framing::write_frame(pipe, frame).await.is_err() {
             trace.reason = "wrapper_disconnected";
             trace.sent = "partial_or_none";
             return false;
         }
-        trace.reply(frame, delivery.cached);
-        let resolved = self.remember_frame(req, frame, delivery.correlation);
-        let (Some(player), Some((url, caller_id))) = (
-            req.player,
-            resolved.filter(|(url, _)| {
-                vrcr_shared::url_guard::is_safe_to_emit(Some(url))
-                    && (trace.request.player != Some(Player::AvPro)
-                        || vrcr_shared::url_guard::is_avpro_compatible_url(url))
-            }),
-        ) else {
-            return true;
+        trace.reply(frame, cached);
+        if let Some(recorded) = recorded {
+            self.remember_ids(req, cid, &recorded.caller_id);
+            if let (Some(served), Some(hint)) = (recorded.unity, self.hint.as_deref()) {
+                hint.unity_served_for_request(served, Some(&recorded.caller_id));
+            }
+        }
+        true
+    }
+
+    fn record_before_reply(
+        &self,
+        req: &ResolveRequest,
+        frame: &[u8],
+        trace: &crate::diagnostics::resolve::ResolveTrace<'_>,
+        delivery: Delivery<'_>,
+    ) -> Option<Recorded> {
+        let (url, caller_id) = self.remember_frame(req, frame, delivery.correlation)?;
+        let usable = vrcr_shared::url_guard::is_safe_to_emit(Some(&url))
+            && (trace.request.player != Some(Player::AvPro)
+                || vrcr_shared::url_guard::is_avpro_compatible_url(&url));
+        let Some(player) = req.player.filter(|_| usable) else {
+            return Some(Recorded {
+                caller_id,
+                unity: None,
+            });
         };
         let served = ServedDelivery {
             source_url: req.url.clone(),
@@ -111,12 +132,10 @@ impl<M: Mesh> Ipc<M> {
                 emitted.remember_delivery(&caller_id, player, served.clone());
             }
         }
-        if player == Player::Unity
-            && let Some(hint) = self.hint.as_deref()
-        {
-            hint.unity_served_for_request(served, Some(&caller_id));
-        }
-        true
+        Some(Recorded {
+            caller_id,
+            unity: (player == Player::Unity).then_some(served),
+        })
     }
 
     pub(super) fn store_in_cache(
