@@ -1,6 +1,7 @@
 use super::*;
 use vrcr_watchdog::emitted::{EmittedUrls, Origin};
 use vrcr_watchdog::mesh::{Revocation, revocation};
+use vrcr_watchdog::og_hint::{Rejection, UNITY_ROUTE_TTL};
 use vrcr_watchdog::relay::retry::{RouteFailure, route_failure_handler};
 
 fn emitted(rig: &Rig) -> Arc<EmittedUrls> {
@@ -281,4 +282,50 @@ fn three_different_videos_failing_still_pause_the_resolver() {
             .logs()
             .contains("resolver paused -- 3 different videos failed to play")
     );
+}
+
+#[test]
+fn an_avpro_failure_arms_native_without_touching_the_unity_route() {
+    let rig = Rig::new().with_cache().with_gate();
+    let emitted = emitted(&rig);
+    let mut monitor = watching(&rig, &emitted);
+    assert_eq!(
+        hint(&rig).record_non_avpro_rejection(SOURCE),
+        Rejection::TryUnity
+    );
+    rig.clock.advance(UNITY_ROUTE_TTL - secs(20));
+    fail_at_open(&rig, &mut monitor, PLAYBACK);
+    assert!(hint(&rig).should_prefer_og(SOURCE));
+    assert!(hint(&rig).prefers_unity(SOURCE));
+    rig.clock.advance(secs(6));
+    assert!(!hint(&rig).prefers_unity(SOURCE));
+    assert!(hint(&rig).should_prefer_og(SOURCE));
+}
+
+#[test]
+fn an_avpro_failure_on_a_link_no_player_rejected_does_not_route_it_as_unity() {
+    let rig = Rig::new().with_cache().with_gate();
+    let emitted = emitted(&rig);
+    let mut monitor = watching(&rig, &emitted);
+    fail_at_open(&rig, &mut monitor, PLAYBACK);
+    assert!(hint(&rig).should_prefer_og(SOURCE));
+    assert!(!hint(&rig).prefers_unity(SOURCE));
+}
+
+#[test]
+fn a_confirmed_avpro_play_clears_the_unity_route_and_the_native_hint() {
+    let rig = Rig::new().with_cache().with_gate();
+    let emitted = emitted(&rig);
+    let mut monitor = watching(&rig, &emitted);
+    hint(&rig).record_non_avpro_rejection(SOURCE);
+    fail_at_open(&rig, &mut monitor, PLAYBACK);
+    rig.feed(&mut monitor, &format!("[AVProVideo] Opening {PLAYBACK}\n"));
+    rig.clock.advance(secs(2));
+    rig.feed(&mut monitor, "fwidth=1280 fheight=720\n");
+    assert!(!hint(&rig).should_prefer_og(SOURCE));
+    assert!(!hint(&rig).prefers_unity(SOURCE));
+    rig.clock.advance(secs(90));
+    rig.feed(&mut monitor, "[AVProVideo] Error: Loading failed\n");
+    assert!(!hint(&rig).should_prefer_og(SOURCE));
+    assert!(!hint(&rig).prefers_unity(SOURCE));
 }
