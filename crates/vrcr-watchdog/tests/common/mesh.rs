@@ -11,6 +11,7 @@ use serde_json::Value;
 use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::mpsc::error::TrySendError;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 use tokio_tungstenite::tungstenite::handshake::server::{
@@ -49,27 +50,38 @@ enum Cmd {
     Abort,
 }
 
+const QUEUED_FRAMES: usize = 256;
+
 #[derive(Clone)]
 pub(crate) struct Conn {
     pub index: u32,
-    tx: mpsc::UnboundedSender<Cmd>,
+    tx: mpsc::Sender<Cmd>,
 }
 
 impl Conn {
+    fn queue(&self, cmd: Cmd) {
+        if let Err(TrySendError::Full(_)) = self.tx.try_send(cmd) {
+            panic!(
+                "mesh fixture connection {} has {QUEUED_FRAMES} unsent frames",
+                self.index
+            );
+        }
+    }
+
     pub(crate) fn text(&self, into: impl Into<String>) {
-        let _ = self.tx.send(Cmd::Text(into.into()));
+        self.queue(Cmd::Text(into.into()));
     }
 
     pub(crate) fn binary(&self, bytes: Vec<u8>) {
-        let _ = self.tx.send(Cmd::Binary(bytes));
+        self.queue(Cmd::Binary(bytes));
     }
 
     pub(crate) fn close(&self) {
-        let _ = self.tx.send(Cmd::Close);
+        self.queue(Cmd::Close);
     }
 
     pub(crate) fn abort(&self) {
-        let _ = self.tx.send(Cmd::Abort);
+        self.queue(Cmd::Abort);
     }
 
     pub(crate) fn resolved(&self, id: &str) {
@@ -318,7 +330,7 @@ impl Shared {
         silent: bool,
     ) {
         let (mut sink, mut stream) = ws.split();
-        let (tx, mut rx) = mpsc::unbounded_channel();
+        let (tx, mut rx) = mpsc::channel(QUEUED_FRAMES);
         let conn = Conn { index, tx };
         let mut queued: VecDeque<Value> = VecDeque::new();
         if self.opts.v3 {
