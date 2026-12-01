@@ -43,7 +43,7 @@ pub(crate) enum Mode {
     Blackhole,
 }
 
-enum Cmd {
+enum Command {
     Text(String),
     Binary(Vec<u8>),
     Close,
@@ -55,12 +55,12 @@ const QUEUED_FRAMES: usize = 256;
 #[derive(Clone)]
 pub(crate) struct Conn {
     pub index: u32,
-    tx: mpsc::Sender<Cmd>,
+    sender: mpsc::Sender<Command>,
 }
 
 impl Conn {
-    fn queue(&self, cmd: Cmd) {
-        if let Err(TrySendError::Full(_)) = self.tx.try_send(cmd) {
+    fn queue(&self, command: Command) {
+        if let Err(TrySendError::Full(_)) = self.sender.try_send(command) {
             panic!(
                 "mesh fixture connection {} has {QUEUED_FRAMES} unsent frames",
                 self.index
@@ -69,19 +69,19 @@ impl Conn {
     }
 
     pub(crate) fn text(&self, into: impl Into<String>) {
-        self.queue(Cmd::Text(into.into()));
+        self.queue(Command::Text(into.into()));
     }
 
     pub(crate) fn binary(&self, bytes: Vec<u8>) {
-        self.queue(Cmd::Binary(bytes));
+        self.queue(Command::Binary(bytes));
     }
 
     pub(crate) fn close(&self) {
-        self.queue(Cmd::Close);
+        self.queue(Command::Close);
     }
 
     pub(crate) fn abort(&self) {
-        self.queue(Cmd::Abort);
+        self.queue(Command::Abort);
     }
 
     pub(crate) fn resolved(&self, id: &str) {
@@ -330,8 +330,8 @@ impl Shared {
         silent: bool,
     ) {
         let (mut sink, mut stream) = ws.split();
-        let (tx, mut rx) = mpsc::channel(QUEUED_FRAMES);
-        let conn = Conn { index, tx };
+        let (sender, mut commands) = mpsc::channel(QUEUED_FRAMES);
+        let conn = Conn { index, sender };
         let mut queued: VecDeque<Value> = VecDeque::new();
         if self.opts.v3 {
             loop {
@@ -377,12 +377,12 @@ impl Shared {
         }
         loop {
             tokio::select! {
-                cmd = rx.recv() => {
-                    let sent = match cmd {
-                        None | Some(Cmd::Abort) => return,
-                        Some(Cmd::Text(text)) => sink.send(Message::text(text)).await,
-                        Some(Cmd::Binary(bytes)) => sink.send(Message::Binary(Bytes::from(bytes))).await,
-                        Some(Cmd::Close) => sink.send(Message::Close(Some(CloseFrame {
+                command = commands.recv() => {
+                    let sent = match command {
+                        None | Some(Command::Abort) => return,
+                        Some(Command::Text(text)) => sink.send(Message::text(text)).await,
+                        Some(Command::Binary(bytes)) => sink.send(Message::Binary(Bytes::from(bytes))).await,
+                        Some(Command::Close) => sink.send(Message::Close(Some(CloseFrame {
                             code: CloseCode::Normal,
                             reason: "scripted close".into(),
                         }))).await,

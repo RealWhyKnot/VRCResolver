@@ -217,9 +217,9 @@ impl App {
             let patcher = Arc::clone(&patcher);
             move || patcher.wrapper_missing()
         }));
-        let vrc_dir = self.paths.local_low().join("VRChat").join("VRChat");
+        let vrchat_dir = self.paths.local_low().join("VRChat").join("VRChat");
         let cancel = CancellationToken::new();
-        let handle = VrcLogMonitor::new(deps, vrc_dir).spawn(clock::system(), cancel.clone());
+        let handle = VrcLogMonitor::new(deps, vrchat_dir).spawn(clock::system(), cancel.clone());
         put(&self.parts.logmon, (cancel, handle));
         phases.mark("logmon");
 
