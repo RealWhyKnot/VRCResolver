@@ -9,7 +9,7 @@ use vrcr_shared::logutil::UtcStamp;
 use vrcr_shared::paths::AppPaths;
 use vrcr_shared::stop::{self, SystemOperations};
 use vrcr_shared::tools::{self, RealOperations, RestoreOutcome};
-use vrcr_shared::win::{self, Elevated};
+use vrcr_shared::windows::{self, Elevated};
 use vrcr_shared::{hosts, wininet};
 use vrcr_uninstaller::flow::{self, Host};
 use vrcr_uninstaller::{SETTLE, WATCHDOG_PROCESSES, state_roots};
@@ -65,18 +65,18 @@ impl Host for RealHost {
 
     fn watchdog_pids(&self) -> Vec<u32> {
         stop::pids_named(
-            &win::list_processes(),
+            &windows::list_processes(),
             &WATCHDOG_PROCESSES,
             std::process::id(),
         )
     }
 
     fn image_path(&self, pid: u32) -> Option<PathBuf> {
-        win::process_image_path(pid)
+        windows::process_image_path(pid)
     }
 
     fn alive(&self, pid: u32) -> bool {
-        win::process_alive(pid)
+        windows::process_alive(pid)
     }
 
     fn stop(&self, pid: u32) -> bool {
@@ -92,7 +92,7 @@ impl Host for RealHost {
     }
 
     fn sweep_tools(&self, dir: &Path) {
-        tools::sweep(dir, &self.log, &win::process_alive);
+        tools::sweep(dir, &self.log, &windows::process_alive);
     }
 
     fn restore_tools(&self, dir: &Path) -> (RestoreOutcome, String) {
@@ -104,13 +104,13 @@ impl Host for RealHost {
             .is_ok_and(|bytes| hosts::contains_bypass_entry(&String::from_utf8_lossy(&bytes)))
     }
 
-    fn elevate(&self, executable: &Path, arg: &str, timeout: Duration) -> Elevated {
-        win::run_elevated(executable, arg, timeout)
+    fn elevate(&self, executable: &Path, argument: &str, timeout: Duration) -> Elevated {
+        windows::run_elevated(executable, argument, timeout)
     }
 
-    fn run_check(&self, executable: &Path, arg: &str) -> Option<i32> {
+    fn run_check(&self, executable: &Path, argument: &str) -> Option<i32> {
         let mut child = hidden(&mut Command::new(executable))
-            .arg(arg)
+            .arg(argument)
             .spawn()
             .ok()?;
         let deadline = Instant::now() + CHECK_TIMEOUT;
@@ -132,9 +132,9 @@ impl Host for RealHost {
         if !marker.is_file() {
             return Ok(());
         }
-        let key = win::HkcuKey::create(wininet::KEY_PATH)
+        let key = windows::HkcuKey::create(wininet::KEY_PATH)
             .map_err(|error| format!("open WinINet registry key: {error}"))?;
-        let mut store = win::RegistryDword {
+        let mut store = windows::RegistryDword {
             key: &key,
             name: wininet::VALUE_NAME,
         };
@@ -168,7 +168,7 @@ impl Host for RealHost {
         std::fs::remove_dir(dir).is_ok()
     }
 
-    fn temp_dir(&self) -> PathBuf {
+    fn temporary_directory(&self) -> PathBuf {
         std::env::temp_dir()
     }
 
@@ -176,17 +176,21 @@ impl Host for RealHost {
         UtcStamp::at(SystemTime::now())
     }
 
-    fn spawn_hidden_command(&self, args: &str, cwd: &Path) -> Result<(), String> {
+    fn spawn_hidden_command(
+        &self,
+        arguments: &str,
+        current_directory: &Path,
+    ) -> Result<(), String> {
         let mut command = Command::new("cmd.exe");
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
-            command.raw_arg(args);
+            command.raw_arg(arguments);
         }
         #[cfg(not(windows))]
-        command.arg(args);
+        command.arg(arguments);
         hidden(&mut command)
-            .current_dir(cwd)
+            .current_dir(current_directory)
             .spawn()
             .map(drop)
             .map_err(|error| format!("could not start cmd.exe: {error}"))
@@ -194,11 +198,11 @@ impl Host for RealHost {
 }
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    if let Some(code) = stop::helper_main(&args) {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    if let Some(code) = stop::helper_main(&arguments) {
         std::process::exit(code);
     }
-    win::ignore_ctrl_c(true);
+    windows::ignore_ctrl_c(true);
     let paths = AppPaths::from_env();
     paths.migrate_from_legacy_product(&mut |line| {
         let _ = writeln!(std::io::stdout(), "{line}");

@@ -28,8 +28,8 @@ pub struct Command {
 }
 
 impl Command {
-    pub fn run(&self, context: &Context<'_>, args: &str) {
-        (self.handler)(context, args);
+    pub fn run(&self, context: &Context<'_>, arguments: &str) {
+        (self.handler)(context, arguments);
     }
 }
 
@@ -260,13 +260,13 @@ pub fn edit_distance(left: &str, right: &str) -> usize {
     previous[right.len()]
 }
 
-fn help(context: &Context<'_>, args: &str) {
-    let wanted = normalize_verb(args);
+fn help(context: &Context<'_>, arguments: &str) {
+    let wanted = normalize_verb(arguments);
     if wanted.is_empty() {
         context.renderer.render_help(context.commands.all());
         context
             .renderer
-            .info("To uninstall, run vrcresolver.Uninstaller.exe from this folder.");
+            .inform("To uninstall, run vrcresolver.Uninstaller.exe from this folder.");
     } else if let Some(target) = context.commands.get(&wanted) {
         context.renderer.render_command_help(target);
         if target.name == "update" {
@@ -313,8 +313,8 @@ const UPDATE_OPTIONS: [(&str, &str); 2] = [
     ("stable", "Switch to stable releases and check now."),
 ];
 
-fn update_command(context: &Context<'_>, args: &str) {
-    let requested = match args.trim().to_ascii_lowercase().as_str() {
+fn update_command(context: &Context<'_>, arguments: &str) {
+    let requested = match arguments.trim().to_ascii_lowercase().as_str() {
         "" => None,
         "beta" => Some(true),
         "stable" => Some(false),
@@ -342,7 +342,7 @@ fn update_command(context: &Context<'_>, args: &str) {
         CheckStart::Started => {
             context
                 .renderer
-                .info(&format!("Checking for {channel} updates."));
+                .inform(&format!("Checking for {channel} updates."));
             return;
         }
         CheckStart::Checking if switched => "Type update again when the current check finishes.",
@@ -354,9 +354,9 @@ fn update_command(context: &Context<'_>, args: &str) {
     if switched {
         context
             .renderer
-            .info(&format!("Switched to {channel} releases. {reply}"));
+            .inform(&format!("Switched to {channel} releases. {reply}"));
     } else {
-        context.renderer.info(reply);
+        context.renderer.inform(reply);
     }
 }
 

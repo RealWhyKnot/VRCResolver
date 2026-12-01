@@ -327,13 +327,13 @@ impl OgFallbackHint {
             .any(|(route, until)| route.source == key && *until > now)
     }
 
-    pub fn prefers_unity_for(&self, source_url: &str, format_arg: Option<&str>) -> bool {
+    pub fn prefers_unity_for(&self, source_url: &str, format_argument: Option<&str>) -> bool {
         let Some(key) = key(source_url) else {
             return false;
         };
         let route = UnityRouteKey {
             source: key,
-            format: format_arg.map(str::to_owned),
+            format: format_argument.map(str::to_owned),
         };
         let now = (self.now)();
         self.state()
@@ -346,14 +346,14 @@ impl OgFallbackHint {
         &self,
         source_url: &str,
         player: Player,
-        format_arg: Option<&str>,
+        format_argument: Option<&str>,
         request_id: &str,
     ) {
         let Some(key) = key(source_url) else {
             return;
         };
         let now = (self.now)();
-        let format = format_arg.map(str::to_owned);
+        let format = format_argument.map(str::to_owned);
         let mut state = self.state();
         if !request_id.is_empty() {
             state.request_routes.insert(

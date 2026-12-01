@@ -4,9 +4,9 @@ use std::time::Duration;
 use serde_json::json;
 use vrcr_shared::hosts::{MARKER_IP, contains_bypass_entry, line_is_bypass_entry};
 use vrcr_shared::release::{Version, is_prerelease, pick_highest_entry};
-use vrcr_shared::stop::{self, CTRL_C_ARG, GRACE, KILL_WAIT, ProcessOperations};
+use vrcr_shared::stop::{self, CTRL_C_ARGUMENT, GRACE, KILL_WAIT, ProcessOperations};
 use vrcr_shared::trust_gateway::GATEWAY_HOST;
-use vrcr_shared::win::ProcessInfo;
+use vrcr_shared::windows::ProcessInformation;
 
 fn value(text: &str) -> Version {
     Version::parse(text).unwrap_or_else(|| panic!("{text}"))
@@ -156,22 +156,22 @@ fn stop_tries_ctrl_c_before_terminating() {
 #[test]
 fn process_matching_uses_executable_stems_and_skips_ourselves() {
     let procs = [
-        ProcessInfo {
+        ProcessInformation {
             pid: 1,
             parent_pid: 0,
             executable: "vrcresolver.exe".to_owned(),
         },
-        ProcessInfo {
+        ProcessInformation {
             pid: 2,
             parent_pid: 0,
             executable: "WKVRCPROXY.EXE".to_owned(),
         },
-        ProcessInfo {
+        ProcessInformation {
             pid: 3,
             parent_pid: 0,
             executable: "vrcresolver.Updater.exe".to_owned(),
         },
-        ProcessInfo {
+        ProcessInformation {
             pid: 4,
             parent_pid: 0,
             executable: "vrcresolver.exe".to_owned(),
@@ -191,9 +191,9 @@ fn process_matching_uses_executable_stems_and_skips_ourselves() {
 fn helper_mode_only_claims_its_own_argument() {
     assert_eq!(stop::helper_main(&[]), None);
     assert_eq!(stop::helper_main(&["--quit".to_owned()]), None);
-    assert_eq!(stop::helper_main(&[CTRL_C_ARG.to_owned()]), Some(1));
+    assert_eq!(stop::helper_main(&[CTRL_C_ARGUMENT.to_owned()]), Some(1));
     assert_eq!(
-        stop::helper_main(&[CTRL_C_ARG.to_owned(), "x".to_owned()]),
+        stop::helper_main(&[CTRL_C_ARGUMENT.to_owned(), "x".to_owned()]),
         Some(1)
     );
 }
@@ -203,7 +203,7 @@ fn helper_mode_only_claims_its_own_argument() {
 fn real_process_helpers_terminate_and_wait() {
     use std::os::windows::process::CommandExt as _;
 
-    use vrcr_shared::win;
+    use vrcr_shared::windows;
     let mut child = std::process::Command::new("ping")
         .args(["-n", "30", "127.0.0.1"])
         .stdout(std::process::Stdio::null())
@@ -211,7 +211,7 @@ fn real_process_helpers_terminate_and_wait() {
         .spawn()
         .unwrap_or_else(|error| panic!("{error}"));
     let pid = child.id();
-    let image = win::process_image_path(pid).unwrap_or_default();
+    let image = windows::process_image_path(pid).unwrap_or_default();
     assert!(
         image
             .to_string_lossy()
@@ -219,11 +219,14 @@ fn real_process_helpers_terminate_and_wait() {
             .ends_with("ping.exe"),
         "{image:?}"
     );
-    assert!(!win::wait_for_exit(pid, Duration::from_millis(100)));
-    assert!(win::terminate_process(pid));
-    assert!(win::wait_for_exit(pid, Duration::from_secs(5)));
+    assert!(!windows::wait_for_exit(pid, Duration::from_millis(100)));
+    assert!(windows::terminate_process(pid));
+    assert!(windows::wait_for_exit(pid, Duration::from_secs(5)));
     let _ = child.wait();
-    assert!(win::wait_for_exit(u32::MAX - 3, Duration::from_millis(10)));
-    let free = win::free_disk_bytes(&std::env::temp_dir()).unwrap_or(0);
+    assert!(windows::wait_for_exit(
+        u32::MAX - 3,
+        Duration::from_millis(10)
+    ));
+    let free = windows::free_disk_bytes(&std::env::temp_dir()).unwrap_or(0);
     assert!(free > 0);
 }

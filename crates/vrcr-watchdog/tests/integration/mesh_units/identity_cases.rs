@@ -47,7 +47,7 @@ fn identity_dashed_guid_is_rejected() {
 }
 
 #[test]
-fn identity_write_leaves_no_temp_file() {
+fn identity_write_leaves_no_temporary_file() {
     let id_file = id_file();
     load_or_create(&id_file.path);
     assert!(id_file.path.exists());
@@ -127,7 +127,7 @@ fn identity_does_not_overwrite_a_locked_file() {
 
 #[cfg(windows)]
 #[test]
-fn identity_failed_save_cleans_its_temp_file() {
+fn identity_failed_save_cleans_its_temporary_file() {
     let id_file = id_file();
     fs::write(&id_file.path, "corrupt").unwrap_or_else(|error| panic!("{error}"));
     let id = {

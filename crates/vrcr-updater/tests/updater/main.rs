@@ -20,7 +20,7 @@ use vrcr_updater::release::{
     asset_digest_sha, expected_sha, include_prereleases, integrity_sha, legacy_body_sha,
     parse_tag_version, safe_file_token, select_release,
 };
-use vrcr_updater::{PromptPolicy, RELEASE_BUDGET, prompt_policy, temp, wait_for_release};
+use vrcr_updater::{PromptPolicy, RELEASE_BUDGET, prompt_policy, temporary, wait_for_release};
 
 const FIRST_SHA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const SECOND_SHA: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
@@ -85,7 +85,7 @@ fn build_zip(path: &Path, files: &[(&str, &str)]) {
 
 struct Fake {
     install: PathBuf,
-    temp: PathBuf,
+    temporary_directory: PathBuf,
     version: Option<String>,
     responses: HashMap<String, HttpText>,
     zip_bytes: Vec<u8>,
@@ -100,10 +100,10 @@ struct Fake {
 }
 
 impl Fake {
-    fn new(install: &Path, temp: &Path) -> Fake {
+    fn new(install: &Path, temporary_directory: &Path) -> Fake {
         Fake {
             install: install.to_path_buf(),
-            temp: temp.to_path_buf(),
+            temporary_directory: temporary_directory.to_path_buf(),
             version: Some("2026.10.1.0".to_owned()),
             responses: HashMap::new(),
             zip_bytes: Vec::new(),
@@ -203,34 +203,34 @@ impl Host for Fake {
         Ok(())
     }
 
-    fn temp_dir(&self) -> PathBuf {
-        self.temp.clone()
+    fn temporary_directory(&self) -> PathBuf {
+        self.temporary_directory.clone()
     }
 }
 
 struct World {
     _root: tempfile::TempDir,
     install: PathBuf,
-    temp: PathBuf,
+    temporary_directory: PathBuf,
 }
 
 fn world() -> World {
     let root = temporary_directory();
     let install = root.path().join("install");
-    let temp = root.path().join("temp");
+    let temporary_directory = root.path().join("temp");
     write(&install.join("vrcresolver.exe"), "old watchdog");
     write(&install.join("vrcresolver.Updater.exe"), "running updater");
     write(&install.join("tools/yt-dlp.exe"), "old shim");
-    fs::create_dir_all(&temp).unwrap_or_else(|error| panic!("{error}"));
+    fs::create_dir_all(&temporary_directory).unwrap_or_else(|error| panic!("{error}"));
     World {
         _root: root,
         install,
-        temp,
+        temporary_directory,
     }
 }
 
-fn release_zip(temp: &Path) -> (Vec<u8>, String) {
-    let path = temp.join("built.zip");
+fn release_zip(temporary_directory: &Path) -> (Vec<u8>, String) {
+    let path = temporary_directory.join("built.zip");
     build_zip(
         &path,
         &[

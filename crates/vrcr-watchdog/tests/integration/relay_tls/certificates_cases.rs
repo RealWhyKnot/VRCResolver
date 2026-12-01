@@ -7,7 +7,7 @@ fn generated_certificate_is_a_narrow_server_cert() {
         tls::inspect(&cert_material.cert_der).unwrap_or_else(|error| panic!("{error}"));
     assert!(cert_facts.ours);
     assert!(!cert_facts.ca);
-    assert!(cert_facts.server_auth_only);
+    assert!(cert_facts.server_authentication_only);
     assert_eq!(
         cert_facts.dns_names,
         vec!["localhost.youtube.com", "localhost"]
@@ -96,7 +96,7 @@ fn first_run_elevates_once_then_reuses_the_trusted_cert() {
     assert!(relay_tls.ensure_ready(51234).is_some());
     let elevations = host.elevations();
     assert_eq!(elevations.len(), 1);
-    assert!(elevations[0].starts_with(&format!("{BOOTSTRAP_ARG} 51234 ")));
+    assert!(elevations[0].starts_with(&format!("{BOOTSTRAP_ARGUMENT} 51234 ")));
     let text = output.logs();
     assert!(
         text.contains("HTTPS ready for localhost.youtube.com:51234"),
@@ -155,12 +155,12 @@ fn declined_uac_keeps_the_cert_for_the_next_attempt() {
     let accepting = FakeHost::new(Behaviour::RunChild, &dir);
     let (relay_tls, _) = manager(&accepting, &clock);
     assert!(relay_tls.ensure_ready(51234).is_some());
-    let hex_arg = accepting.elevations()[0]
+    let hex_argument = accepting.elevations()[0]
         .rsplit(' ')
         .next()
         .unwrap_or_default()
         .to_owned();
-    assert_eq!(hex_arg, hex::encode(&first));
+    assert_eq!(hex_argument, hex::encode(&first));
 }
 
 #[test]
@@ -251,9 +251,9 @@ fn bootstrap_child_trusts_only_the_new_cert_and_sweeps_legacy_state() {
 
     let new = tls::generate(now()).unwrap_or_else(|error| panic!("{error}"));
     let (console, _) = capture_console();
-    let args = vec!["51234".to_owned(), hex::encode(&new.cert_der)];
+    let arguments = vec!["51234".to_owned(), hex::encode(&new.cert_der)];
     assert_eq!(
-        tls::run_bootstrap(&args, &host, &host.paths, &console, now()),
+        tls::run_bootstrap(&arguments, &host, &host.paths, &console, now()),
         0
     );
     assert_eq!(
@@ -353,7 +353,7 @@ async fn relay_serves_https_with_the_generated_cert() {
 #[cfg(windows)]
 #[test]
 fn windows_root_store_is_readable_without_elevation() {
-    let roots = vrcr_shared::win::machine_store_certs(MachineStore::Root)
+    let roots = vrcr_shared::windows::machine_store_certs(MachineStore::Root)
         .unwrap_or_else(|error| panic!("{error}"));
     assert_ne!(roots, <[std::vec::Vec<u8>; 0]>::default());
     assert!(roots.iter().any(|der| x509_ok(der)));
@@ -365,7 +365,8 @@ fn windows_dpapi_round_trips_for_the_current_user() {
     let secret = tls::generate(now())
         .unwrap_or_else(|error| panic!("{error}"))
         .key_der;
-    let sealed = vrcr_shared::win::dpapi_protect(&secret).unwrap_or_else(|error| panic!("{error}"));
+    let sealed =
+        vrcr_shared::windows::dpapi_protect(&secret).unwrap_or_else(|error| panic!("{error}"));
     assert_ne!(sealed, secret);
     assert!(
         !sealed
@@ -373,8 +374,8 @@ fn windows_dpapi_round_trips_for_the_current_user() {
             .any(|bytes| bytes == secret.as_slice())
     );
     assert_eq!(
-        vrcr_shared::win::dpapi_unprotect(&sealed).unwrap_or_else(|error| panic!("{error}")),
+        vrcr_shared::windows::dpapi_unprotect(&sealed).unwrap_or_else(|error| panic!("{error}")),
         secret
     );
-    assert!(vrcr_shared::win::dpapi_unprotect(b"not sealed").is_err());
+    assert!(vrcr_shared::windows::dpapi_unprotect(b"not sealed").is_err());
 }

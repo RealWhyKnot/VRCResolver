@@ -9,7 +9,7 @@ impl Renderer {
             .log_success(Component::Terminal, message);
     }
 
-    pub fn info(&self, message: &str) {
+    pub fn inform(&self, message: &str) {
         self.inner
             .services
             .console

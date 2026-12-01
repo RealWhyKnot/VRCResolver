@@ -14,14 +14,14 @@ use vrcr_shared::first_party::FirstPartyPolicy;
 use vrcr_shared::log::Log;
 use vrcr_shared::logutil::iso8601_utc;
 use vrcr_shared::trust_gateway;
-use vrcr_shared::win::{DefaultOutput, MemoryStatus, ProcessUsage};
+use vrcr_shared::windows::{DefaultOutput, MemoryStatus, ProcessUsage};
 use vrcr_shared::wire::{ResolveResponse, action, feedback};
 use vrcr_watchdog::display::{format_bytes, format_bytes_per_second};
 use vrcr_watchdog::health::{self, HealthGate};
 use vrcr_watchdog::ipc::Feedback;
 use vrcr_watchdog::monitoring::audio::{self, AudioCheck, AudioState};
 use vrcr_watchdog::monitoring::heartbeat::{self, Heartbeat};
-use vrcr_watchdog::monitoring::performance::{self, Phases, SystemInfo};
+use vrcr_watchdog::monitoring::performance::{self, Phases, SystemInformation};
 use vrcr_watchdog::monitoring::vrclog::{
     self, MonitorDependencies, PlaybackSink, RelayWedge, VrcLogMonitor,
     initial_read_offset_for_new_file, parse_observed_resolution, should_rescan_directory,

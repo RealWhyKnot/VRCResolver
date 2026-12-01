@@ -8,15 +8,15 @@ use windows_sys::Win32::System::Threading::{
     GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
 };
 
-use super::ProcessInfo;
+use super::ProcessInformation;
 
 const FILETIME_TO_UNIX_SECS: u64 = 11_644_473_600;
 
-pub fn list_processes() -> Vec<ProcessInfo> {
+pub fn list_processes() -> Vec<ProcessInformation> {
     snapshot_processes().unwrap_or_default()
 }
 
-pub fn snapshot_processes() -> Option<Vec<ProcessInfo>> {
+pub fn snapshot_processes() -> Option<Vec<ProcessInformation>> {
     // SAFETY: The snapshot API takes only scalar arguments and returns an owned handle or failure.
     let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
     if snapshot == INVALID_HANDLE_VALUE || snapshot.is_null() {
@@ -34,7 +34,7 @@ pub fn snapshot_processes() -> Option<Vec<ProcessInfo>> {
             .iter()
             .position(|&count| count == 0)
             .unwrap_or(raw.len());
-        output.push(ProcessInfo {
+        output.push(ProcessInformation {
             pid: entry.th32ProcessID,
             parent_pid: entry.th32ParentProcessID,
             executable: String::from_utf16_lossy(&raw[..len]),

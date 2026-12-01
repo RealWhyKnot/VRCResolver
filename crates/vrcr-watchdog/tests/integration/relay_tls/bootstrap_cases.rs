@@ -52,7 +52,7 @@ fn bootstrap_child_refuses_bad_input_without_touching_the_store() {
         true,
         ExtendedKeyUsagePurpose::ServerAuth,
     ));
-    for (args, needle) in [
+    for (arguments, needle) in [
         (vec![], "invalid port."),
         (vec!["80".to_owned(), good.clone()], "invalid port."),
         (vec!["x".to_owned(), good], "invalid port."),
@@ -65,16 +65,20 @@ fn bootstrap_child_refuses_bad_input_without_touching_the_store() {
     ] {
         let (console, output) = capture_console();
         assert_eq!(
-            tls::run_bootstrap(&args, &host, &host.paths, &console, now()),
+            tls::run_bootstrap(&arguments, &host, &host.paths, &console, now()),
             2,
-            "{args:?}"
+            "{arguments:?}"
         );
         assert!(
             output.logs().contains(needle),
-            "{args:?}: {}",
+            "{arguments:?}: {}",
             output.logs()
         );
-        assert_eq!(output.text(), "  Secure video setup failed.\n", "{args:?}");
+        assert_eq!(
+            output.text(),
+            "  Secure video setup failed.\n",
+            "{arguments:?}"
+        );
     }
     assert_eq!(
         host.certs(MachineStore::Root),

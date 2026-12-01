@@ -12,7 +12,7 @@ const MAX_SEGMENTS: usize = 100_000;
 const MAX_LINES: usize = 1_000_000;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct MediaInfo {
+pub struct MediaInformation {
     pub bytes: u64,
     pub segments: usize,
     pub kept: usize,
@@ -22,11 +22,11 @@ pub struct MediaInfo {
     pub untrimmed: &'static str,
 }
 
-pub fn trim(body: &str) -> (Cow<'_, str>, Option<MediaInfo>) {
+pub fn trim(body: &str) -> (Cow<'_, str>, Option<MediaInformation>) {
     let Some(playlist) = Playlist::parse(body) else {
         return (Cow::Borrowed(body), None);
     };
-    let mut info = MediaInfo {
+    let mut information = MediaInformation {
         bytes: u64::try_from(body.len()).unwrap_or(u64::MAX),
         segments: playlist.segments.len(),
         kept: playlist.segments.len(),
@@ -36,7 +36,7 @@ pub fn trim(body: &str) -> (Cow<'_, str>, Option<MediaInfo>) {
         untrimmed: "bypass tag",
     };
     if !playlist.live || !playlist.safe {
-        return (Cow::Borrowed(body), Some(info));
+        return (Cow::Borrowed(body), Some(information));
     }
     let mut elapsed = Duration::ZERO;
     let mut kept = 0;
@@ -47,24 +47,24 @@ pub fn trim(body: &str) -> (Cow<'_, str>, Option<MediaInfo>) {
             break;
         }
     }
-    let removed = info.segments - kept;
-    info.needs_trim = removed > 0;
+    let removed = information.segments - kept;
+    information.needs_trim = removed > 0;
     if removed == 0 {
-        return (Cow::Borrowed(body), Some(info));
+        return (Cow::Borrowed(body), Some(information));
     }
     match playlist.render(removed) {
         Some(mut output) => {
-            info.kept = kept;
-            info.untrimmed = "";
+            information.kept = kept;
+            information.untrimmed = "";
             if body.contains("\r\n") {
                 output = output.replace('\n', "\r\n");
             }
             if body.starts_with('\u{feff}') {
                 output.insert(0, '\u{feff}');
             }
-            (Cow::Owned(output), Some(info))
+            (Cow::Owned(output), Some(information))
         }
-        None => (Cow::Borrowed(body), Some(info)),
+        None => (Cow::Borrowed(body), Some(information)),
     }
 }
 

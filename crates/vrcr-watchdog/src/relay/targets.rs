@@ -52,7 +52,7 @@ impl TargetResolver {
         policy: &FirstPartyPolicy,
         path: &str,
         query: &str,
-        target_param: Option<&str>,
+        target_parameter: Option<&str>,
     ) -> Option<RelayTarget> {
         if let Some(bound) = hls::route(path) {
             let mut url = hls::bound_target(bound, query)?;
@@ -62,8 +62,8 @@ impl TargetResolver {
                 kind: TargetKind::Target,
             });
         }
-        if let Some(param) = target_param.filter(|part| !part.is_empty()) {
-            let mut url = base64_url::decode(param).unwrap_or_default();
+        if let Some(parameter) = target_parameter.filter(|part| !part.is_empty()) {
+            let mut url = base64_url::decode(parameter).unwrap_or_default();
             if let Ok(mut parsed) = Url::parse(&url) {
                 forward_hls_directives(&mut parsed, query);
                 url = parsed.to_string();
@@ -213,7 +213,7 @@ pub fn is_play_path(path: &str) -> bool {
     path.eq_ignore_ascii_case("/play") || starts_with_ignore_case(path, "/play/")
 }
 
-pub fn encode_target_param(url: &str) -> String {
+pub fn encode_target_parameter(url: &str) -> String {
     base64_url::encode(url)
 }
 

@@ -56,7 +56,7 @@ pub fn probe_default_output() -> DefaultOutput {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ProcessInfo {
+pub struct ProcessInformation {
     pub pid: u32,
     pub parent_pid: u32,
     pub executable: String,
@@ -115,12 +115,12 @@ pub fn free_disk_bytes(_path: &std::path::Path) -> Option<u64> {
 }
 
 #[cfg(not(windows))]
-pub fn list_processes() -> Vec<ProcessInfo> {
+pub fn list_processes() -> Vec<ProcessInformation> {
     Vec::new()
 }
 
 #[cfg(not(windows))]
-pub fn snapshot_processes() -> Option<Vec<ProcessInfo>> {
+pub fn snapshot_processes() -> Option<Vec<ProcessInformation>> {
     None
 }
 
@@ -141,13 +141,13 @@ pub fn process_stem(executable: &str) -> &str {
     }
 }
 
-pub fn describe_parent(processes: &[ProcessInfo], own_pid: u32) -> Option<String> {
+pub fn describe_parent(processes: &[ProcessInformation], own_pid: u32) -> Option<String> {
     let me = processes
         .iter()
-        .find(|process_info| process_info.pid == own_pid)?;
-    let parent = processes
-        .iter()
-        .find(|process_info| process_info.pid == me.parent_pid && process_info.pid != own_pid)?;
+        .find(|process_information| process_information.pid == own_pid)?;
+    let parent = processes.iter().find(|process_information| {
+        process_information.pid == me.parent_pid && process_information.pid != own_pid
+    })?;
     Some(format!(
         "{} pid={}",
         process_stem(&parent.executable),

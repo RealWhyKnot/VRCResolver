@@ -218,7 +218,7 @@ fn terminal_ready_is_logged_without_an_extra_console_tip() {
 fn replies_are_plain_and_keep_all_log_levels() {
     let harness = harness();
     let renderer = harness.core.renderer();
-    renderer.info("Information.");
+    renderer.inform("Information.");
     renderer.success("Ready.");
     renderer.warn("Warning.");
     renderer.error("Error.");
@@ -254,7 +254,7 @@ fn command_replies_keep_warning_and_error_colors() {
         },
     );
     let renderer = harness.core.renderer();
-    renderer.info("Information.");
+    renderer.inform("Information.");
     renderer.success("Ready.");
     renderer.warn("Warning.");
     renderer.error("Error.");

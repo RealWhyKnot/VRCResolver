@@ -11,7 +11,7 @@ use tokio::io::AsyncReadExt;
 use vrcr_shared::console::{Component, Console};
 use vrcr_shared::log::Log;
 use vrcr_shared::logutil::sanitize_for_console;
-use vrcr_shared::win::MediaFoundation;
+use vrcr_shared::windows::MediaFoundation;
 use vrcr_shared::wire::EXTENSION_BACKED_VIDEO_CODECS;
 
 pub const PER_CODEC_TIMEOUT: Duration = Duration::from_secs(60);

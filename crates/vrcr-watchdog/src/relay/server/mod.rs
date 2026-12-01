@@ -317,7 +317,7 @@ struct Exchange {
 }
 
 impl Exchange {
-    fn sample(&self, bytes_out: u64, failure: Option<&str>) -> TimingSample {
+    fn sample(&self, bytes_sent: u64, failure: Option<&str>) -> TimingSample {
         TimingSample {
             suppressed: self.suppressed,
             recovery: self.recovery,
@@ -332,7 +332,7 @@ impl Exchange {
             status: self.status,
             header_ms: self.header_ms,
             total_ms: ms(self.started.elapsed()),
-            bytes_out,
+            bytes_sent,
             media: None,
             lazy_state: self.lazy_state.clone(),
             lazy_wait_ms: self.lazy_wait_ms,
@@ -447,7 +447,7 @@ impl Inner {
             status: 0,
             header_ms: -1,
             total_ms: ms(started.elapsed()),
-            bytes_out: 0,
+            bytes_sent: 0,
             media: None,
             lazy_state: None,
             lazy_wait_ms: -1,
@@ -479,7 +479,7 @@ impl Inner {
             status: 0,
             header_ms: -1,
             total_ms: ms(started.elapsed()),
-            bytes_out: 0,
+            bytes_sent: 0,
             media: None,
             lazy_state: None,
             lazy_wait_ms: -1,
@@ -519,13 +519,13 @@ impl Inner {
                 failed,
                 sample.header_ms,
                 sample.total_ms,
-                sample.bytes_out,
+                sample.bytes_sent,
             );
         }
         let now = (self.dependencies.now)();
         if sample.method.eq_ignore_ascii_case("GET")
             && matches!(sample.player_status, 200 | 206)
-            && sample.bytes_out > 0
+            && sample.bytes_sent > 0
             && sample.failure.is_none()
         {
             let succeeded = || self.route_succeeded(sample, kind, now);
@@ -571,7 +571,7 @@ impl Inner {
                 diagnostic,
             );
             if self.verbose {
-                self.dependencies.log.line(&format!("[relay][debug] req={} kind={} host={} status={} elapsed_ms={} bytes={} sent={}", sample.request_id, match kind { crate::stats::RelayKind::Manifest => "manifest", crate::stats::RelayKind::Segment => "segment", crate::stats::RelayKind::Other => "other" }, crate::diagnostics::host(&sample.target_url), sample.status, sample.total_ms, sample.bytes_out, sample.player_status));
+                self.dependencies.log.line(&format!("[relay][debug] req={} kind={} host={} status={} elapsed_ms={} bytes={} sent={}", sample.request_id, match kind { crate::stats::RelayKind::Manifest => "manifest", crate::stats::RelayKind::Segment => "segment", crate::stats::RelayKind::Other => "other" }, crate::diagnostics::host(&sample.target_url), sample.status, sample.total_ms, sample.bytes_sent, sample.player_status));
             }
         }
     }
@@ -580,7 +580,7 @@ impl Inner {
 pub fn play_url(port: u16, scheme: &str, play_id: &str, file: &str, target: &str) -> String {
     format!(
         "{scheme}://127.0.0.1:{port}/play/{play_id}/{file}?target={}",
-        targets::encode_target_param(target)
+        targets::encode_target_parameter(target)
     )
 }
 

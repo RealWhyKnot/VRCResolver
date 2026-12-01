@@ -1,6 +1,6 @@
 use super::*;
 use std::borrow::Cow;
-use vrcr_watchdog::relay::live::{MediaInfo, trim};
+use vrcr_watchdog::relay::live::{MediaInformation, trim};
 
 fn playlist(count: usize, seconds: &str) -> String {
     let mut body =
@@ -16,9 +16,13 @@ fn playlist(count: usize, seconds: &str) -> String {
 fn live_tail_meets_duration_and_count_with_a_hard_cap() {
     for (seconds, kept) in [("5", 12), ("2", 30), ("1", 60), ("0.4", 120), ("10", 12)] {
         let body = playlist(2880, seconds);
-        let (output, info) = trim(&body);
-        let info = info.expect("media info");
-        assert_eq!((info.segments, info.kept), (2880, kept), "{seconds}");
+        let (output, information) = trim(&body);
+        let information = information.expect("media info");
+        assert_eq!(
+            (information.segments, information.kept),
+            (2880, kept),
+            "{seconds}"
+        );
         assert_eq!(output.matches("#EXTINF:").count(), kept);
         assert!(output.contains(&format!("#EXT-X-MEDIA-SEQUENCE:{}\n", 100 + 2880 - kept)));
         assert!(output.ends_with("seg_002879.ts\n"));
@@ -232,8 +236,8 @@ fn live_trim_keeps_overlapping_date_ranges_and_discards_expired_cues() {
             "#EXT-X-CUEPOINT:TYPE=\"test\",DURATION=10,TIME_OFFSET=0.0\n",
         ),
     );
-    let (output, info) = trim(&body);
-    assert_eq!(info.expect("media").kept, 12);
+    let (output, information) = trim(&body);
+    assert_eq!(information.expect("media").kept, 12);
     assert!(!output.contains("expired"));
     assert!(!output.contains("CUEPOINT"));
     assert!(output.contains("ID=\"active\""));
@@ -251,7 +255,7 @@ fn live_manifest_hitches_use_strict_size_and_duration_thresholds() {
         10,
         1000,
     );
-    timing.media = Some(MediaInfo {
+    timing.media = Some(MediaInformation {
         bytes: 256 * 1024,
         segments: 200,
         kept: 200,
@@ -260,11 +264,11 @@ fn live_manifest_hitches_use_strict_size_and_duration_thresholds() {
         needs_trim: true,
         untrimmed: "",
     });
-    timing.bytes_out = 256 * 1024;
+    timing.bytes_sent = 256 * 1024;
     assert!(detector.analyze(&timing, utc(0)).is_none());
     timing.total_ms += 1;
     timing.media.as_mut().expect("media").bytes += 1;
-    timing.bytes_out += 1;
+    timing.bytes_sent += 1;
     let diagnostic = detector.analyze(&timing, utc(0)).expect("hitch");
     assert_eq!(
         diagnostic.reasons,

@@ -193,20 +193,21 @@ pub fn dpapi_unprotect(data: &[u8]) -> io::Result<Vec<u8>> {
     Ok(take(output))
 }
 
-pub fn run_elevated(executable: &Path, args: &str, timeout: Duration) -> Elevated {
+pub fn run_elevated(executable: &Path, arguments: &str, timeout: Duration) -> Elevated {
     let verb = wide(OsStr::new("runas"));
     let file = wide(executable.as_os_str());
-    let params = wide(OsStr::new(args));
+    let parameters = wide(OsStr::new(arguments));
     // SAFETY: SHELLEXECUTEINFOW consists of integers and nullable pointers, all valid when zeroed.
-    let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
-    info.cbSize = u32::try_from(std::mem::size_of::<SHELLEXECUTEINFOW>()).unwrap_or(u32::MAX);
-    info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
-    info.lpVerb = verb.as_ptr();
-    info.lpFile = file.as_ptr();
-    info.lpParameters = params.as_ptr();
-    info.nShow = 0;
+    let mut information: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };
+    information.cbSize =
+        u32::try_from(std::mem::size_of::<SHELLEXECUTEINFOW>()).unwrap_or(u32::MAX);
+    information.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI;
+    information.lpVerb = verb.as_ptr();
+    information.lpFile = file.as_ptr();
+    information.lpParameters = parameters.as_ptr();
+    information.nShow = 0;
     // SAFETY: info has its size set and all referenced NUL-terminated strings outlive the synchronous call.
-    if unsafe { ShellExecuteExW(&mut info) } == 0 {
+    if unsafe { ShellExecuteExW(&mut information) } == 0 {
         // SAFETY: GetLastError reads the error from the preceding call on this thread.
         let code = unsafe { GetLastError() };
         if code == ERROR_CANCELLED {
@@ -216,16 +217,16 @@ pub fn run_elevated(executable: &Path, args: &str, timeout: Duration) -> Elevate
             io::Error::from_raw_os_error(i32::try_from(code).unwrap_or(i32::MAX)).to_string(),
         );
     }
-    if info.hProcess.is_null() {
+    if information.hProcess.is_null() {
         return Elevated::Exited(0);
     }
     let ms = u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX);
     // SAFETY: info.hProcess is the non-null process handle returned with SEE_MASK_NOCLOSEPROCESS.
-    let waited = unsafe { WaitForSingleObject(info.hProcess, ms) };
+    let waited = unsafe { WaitForSingleObject(information.hProcess, ms) };
     let result = if waited == WAIT_OBJECT_0 {
         let mut code = 0u32;
         // SAFETY: info.hProcess is still open and code is a live writable u32.
-        if unsafe { GetExitCodeProcess(info.hProcess, &mut code) } == 0 {
+        if unsafe { GetExitCodeProcess(information.hProcess, &mut code) } == 0 {
             Elevated::Failed(io::Error::last_os_error().to_string())
         } else {
             Elevated::Exited(code)
@@ -236,6 +237,6 @@ pub fn run_elevated(executable: &Path, args: &str, timeout: Duration) -> Elevate
         Elevated::Failed(io::Error::last_os_error().to_string())
     };
     // SAFETY: This is the owned process handle returned by ShellExecuteExW and its only close.
-    unsafe { CloseHandle(info.hProcess) };
+    unsafe { CloseHandle(information.hProcess) };
     result
 }

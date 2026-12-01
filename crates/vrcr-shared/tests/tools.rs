@@ -365,7 +365,7 @@ fn sweep(dir: &Dir) {
     tools::sweep(
         dir.path(),
         &Log::disabled(),
-        &vrcr_shared::win::process_alive,
+        &vrcr_shared::windows::process_alive,
     );
 }
 
@@ -439,7 +439,7 @@ fn sweep_deletes_legacy_yt_dlp_wrapper_log() {
 }
 
 #[test]
-fn sweep_deletes_pyinstaller_temp_dirs_whose_owning_process_is_gone() {
+fn sweep_deletes_pyinstaller_temporary_directories_whose_owning_process_is_gone() {
     let dir = Dir::new();
     let mine = format!("_MEI{}", std::process::id());
     for name in [
@@ -469,13 +469,13 @@ fn sweep_deletes_pyinstaller_temp_dirs_whose_owning_process_is_gone() {
 }
 
 #[test]
-fn pyinstaller_temp_names_parse_only_short_digit_runs() {
-    assert_eq!(tools::pyinstaller_temp_pid("_MEI1234"), Some(1234));
-    assert_eq!(tools::pyinstaller_temp_pid("_mei7"), Some(7));
-    assert_eq!(tools::pyinstaller_temp_pid("_MEI"), None);
-    assert_eq!(tools::pyinstaller_temp_pid("_MEI1234567890"), None);
-    assert_eq!(tools::pyinstaller_temp_pid("_MEI12a"), None);
-    assert_eq!(tools::pyinstaller_temp_pid("x_MEI12"), None);
+fn pyinstaller_temporary_names_parse_only_short_digit_runs() {
+    assert_eq!(tools::pyinstaller_temporary_pid("_MEI1234"), Some(1234));
+    assert_eq!(tools::pyinstaller_temporary_pid("_mei7"), Some(7));
+    assert_eq!(tools::pyinstaller_temporary_pid("_MEI"), None);
+    assert_eq!(tools::pyinstaller_temporary_pid("_MEI1234567890"), None);
+    assert_eq!(tools::pyinstaller_temporary_pid("_MEI12a"), None);
+    assert_eq!(tools::pyinstaller_temporary_pid("x_MEI12"), None);
 }
 
 #[test]

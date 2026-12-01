@@ -3,7 +3,7 @@ use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use vrcr_shared::win;
+use vrcr_shared::windows;
 
 pub const RETRIES: u32 = 10;
 pub const EMPTY_POLLS: u32 = 2;
@@ -23,12 +23,12 @@ pub struct VrchatProcesses;
 
 impl Processes for VrchatProcesses {
     fn running(&self) -> Option<Vec<u32>> {
-        let processes = win::snapshot_processes()?;
+        let processes = windows::snapshot_processes()?;
         Some(
             processes
                 .into_iter()
                 .filter(|process| {
-                    win::process_stem(&process.executable).eq_ignore_ascii_case("VRChat")
+                    windows::process_stem(&process.executable).eq_ignore_ascii_case("VRChat")
                 })
                 .map(|process| process.pid)
                 .collect(),
@@ -36,7 +36,7 @@ impl Processes for VrchatProcesses {
     }
 
     fn wait_exit(&self, pid: u32, limit: Duration) -> bool {
-        win::wait_for_exit(pid, limit)
+        windows::wait_for_exit(pid, limit)
     }
 }
 

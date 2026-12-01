@@ -221,7 +221,7 @@ pub fn sparkline(samples: &[u64], width: usize, glyphs: &Glyphs) -> String {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommandLine {
     pub verb: String,
-    pub args: String,
+    pub arguments: String,
 }
 
 impl CommandLine {
@@ -230,11 +230,11 @@ impl CommandLine {
         match text.find([' ', '\t']) {
             None => CommandLine {
                 verb: normalize_verb(text),
-                args: String::new(),
+                arguments: String::new(),
             },
             Some(index) => CommandLine {
                 verb: normalize_verb(&text[..index]),
-                args: text[index + 1..].trim().to_owned(),
+                arguments: text[index + 1..].trim().to_owned(),
             },
         }
     }

@@ -16,11 +16,11 @@ use tokio::net::TcpStream;
 use vrcr_shared::console::Console;
 use vrcr_shared::first_party::FirstPartyPolicy;
 use vrcr_shared::log::Log;
-use vrcr_shared::win::{Elevated, MachineStore};
+use vrcr_shared::windows::{Elevated, MachineStore};
 use vrcr_watchdog::clock;
 use vrcr_watchdog::relay::server::RelayDependencies;
 use vrcr_watchdog::relay::tls::{
-    self, BOOTSTRAP_ARG, CERT_FILE, ChildPaths, KEY_FILE, LEGACY_PFX_FILE, LEGACY_PORTS_FILE,
+    self, BOOTSTRAP_ARGUMENT, CERT_FILE, ChildPaths, KEY_FILE, LEGACY_PFX_FILE, LEGACY_PORTS_FILE,
     RelayTls, TlsHost,
 };
 use vrcr_watchdog::relay::upstream::{ReqwestUpstream, Upstream};
@@ -46,7 +46,7 @@ fn capture_console() -> (Console, Capture) {
 fn custom_cert(cn: &str, sans: &[&str], ca: bool, eku: ExtendedKeyUsagePurpose) -> Vec<u8> {
     let key =
         KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).unwrap_or_else(|error| panic!("{error}"));
-    let mut params = CertificateParams::new(
+    let mut parameters = CertificateParams::new(
         sans.iter()
             .map(|text| (*text).to_owned())
             .collect::<Vec<_>>(),
@@ -54,16 +54,16 @@ fn custom_cert(cn: &str, sans: &[&str], ca: bool, eku: ExtendedKeyUsagePurpose) 
     .unwrap_or_else(|error| panic!("{error}"));
     let mut dn = DistinguishedName::new();
     dn.push(DnType::CommonName, cn);
-    params.distinguished_name = dn;
-    params.is_ca = if ca {
+    parameters.distinguished_name = dn;
+    parameters.is_ca = if ca {
         IsCa::Ca(rcgen::BasicConstraints::Unconstrained)
     } else {
         IsCa::ExplicitNoCa
     };
-    params.extended_key_usages = vec![eku];
-    params.not_before = rcgen::date_time_ymd(2026, 9, 1);
-    params.not_after = rcgen::date_time_ymd(2030, 9, 1);
-    params
+    parameters.extended_key_usages = vec![eku];
+    parameters.not_before = rcgen::date_time_ymd(2026, 9, 1);
+    parameters.not_after = rcgen::date_time_ymd(2030, 9, 1);
+    parameters
         .self_signed(&key)
         .unwrap_or_else(|error| panic!("{error}"))
         .der()
@@ -178,14 +178,14 @@ impl TlsHost for FakeHost {
             .ok_or_else(|| io::Error::other("not sealed"))
     }
 
-    fn elevate(&self, args: &str) -> Elevated {
+    fn elevate(&self, arguments: &str) -> Elevated {
         self.elevations
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .push(args.to_owned());
+            .push(arguments.to_owned());
         match self.behaviour {
             Behaviour::RunChild => {
-                let parts: Vec<String> = args.split(' ').skip(1).map(str::to_owned).collect();
+                let parts: Vec<String> = arguments.split(' ').skip(1).map(str::to_owned).collect();
                 let (console, _) = capture_console();
                 let code = tls::run_bootstrap(&parts, self, &self.paths, &console, self.child_now);
                 Elevated::Exited(u32::try_from(code).unwrap_or(99))

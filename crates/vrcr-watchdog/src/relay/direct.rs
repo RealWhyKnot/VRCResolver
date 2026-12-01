@@ -52,10 +52,9 @@ impl Tracks {
     fn record(&mut self, play: &str, sample: &TimingSample) -> Switch {
         match relay_kind(sample) {
             RelayKind::Manifest => {
-                if let Some(media) = sample
-                    .media
-                    .filter(|media_info| media_info.live && media_info.target_ms > 0)
-                {
+                if let Some(media) = sample.media.filter(|media_information| {
+                    media_information.live && media_information.target_ms > 0
+                }) {
                     self.track(play).target_ms = media.target_ms;
                 }
                 Switch::Stay

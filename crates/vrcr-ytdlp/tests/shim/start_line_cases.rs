@@ -10,14 +10,14 @@ fn start_line(log: &str) -> String {
         .to_owned()
 }
 
-async fn run_with(args: &[&str]) -> (Rig, String) {
+async fn run_with(arguments: &[&str]) -> (Rig, String) {
     let rig = Rig::new();
     let _server = StubPipe::start(
         &rig.pipe_name,
         Some(&resolved_line(RESOLVED)),
         Duration::ZERO,
     );
-    assert_eq!(rig.shim().run(&strings(args)).await, 0);
+    assert_eq!(rig.shim().run(&strings(arguments)).await, 0);
     let start = start_line(&rig.log());
     (rig, start)
 }

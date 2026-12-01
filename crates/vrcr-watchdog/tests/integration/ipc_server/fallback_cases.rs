@@ -3,7 +3,7 @@ use vrcr_watchdog::emitted::EmittedUrls;
 
 const PROXY: &str = "https://vrcresolver.com/api/proxy/manifest.m3u8?q=abc";
 
-fn temp_cache(dir: &TempDir) -> Arc<ResolveCache> {
+fn temporary_cache(dir: &TempDir) -> Arc<ResolveCache> {
     Arc::new(ResolveCache::new(
         dir.path().join("resolve_cache.json"),
         vrcr_watchdog::clock::system(),
@@ -29,7 +29,7 @@ fn resolve_line(id: &str, url: &str) -> String {
 #[tokio::test]
 async fn an_unvalidated_live_answer_is_played_but_never_cached() {
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
-    let cache = temp_cache(&dir);
+    let cache = temporary_cache(&dir);
     let mesh = FakeMesh::connected(vec![live_step(false), live_step(false)]);
     let ipc = Ipc::builder(
         std::sync::Arc::clone(&mesh),
@@ -50,7 +50,7 @@ async fn an_unvalidated_live_answer_is_played_but_never_cached() {
 #[tokio::test]
 async fn a_validated_live_answer_is_cached() {
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
-    let cache = temp_cache(&dir);
+    let cache = temporary_cache(&dir);
     let mesh = FakeMesh::connected(vec![live_step(true)]);
     let ipc = Ipc::builder(
         std::sync::Arc::clone(&mesh),
@@ -255,7 +255,7 @@ async fn an_og_blocked_source_is_resolved_even_while_the_gate_is_paused() {
 #[tokio::test]
 async fn arming_records_the_hint_before_the_cache_is_evicted() {
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
-    let cache = temp_cache(&dir);
+    let cache = temporary_cache(&dir);
     let cached_when_hint_ran = Arc::new(std::sync::Mutex::new(Vec::<usize>::new()));
     let hint = {
         let cache = std::sync::Arc::clone(&cache);
@@ -315,7 +315,7 @@ async fn resolved_mesh_urls_map_back_to_the_request() {
 async fn cdn4_live_playlist_after_a_load_failure_goes_to_the_fallback_without_the_mesh() {
     let cdn4 = "https://live.cdn4.io/ttfcvr/index.m3u8";
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
-    let cache = temp_cache(&dir);
+    let cache = temporary_cache(&dir);
     let hint = Arc::new(OgFallbackHint::default());
     let mesh = FakeMesh::connected(vec![resolved_step(), resolved_step()]);
     let ipc = Ipc::builder(
@@ -391,7 +391,7 @@ fn master_served(ipc: &Ipc<FakeMesh>, console: &Console, ago: Duration) {
         status: 200,
         header_ms: 10,
         total_ms: 20,
-        bytes_out: 408,
+        bytes_sent: 408,
         media: None,
         lazy_state: None,
         lazy_wait_ms: -1,

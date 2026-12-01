@@ -65,7 +65,7 @@ fn youtube_video_id_rejects_malformed_ids_and_other_hosts() {
 }
 
 #[test]
-fn other_links_lose_case_fragments_and_tracking_params_only() {
+fn other_links_lose_case_fragments_and_tracking_parameters_only() {
     assert_eq!(
         normalize("HTTPS://Live.CDN4.io/ttfcvr/index.m3u8#frag"),
         "https://live.cdn4.io/ttfcvr/index.m3u8"

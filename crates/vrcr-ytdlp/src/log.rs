@@ -65,59 +65,61 @@ impl ShimLog {
     }
 }
 
-pub struct StartInfo<'a> {
+pub struct StartInformation<'a> {
     pub pid: u32,
     pub version: &'a str,
-    pub args: &'a [String],
+    pub arguments: &'a [String],
     pub url: &'a str,
     pub player: &'a str,
-    pub format_arg: Option<&'a str>,
+    pub format_argument: Option<&'a str>,
 }
 
-pub fn start_banner(info: &StartInfo<'_>) -> String {
-    let host = if info.url.is_empty() {
+pub fn start_banner(information: &StartInformation<'_>) -> String {
+    let host = if information.url.is_empty() {
         "<none>".to_owned()
     } else {
-        bare_host(info.url)
+        bare_host(information.url)
     };
     format!(
         "START pid={} ver={} argc={} url-host={host} player={} format={}",
-        info.pid,
-        info.version,
-        info.args.len(),
-        info.player,
-        format_field(info.format_arg)
+        information.pid,
+        information.version,
+        information.arguments.len(),
+        information.player,
+        format_field(information.format_argument)
     )
 }
 
-fn format_field(format_arg: Option<&str>) -> String {
-    let Some(format_arg) = format_arg else {
+fn format_field(format_argument: Option<&str>) -> String {
+    let Some(format_argument) = format_argument else {
         return "<none>".to_owned();
     };
-    let lower = format_arg.to_ascii_lowercase();
+    let lower = format_argument.to_ascii_lowercase();
     if WITHHELD_FORMAT_MARKERS
         .iter()
         .any(|marker| lower.contains(marker))
     {
         return "<withheld>".to_owned();
     }
-    let mut kept: String = format_arg.chars().take(MAX_FORMAT_CHARS).collect();
-    if kept.len() < format_arg.len() {
+    let mut kept: String = format_argument.chars().take(MAX_FORMAT_CHARS).collect();
+    if kept.len() < format_argument.len() {
         kept.push_str("...");
     }
     format!("{kept:?}")
 }
 
-pub fn is_http(arg: &str) -> bool {
+pub fn is_http(argument: &str) -> bool {
     let starts = |part: &str| {
-        arg.get(..part.len())
+        argument
+            .get(..part.len())
             .is_some_and(|host| host.eq_ignore_ascii_case(part))
     };
     starts("http://") || starts("https://")
 }
 
-pub fn extract_url(args: &[String]) -> &str {
-    args.iter()
+pub fn extract_url(arguments: &[String]) -> &str {
+    arguments
+        .iter()
         .find(|text| is_http(text))
         .map_or("", String::as_str)
 }

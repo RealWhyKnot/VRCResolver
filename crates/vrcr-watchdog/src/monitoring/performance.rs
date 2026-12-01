@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use vrcr_shared::log::Log;
-use vrcr_shared::win::{self, MemoryStatus, ProcessUsage};
+use vrcr_shared::windows::{self, MemoryStatus, ProcessUsage};
 
 use crate::clock::Now;
 use crate::monitoring::heartbeat::format_uptime;
@@ -154,7 +154,7 @@ pub fn session_line(up: Duration, activity: &Activity, usage: Option<&ProcessUsa
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct SystemInfo {
+pub struct SystemInformation {
     pub cpu: Option<String>,
     pub cores: usize,
     pub memory: Option<MemoryStatus>,
@@ -162,13 +162,13 @@ pub struct SystemInfo {
     pub settings: String,
 }
 
-impl SystemInfo {
-    pub fn probe(state_root: &std::path::Path, settings: String) -> SystemInfo {
-        SystemInfo {
-            cpu: win::cpu_name(),
+impl SystemInformation {
+    pub fn probe(state_root: &std::path::Path, settings: String) -> SystemInformation {
+        SystemInformation {
+            cpu: windows::cpu_name(),
             cores: logical_cores(),
-            memory: win::memory_status(),
-            disk_free: win::free_disk_bytes(state_root),
+            memory: windows::memory_status(),
+            disk_free: windows::free_disk_bytes(state_root),
             settings,
         }
     }
@@ -178,13 +178,13 @@ pub fn logical_cores() -> usize {
     std::thread::available_parallelism().map_or(1, std::num::NonZero::get)
 }
 
-pub fn system_line(info: &SystemInfo) -> String {
+pub fn system_line(information: &SystemInformation) -> String {
     let mut text = "[startup] system".to_owned();
-    if let Some(cpu) = &info.cpu {
+    if let Some(cpu) = &information.cpu {
         let _ = write!(text, " cpu=\"{cpu}\"");
     }
-    let _ = write!(text, " cores={}", info.cores);
-    if let Some(memory_status) = info.memory {
+    let _ = write!(text, " cores={}", information.cores);
+    if let Some(memory_status) = information.memory {
         let _ = write!(
             text,
             " ram_gib={} ram_free_gib={}",
@@ -192,10 +192,10 @@ pub fn system_line(info: &SystemInfo) -> String {
             gib(memory_status.available)
         );
     }
-    if let Some(free) = info.disk_free {
+    if let Some(free) = information.disk_free {
         let _ = write!(text, " disk_free_gib={}", gib(free));
     }
-    let _ = write!(text, " settings={}", info.settings);
+    let _ = write!(text, " settings={}", information.settings);
     text
 }
 
@@ -259,7 +259,7 @@ impl PerformanceReporter {
         tokio::spawn(async move {
             let mut mark = Mark {
                 at: Instant::now(),
-                cpu_100ns: win::process_usage().map(|process_usage| process_usage.cpu_100ns),
+                cpu_100ns: windows::process_usage().map(|process_usage| process_usage.cpu_100ns),
             };
             loop {
                 let stopping = tokio::select! {
@@ -277,7 +277,7 @@ impl PerformanceReporter {
 
     fn tick(&self, previous: Mark) -> Mark {
         let at = Instant::now();
-        let usage = win::process_usage();
+        let usage = windows::process_usage();
         let mut snapshot = self.stats.performance.take();
         if snapshot.is_active() {
             let cpu = match (previous.cpu_100ns, usage) {
@@ -306,6 +306,10 @@ impl PerformanceReporter {
         let up = (self.now)()
             .duration_since(self.stats.started)
             .unwrap_or_default();
-        session_line(up, &self.stats.activity(), win::process_usage().as_ref())
+        session_line(
+            up,
+            &self.stats.activity(),
+            windows::process_usage().as_ref(),
+        )
     }
 }

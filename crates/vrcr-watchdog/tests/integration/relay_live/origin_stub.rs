@@ -5,7 +5,10 @@ pub(super) fn upstream_url(mode: &str, file: &str) -> String {
 }
 
 pub(super) fn play(id: &str, file: &str, target: &str) -> String {
-    format!("/play/{id}/{file}?target={}", encode_target_param(target))
+    format!(
+        "/play/{id}/{file}?target={}",
+        encode_target_parameter(target)
+    )
 }
 
 pub(super) fn local_child(playlist: &str, reference: &str) -> String {

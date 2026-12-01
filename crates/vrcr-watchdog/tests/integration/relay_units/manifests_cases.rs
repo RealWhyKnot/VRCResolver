@@ -82,7 +82,7 @@ fn manifest_rewrites_proxy_lines_into_targets_the_resolver_accepts() {
         .unwrap_or_else(|| panic!("{output}"));
     let (local, query) = line.split_once('?').unwrap_or_else(|| panic!("{line}"));
     assert!(local.ends_with("/index.m3u8"));
-    let param = query
+    let parameter = query
         .strip_prefix("target=")
         .unwrap_or_else(|| panic!("{query}"));
     let relay_target = TargetResolver::new()
@@ -90,7 +90,7 @@ fn manifest_rewrites_proxy_lines_into_targets_the_resolver_accepts() {
             &policy(),
             &format!("/play/7f8a9b0c1d2e/{local}"),
             &format!("?{query}"),
-            Some(param),
+            Some(parameter),
         )
         .unwrap_or_else(|| panic!("target"));
     assert_eq!(relay_target.url, upstream);

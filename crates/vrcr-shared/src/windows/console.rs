@@ -64,12 +64,12 @@ pub fn disable_quick_edit() -> &'static str {
 pub fn console_width() -> Option<usize> {
     let handle = std_handle(STD_OUTPUT_HANDLE)?;
     // SAFETY: CONSOLE_SCREEN_BUFFER_INFO contains only integer fields, valid when zeroed.
-    let mut info = unsafe { std::mem::zeroed::<CONSOLE_SCREEN_BUFFER_INFO>() };
+    let mut information = unsafe { std::mem::zeroed::<CONSOLE_SCREEN_BUFFER_INFO>() };
     // SAFETY: h is a checked standard handle and info is a live writable buffer of the required type.
-    if unsafe { GetConsoleScreenBufferInfo(handle, &mut info) } == 0 {
+    if unsafe { GetConsoleScreenBufferInfo(handle, &mut information) } == 0 {
         return None;
     }
-    let width = i32::from(info.srWindow.Right) - i32::from(info.srWindow.Left) + 1;
+    let width = i32::from(information.srWindow.Right) - i32::from(information.srWindow.Left) + 1;
     usize::try_from(width).ok().filter(|width| *width > 0)
 }
 

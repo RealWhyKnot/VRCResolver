@@ -114,8 +114,8 @@ pub fn player_label(request: &ResolveRequest) -> String {
     format!("{player} max")
 }
 
-fn first_height_cap(format_arg: &str) -> Option<&str> {
-    let mut rest = format_arg;
+fn first_height_cap(format_argument: &str) -> Option<&str> {
+    let mut rest = format_argument;
     while let Some(index) = rest.find("height<=") {
         let after = &rest[index + "height<=".len()..];
         let digits = after.bytes().take_while(u8::is_ascii_digit).count();

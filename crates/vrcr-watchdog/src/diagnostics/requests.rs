@@ -144,7 +144,7 @@ impl PlaybackLog {
         if segment_retry {
             play.retries += 1;
         }
-        play.bytes = play.bytes.saturating_add(sample.bytes_out);
+        play.bytes = play.bytes.saturating_add(sample.bytes_sent);
         let kind = match relay_kind(sample) {
             RelayKind::Manifest => {
                 play.manifests += 1;
@@ -234,7 +234,7 @@ impl PlaybackLog {
                     host(&sample.target_url),
                     sample.status,
                     sample.total_ms,
-                    sample.bytes_out,
+                    sample.bytes_sent,
                     retry,
                     sample.player_status,
                     if reasons.is_empty() { "none" } else { reasons },

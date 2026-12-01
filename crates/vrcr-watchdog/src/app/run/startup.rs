@@ -22,10 +22,11 @@ impl App {
         self.banner(&state_root);
         if self.build.dev {
             let json = serde_json::json!({ "maintenance": { "include_prereleases": include_prereleases } }).to_string();
-            self.log.line(&performance::system_line(&SystemInfo::probe(
-                &state_root,
-                json,
-            )));
+            self.log
+                .line(&performance::system_line(&SystemInformation::probe(
+                    &state_root,
+                    json,
+                )));
         }
         phases.mark("settings");
 
@@ -459,7 +460,7 @@ impl App {
             Component::Relay,
             &crate::diagnostics::startup::line(&crate::diagnostics::startup::Environment {
                 version: &self.build.version,
-                os: &win::os_description(),
+                os: &windows::os_description(),
                 server: node,
                 port: relay.map_or(0, |(server, _)| server.port()),
                 tls: relay.map_or("unavailable", |(_, scheme)| {
@@ -470,8 +471,8 @@ impl App {
                     }
                 }),
                 hosts,
-                vrchat: win::list_processes().iter().any(|process| {
-                    win::process_stem(&process.executable).eq_ignore_ascii_case("VRChat")
+                vrchat: windows::list_processes().iter().any(|process| {
+                    windows::process_stem(&process.executable).eq_ignore_ascii_case("VRChat")
                 }),
                 previous,
             }),

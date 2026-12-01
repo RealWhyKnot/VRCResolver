@@ -171,18 +171,18 @@ fn stage(from: &Path, to: &Path) -> Result<Vec<(PathBuf, PathBuf)>, String> {
             if name_is(&target, UPDATER_EXECUTABLE) {
                 continue;
             }
-            let temp = suffixed(&target, "new");
-            fs::copy(&file, &temp)
+            let temporary = suffixed(&target, "new");
+            fs::copy(&file, &temporary)
                 .map_err(|error| format!("could not stage {}: {error}", target.display()))?;
-            staged.push((temp, target));
+            staged.push((temporary, target));
         }
         Ok(())
     })();
     match result {
         Ok(()) => Ok(staged),
         Err(text) => {
-            for (temp, _) in &staged {
-                let _ = fs::remove_file(temp);
+            for (temporary, _) in &staged {
+                let _ = fs::remove_file(temporary);
             }
             Err(text)
         }
@@ -194,14 +194,15 @@ fn swap(
     deletes: &[PathBuf],
     renamed: &mut Vec<(PathBuf, PathBuf)>,
 ) -> Result<(), String> {
-    for (temp, destination) in staged {
+    for (temporary, destination) in staged {
         if destination.is_file() {
             let backup = suffixed(destination, "old");
             move_with_retry(destination, &backup)
                 .map_err(|error| replace_error(destination, &error))?;
             renamed.push((backup, destination.clone()));
         }
-        move_with_retry(temp, destination).map_err(|error| replace_error(destination, &error))?;
+        move_with_retry(temporary, destination)
+            .map_err(|error| replace_error(destination, &error))?;
     }
     for destination in deletes {
         if !destination.is_file() {
@@ -252,8 +253,8 @@ pub fn atomic_copy_over(from: &Path, to: &Path) -> Result<(), String> {
     let mut renamed = Vec::new();
     if let Err(primary) = swap(&staged, &deletes, &mut renamed) {
         let failures = rollback(&renamed);
-        for (temp, _) in &staged {
-            let _ = fs::remove_file(temp);
+        for (temporary, _) in &staged {
+            let _ = fs::remove_file(temporary);
         }
         if failures.is_empty() {
             return Err(primary);

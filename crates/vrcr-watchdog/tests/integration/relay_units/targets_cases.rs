@@ -1,9 +1,9 @@
 use super::*;
 
 #[test]
-fn encode_target_param_round_trips() {
+fn encode_target_parameter_round_trips() {
     let url = "https://us1.vrcresolver.com/api/proxy/manifest.m3u8?q=AbC-_dEf=&extra=hi%20there";
-    let encoded = encode_target_param(url);
+    let encoded = encode_target_parameter(url);
     for bad in ['+', '/', '=', ' '] {
         assert!(!encoded.contains(bad));
     }
@@ -13,13 +13,13 @@ fn encode_target_param_round_trips() {
 #[test]
 fn explicit_target_reload_replaces_delivery_directives_and_preserves_signed_query_bytes() {
     let upstream = "https://us1.vrcresolver.com/api/proxy/index.m3u8?token=a%2Fb%2Bc&_HLS_msn=3";
-    let param = encode_target_param(upstream);
+    let parameter = encode_target_parameter(upstream);
     let target = TargetResolver::new()
         .resolve(
             &policy(),
             "/play/reload/index.m3u8",
-            &format!("?target={param}&_HLS_msn=7&_HLS_part=1&_HLS_skip=v2"),
-            Some(&param),
+            &format!("?target={parameter}&_HLS_msn=7&_HLS_part=1&_HLS_skip=v2"),
+            Some(&parameter),
         )
         .expect("target");
     assert_eq!(
@@ -93,16 +93,16 @@ fn relative_target_maps_namespaced_segment_to_upstream_base() {
 }
 
 #[test]
-fn target_param_registers_a_relative_namespace() {
+fn target_parameter_registers_a_relative_namespace() {
     let resolver = TargetResolver::new();
     let manifest_url = "https://us1.vrcresolver.com/api/proxy/lazy-hls/wk_abc/index.m3u8";
-    let param = encode_target_param(manifest_url);
+    let parameter = encode_target_parameter(manifest_url);
     let first = resolver
         .resolve(
             &policy(),
             "/play/7f8a9b0c1d2e/manifest.m3u8",
-            &format!("?target={param}"),
-            Some(&param),
+            &format!("?target={parameter}"),
+            Some(&parameter),
         )
         .unwrap_or_else(|| panic!("manifest target"));
     assert_eq!(first.kind, TargetKind::Target);
@@ -125,7 +125,7 @@ fn target_param_registers_a_relative_namespace() {
 #[test]
 fn disallowed_or_garbage_targets_resolve_but_never_register_a_base() {
     let resolver = TargetResolver::new();
-    let evil = encode_target_param("https://example.com/api/proxy/index.m3u8");
+    let evil = encode_target_parameter("https://example.com/api/proxy/index.m3u8");
     let relay_target = resolver
         .resolve(&policy(), "/play/a/manifest.m3u8", "", Some(&evil))
         .unwrap_or_else(|| panic!("target"));
@@ -145,9 +145,9 @@ fn disallowed_or_garbage_targets_resolve_but_never_register_a_base() {
 #[test]
 fn longest_registered_prefix_wins() {
     let resolver = TargetResolver::new();
-    let outer = encode_target_param("https://us1.vrcresolver.com/api/proxy/outer/index.m3u8");
+    let outer = encode_target_parameter("https://us1.vrcresolver.com/api/proxy/outer/index.m3u8");
     let inner =
-        encode_target_param("https://us1.vrcresolver.com/api/proxy/inner/deeper/index.m3u8");
+        encode_target_parameter("https://us1.vrcresolver.com/api/proxy/inner/deeper/index.m3u8");
     resolver.resolve(&policy(), "/play/a/manifest.m3u8", "", Some(&outer));
     resolver.resolve(&policy(), "/play/a/sub/manifest.m3u8", "", Some(&inner));
     let relay_target = resolver

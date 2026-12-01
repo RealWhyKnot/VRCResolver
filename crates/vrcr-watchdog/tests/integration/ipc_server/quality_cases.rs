@@ -56,7 +56,7 @@ fn relay_sample(play: &str, path: &str, target: &str, shape: Option<&str>) -> Ti
         status: 200,
         header_ms: 10,
         total_ms: 20,
-        bytes_out: 408,
+        bytes_sent: 408,
         media: None,
         lazy_state: None,
         lazy_wait_ms: -1,

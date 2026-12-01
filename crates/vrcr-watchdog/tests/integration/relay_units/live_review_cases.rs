@@ -1,6 +1,6 @@
 use super::*;
 use std::borrow::Cow;
-use vrcr_watchdog::relay::live::{MAX_INPUT_BYTES, MediaInfo, trim};
+use vrcr_watchdog::relay::live::{MAX_INPUT_BYTES, MediaInformation, trim};
 
 fn generated(count: usize, seconds: &str) -> String {
     let mut body = "#EXTM3U\n#EXT-X-TARGETDURATION:12\n#EXT-X-MEDIA-SEQUENCE:500\n#EXT-X-DISCONTINUITY-SEQUENCE:3\n".to_owned();
@@ -99,8 +99,8 @@ async fn live_bom_crlf_trim_and_relay_keep_line_endings() {
     for ending in ["\n", "\r\n"] {
         for bom in ["", "\u{feff}"] {
             let body = format!("{bom}{}", generated(150, "5").replace('\n', ending));
-            let (trimmed, info) = trim(&body);
-            assert_eq!(info.expect("media").kept, 12);
+            let (trimmed, information) = trim(&body);
+            assert_eq!(information.expect("media").kept, 12);
             assert!(trimmed.starts_with(&format!("{bom}#EXTM3U{ending}")));
             assert!(trimmed.ends_with(&format!("seg_000149.ts{ending}")));
             assert_eq!(trim(&trimmed).0, trimmed);
@@ -181,9 +181,9 @@ fn live_hundred_thousand_segments_and_resource_limits() {
     let body = generated(100_000, "5");
     assert!(body.len() < MAX_INPUT_BYTES);
     let started = std::time::Instant::now();
-    let (output, info) = trim(&body);
+    let (output, information) = trim(&body);
     assert!(started.elapsed() < Duration::from_secs(30));
-    assert_eq!(info.expect("media").kept, 12);
+    assert_eq!(information.expect("media").kept, 12);
     assert!(output.contains("#EXT-X-MEDIA-SEQUENCE:100488\n"));
     assert!(output.ends_with("seg_099999.ts\n"));
     let too_many = generated(100_001, "5");
@@ -206,7 +206,7 @@ fn live_trim_notices_and_slow_hitches_are_bounded_per_stream() {
         10,
         3000,
     );
-    timing.media = Some(MediaInfo {
+    timing.media = Some(MediaInformation {
         bytes: 5_600_000,
         segments: 2880,
         kept: 12,
@@ -215,7 +215,7 @@ fn live_trim_notices_and_slow_hitches_are_bounded_per_stream() {
         needs_trim: true,
         untrimmed: "",
     });
-    timing.bytes_out = 31_000;
+    timing.bytes_sent = 31_000;
     for reload in 0..50 {
         detector.record(&timing, utc(reload * 5), &console, &log);
     }
@@ -237,7 +237,7 @@ fn live_trim_notices_and_slow_hitches_are_bounded_per_stream() {
     detector.record(&timing, utc(603), &console, &log);
     assert_eq!(output.logs().matches("playlist trimmed").count(), 5);
     timing.total_ms = 10;
-    timing.bytes_out = 5_600_000;
+    timing.bytes_sent = 5_600_000;
     timing.media.as_mut().expect("media").kept = 2880;
     timing.media.as_mut().expect("media").untrimmed = "budget";
     for reload in 0..50 {

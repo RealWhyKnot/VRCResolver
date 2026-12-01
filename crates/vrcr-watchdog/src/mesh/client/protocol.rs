@@ -140,31 +140,31 @@ impl Inner {
                 return;
             }
         };
-        let name = frames::str_field(&root, "action")
+        let name = frames::string_field(&root, "action")
             .unwrap_or_default()
             .to_owned();
         match name.as_str() {
             action::RESOLVED | action::FALLBACK_NATIVE => {
                 let resolved = name == action::RESOLVED;
-                let id = frames::str_field(&root, "id").unwrap_or_default();
-                let reason = frames::str_field(&root, "reason").map(str::to_owned);
+                let id = frames::string_field(&root, "id").unwrap_or_default();
+                let reason = frames::string_field(&root, "reason").map(str::to_owned);
                 let retry_after_ms = if resolved {
                     None
                 } else {
                     frames::i32_field(&root, "retry_after_ms")
                 };
                 let url = if resolved {
-                    frames::str_field(&root, "url")
+                    frames::string_field(&root, "url")
                 } else {
                     None
                 };
                 let revocation = (!resolved).then(|| Revocation {
                     request_id: id.to_owned(),
-                    correlation_id: frames::str_field(&root, frames::CORRELATION_ID)
+                    correlation_id: frames::string_field(&root, frames::CORRELATION_ID)
                         .filter(|text| !text.is_empty())
                         .map(str::to_owned),
-                    url: frames::str_field(&root, "source_url")
-                        .or_else(|| frames::str_field(&root, "url"))
+                    url: frames::string_field(&root, "source_url")
+                        .or_else(|| frames::string_field(&root, "url"))
                         .filter(|url| !url.is_empty())
                         .map(str::to_owned),
                     reason: reason.clone(),
@@ -375,8 +375,8 @@ impl Inner {
     }
 
     pub(super) fn on_rate_limited(&self, root: &Value) {
-        let mesh_action = frames::str_field(root, wire::field::MESH_ACTION).unwrap_or_default();
-        let limited_id = frames::str_field(root, "id").filter(|text| !text.is_empty());
+        let mesh_action = frames::string_field(root, wire::field::MESH_ACTION).unwrap_or_default();
+        let limited_id = frames::string_field(root, "id").filter(|text| !text.is_empty());
         let retry_after = frames::i32_field(root, wire::field::RETRY_AFTER_SECONDS).unwrap_or(0);
         let cooldown = retry_after.clamp(1, MAX_RATE_LIMIT_COOLDOWN_SECONDS);
         self.console.log_warn(
@@ -405,9 +405,9 @@ impl Inner {
     }
 
     pub(super) fn on_protocol_error(&self, root: &Value) {
-        let reason = frames::str_field(root, "reason").unwrap_or_default();
-        let field = frames::str_field(root, "field").unwrap_or_default();
-        let id = frames::str_field(root, "id");
+        let reason = frames::string_field(root, "reason").unwrap_or_default();
+        let field = frames::string_field(root, "field").unwrap_or_default();
+        let id = frames::string_field(root, "id");
         let mut line = format!(
             "server protocol_error reason={}",
             sanitize_for_console(reason, 48)

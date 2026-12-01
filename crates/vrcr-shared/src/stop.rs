@@ -3,9 +3,9 @@ use std::process::Command;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::win::{self, ProcessInfo};
+use crate::windows::{self, ProcessInformation};
 
-pub const CTRL_C_ARG: &str = "--send-ctrl-c";
+pub const CTRL_C_ARGUMENT: &str = "--send-ctrl-c";
 pub const GRACE: Duration = Duration::from_secs(5);
 pub const KILL_WAIT: Duration = Duration::from_secs(2);
 pub const HELPER_WAIT: Duration = Duration::from_secs(5);
@@ -26,26 +26,26 @@ pub fn stop(operations: &dyn ProcessOperations, pid: u32) -> bool {
     operations.wait_exit(pid, KILL_WAIT)
 }
 
-pub fn pids_named(processes: &[ProcessInfo], stems: &[&str], own_pid: u32) -> Vec<u32> {
+pub fn pids_named(processes: &[ProcessInformation], stems: &[&str], own_pid: u32) -> Vec<u32> {
     processes
         .iter()
-        .filter(|process_info| process_info.pid != own_pid)
-        .filter(|process_info| {
-            let stem = win::process_stem(&process_info.executable);
+        .filter(|process_information| process_information.pid != own_pid)
+        .filter(|process_information| {
+            let stem = windows::process_stem(&process_information.executable);
             stems.iter().any(|text| stem.eq_ignore_ascii_case(text))
         })
-        .map(|process_info| process_info.pid)
+        .map(|process_information| process_information.pid)
         .collect()
 }
 
-pub fn helper_main(args: &[String]) -> Option<i32> {
-    if args.first().map(String::as_str) != Some(CTRL_C_ARG) {
+pub fn helper_main(arguments: &[String]) -> Option<i32> {
+    if arguments.first().map(String::as_str) != Some(CTRL_C_ARGUMENT) {
         return None;
     }
-    let sent = args
+    let sent = arguments
         .get(1)
         .and_then(|part| part.parse::<u32>().ok())
-        .is_some_and(win::send_console_ctrl_c);
+        .is_some_and(windows::send_console_ctrl_c);
     Some(if sent { 0 } else { 1 })
 }
 
@@ -62,7 +62,7 @@ impl SystemOperations {
 impl ProcessOperations for SystemOperations {
     fn ctrl_c(&self, pid: u32) -> bool {
         let mut command = Command::new(&self.helper);
-        command.arg(CTRL_C_ARG).arg(pid.to_string());
+        command.arg(CTRL_C_ARGUMENT).arg(pid.to_string());
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -88,10 +88,10 @@ impl ProcessOperations for SystemOperations {
     }
 
     fn wait_exit(&self, pid: u32, timeout: Duration) -> bool {
-        win::wait_for_exit(pid, timeout)
+        windows::wait_for_exit(pid, timeout)
     }
 
     fn terminate(&self, pid: u32) -> bool {
-        win::terminate_process(pid)
+        windows::terminate_process(pid)
     }
 }

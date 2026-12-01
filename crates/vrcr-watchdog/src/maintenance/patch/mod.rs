@@ -179,15 +179,16 @@ pub fn vrc_process_state_line(running: &[(u32, Option<SystemTime>)]) -> String {
 }
 
 pub fn log_vrc_process_state(console: &Console) {
-    let running: Vec<(u32, Option<SystemTime>)> = vrcr_shared::win::list_processes()
+    let running: Vec<(u32, Option<SystemTime>)> = vrcr_shared::windows::list_processes()
         .into_iter()
-        .filter(|process_info| {
-            vrcr_shared::win::process_stem(&process_info.executable).eq_ignore_ascii_case("VRChat")
+        .filter(|process_information| {
+            vrcr_shared::windows::process_stem(&process_information.executable)
+                .eq_ignore_ascii_case("VRChat")
         })
-        .map(|process_info| {
+        .map(|process_information| {
             (
-                process_info.pid,
-                vrcr_shared::win::process_start_time(process_info.pid),
+                process_information.pid,
+                vrcr_shared::windows::process_start_time(process_information.pid),
             )
         })
         .collect();
@@ -209,7 +210,7 @@ impl PatchManager {
             tick_delay: config.tick_delay,
             console,
             log,
-            alive: vrcr_shared::win::process_alive,
+            alive: vrcr_shared::windows::process_alive,
             started: AtomicBool::new(false),
             stop: Mutex::new(None),
             worker: Mutex::new(None),

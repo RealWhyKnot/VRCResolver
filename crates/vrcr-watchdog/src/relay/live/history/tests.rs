@@ -4,11 +4,11 @@ use super::*;
 fn live_history_bounds_expires_refreshes_and_forgets() {
     let history = History::default();
     let now = Instant::now();
-    let live = MediaInfo {
+    let live = MediaInformation {
         live: true,
         segments: 2880,
         kept: 2880,
-        ..MediaInfo::default()
+        ..MediaInformation::default()
     };
     for index in 0..10_000 {
         history.observe(
@@ -26,7 +26,7 @@ fn live_history_bounds_expires_refreshes_and_forgets() {
     history.observe("live".to_owned(), Some(live), now);
     history.observe(
         "live".to_owned(),
-        Some(MediaInfo {
+        Some(MediaInformation {
             live: false,
             ..live
         }),
@@ -35,7 +35,7 @@ fn live_history_bounds_expires_refreshes_and_forgets() {
     assert!(!history.contains("live", now));
     history.observe(
         "short".to_owned(),
-        Some(MediaInfo {
+        Some(MediaInformation {
             segments: 30,
             kept: 30,
             needs_trim: true,

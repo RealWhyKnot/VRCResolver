@@ -4,7 +4,7 @@ use vrcr_shared::budget::retry;
 use vrcr_shared::profile;
 use vrcr_shared::wire::{self, Player, ResolveRequest, action, fallback, og_reason};
 
-fn args(items: &[&str]) -> Vec<String> {
+fn arguments(items: &[&str]) -> Vec<String> {
     items.iter().map(|text| (*text).to_owned()).collect()
 }
 
@@ -59,7 +59,7 @@ fn infer_player_ignores_case_in_the_protocol_pin() {
 }
 
 #[test]
-fn infer_player_falls_back_to_the_cap_for_a_missing_or_unknown_arg() {
+fn infer_player_falls_back_to_the_cap_for_a_missing_or_unknown_argument() {
     assert_eq!(profile::infer_player(None), Player::AvPro);
     assert_eq!(profile::infer_player(Some("")), Player::AvPro);
     assert_eq!(
@@ -83,17 +83,20 @@ fn infer_player_falls_back_to_the_cap_for_a_missing_or_unknown_arg() {
 #[test]
 fn dash_f_value_matches_spaced_forms_only() {
     assert_eq!(
-        profile::dash_f_value(&args(&["-f", "best[height<=1080]", "https://x"])),
+        profile::dash_f_value(&arguments(&["-f", "best[height<=1080]", "https://x"])),
         Some("best[height<=1080]")
     );
     assert_eq!(
-        profile::dash_f_value(&args(&["--format", "best", "https://x"])),
+        profile::dash_f_value(&arguments(&["--format", "best", "https://x"])),
         Some("best")
     );
-    assert_eq!(profile::dash_f_value(&args(&["https://x"])), None);
-    assert_eq!(profile::dash_f_value(&args(&["https://x", "-f"])), None);
+    assert_eq!(profile::dash_f_value(&arguments(&["https://x"])), None);
     assert_eq!(
-        profile::dash_f_value(&args(&["--format=best", "https://x"])),
+        profile::dash_f_value(&arguments(&["https://x", "-f"])),
+        None
+    );
+    assert_eq!(
+        profile::dash_f_value(&arguments(&["--format=best", "https://x"])),
         None
     );
 }
@@ -171,12 +174,12 @@ fn wrapper_request_carries_everything_the_server_needs() {
     }
 }
 
-const VRCHAT_ARG: &str = "(mp4/best)[height<=?2160][height>=?64][width>=?64]";
+const VRCHAT_ARGUMENT: &str = "(mp4/best)[height<=?2160][height>=?64][width>=?64]";
 
 #[test]
 fn cap_height_in_lowers_only_higher_caps() {
     assert_eq!(
-        profile::cap_height_in(VRCHAT_ARG, 1080),
+        profile::cap_height_in(VRCHAT_ARGUMENT, 1080),
         "(mp4/best)[height<=?1080][height>=?64][width>=?64]"
     );
     let low = "(mp4/best)[height<=?720][height>=?64]";
@@ -201,7 +204,7 @@ fn avpro(max_height: Option<i32>, format: Option<&str>) -> ResolveRequest {
 
 #[test]
 fn default_quality_cap_caps_avpro_in_both_places() {
-    let mut request = avpro(Some(2160), Some(VRCHAT_ARG));
+    let mut request = avpro(Some(2160), Some(VRCHAT_ARGUMENT));
     assert!(profile::apply_default_quality_cap(&mut request));
     assert_eq!(request.max_height, Some(1080));
     assert_eq!(

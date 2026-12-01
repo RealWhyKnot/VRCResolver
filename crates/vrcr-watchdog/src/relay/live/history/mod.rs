@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use super::MediaInfo;
+use super::MediaInformation;
 
 const CAPACITY: usize = 256;
 const EXPIRY: Duration = Duration::from_secs(300);
@@ -37,7 +37,7 @@ impl History {
         found
     }
 
-    pub(crate) fn observe(&self, key: String, media: Option<MediaInfo>, now: Instant) {
+    pub(crate) fn observe(&self, key: String, media: Option<MediaInformation>, now: Instant) {
         let Some(media) = media else { return };
         let mut entries = self
             .entries

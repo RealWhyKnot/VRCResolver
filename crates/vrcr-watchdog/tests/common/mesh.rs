@@ -311,7 +311,7 @@ impl Shared {
             let _ = gate.wait_for(|flag| *flag).await;
         }
         let callback = Upgrade(Arc::clone(&self));
-        let Ok(ws) = tokio_tungstenite::accept_hdr_async(stream, callback).await else {
+        let Ok(websocket) = tokio_tungstenite::accept_hdr_async(stream, callback).await else {
             return;
         };
         let index = self.connections.fetch_add(1, Ordering::SeqCst) + 1;
@@ -320,18 +320,18 @@ impl Shared {
         } else {
             (self.options.close_after)(attempt)
         };
-        self.serve(index, ws, close_after, mode == Mode::Blackhole)
+        self.serve(index, websocket, close_after, mode == Mode::Blackhole)
             .await;
     }
 
     async fn serve(
         self: Arc<Self>,
         index: u32,
-        ws: tokio_tungstenite::WebSocketStream<TcpStream>,
+        websocket: tokio_tungstenite::WebSocketStream<TcpStream>,
         close_after: Option<Duration>,
         silent: bool,
     ) {
-        let (mut sink, mut stream) = ws.split();
+        let (mut sink, mut stream) = websocket.split();
         let (sender, mut commands) = mpsc::channel(QUEUED_FRAMES);
         let connection = Connection { index, sender };
         let mut queued: VecDeque<Value> = VecDeque::new();

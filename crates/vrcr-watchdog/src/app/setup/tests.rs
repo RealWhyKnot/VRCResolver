@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use tempfile::{NamedTempFile, TempDir};
 use vrcr_shared::console::Style;
-use vrcr_shared::win::{Elevated, MachineStore};
+use vrcr_shared::windows::{Elevated, MachineStore};
 
 use super::*;
 use crate::clock;
@@ -50,9 +50,9 @@ impl TlsHost for TestCertificateStore {
         Ok(data.to_vec())
     }
 
-    fn elevate(&self, args: &str) -> Elevated {
+    fn elevate(&self, arguments: &str) -> Elevated {
         self.prompts.fetch_add(1, Ordering::Relaxed);
-        let der = hex::decode(args.split_whitespace().last().unwrap_or_default())
+        let der = hex::decode(arguments.split_whitespace().last().unwrap_or_default())
             .unwrap_or_else(|error| panic!("{error}"));
         self.store_add(MachineStore::Root, &der)
             .unwrap_or_else(|error| panic!("{error}"));
