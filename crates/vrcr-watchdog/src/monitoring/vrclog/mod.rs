@@ -344,11 +344,18 @@ impl VrcLogMonitor {
                 .map(|origin| origin.source_url)
                 .or_else(|| self.relay_source(url))
         };
-        if let Some(source) = source
-            && hint.try_clear(&source)
-        {
+        let Some(source) = source else {
+            return;
+        };
+        if hint.try_clear(&source) {
             self.deps.log.line(&format!(
                 "[vrclog] playback confirmed, failure hint cleared url={}",
+                redact_url(&source)
+            ));
+        }
+        if hint.clear_unity_route(&source) {
+            self.deps.log.line(&format!(
+                "[vrclog] playback confirmed on AVPro, Unity route cleared url={}",
                 redact_url(&source)
             ));
         }
@@ -488,6 +495,7 @@ impl VrcLogMonitor {
             let text = String::from_utf8_lossy(raw);
             let line = text.trim();
             if !line.is_empty() {
+                self.forget_player_routes(line);
                 self.process_line(line, now);
             }
         }
@@ -576,4 +584,5 @@ fn read_from(path: &Path, offset: u64) -> Option<Vec<u8>> {
 mod non_avpro;
 mod playback;
 mod startup;
+mod unity_route;
 mod untrusted_url;
