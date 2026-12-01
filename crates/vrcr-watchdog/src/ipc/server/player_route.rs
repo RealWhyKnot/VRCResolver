@@ -10,21 +10,6 @@ impl<M: Mesh> Ipc<M> {
         }
         let host = bare_host(&req.url);
         if req.player == Some(Player::AvPro)
-            && self
-                .stats
-                .playback
-                .take_master_only(&req.url, &req.id, SystemTime::now())
-        {
-            hint.record_player_rejection(&req.url, None);
-            self.ux.log_write(
-                Component::Ipc,
-                &format!(
-                    "player never asked past the HLS master playlist id={} host={host} next=unity",
-                    req.id
-                ),
-            );
-        }
-        if req.player == Some(Player::AvPro)
             && hint.prefers_unity(&req.url)
             && profile::route_as_unity(req)
         {
