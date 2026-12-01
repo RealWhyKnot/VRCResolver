@@ -8,160 +8,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-ABBREVIATIONS = frozenset(
-    {
-        "acc",
-        "amp",
-        "anim",
-        "arr",
-        "attr",
-        "attrs",
-        "av",
-        "avail",
-        "bg",
-        "btn",
-        "buf",
-        "bufs",
-        "bv",
-        "bw",
-        "calc",
-        "cb",
-        "cfg",
-        "ch",
-        "cid",
-        "cids",
-        "clen",
-        "cmd",
-        "cmds",
-        "cnt",
-        "col",
-        "cond",
-        "conf",
-        "conn",
-        "conns",
-        "cp",
-        "cpy",
-        "ct",
-        "ctx",
-        "cur",
-        "curr",
-        "cv",
-        "db",
-        "dbg",
-        "decl",
-        "def",
-        "del",
-        "dep",
-        "deps",
-        "desc",
-        "dest",
-        "doe",
-        "doy",
-        "dst",
-        "dup",
-        "elem",
-        "errs",
-        "ev",
-        "evt",
-        "ex",
-        "exe",
-        "exes",
-        "exp",
-        "ext",
-        "fb",
-        "fg",
-        "frac",
-        "func",
-        "fut",
-        "hb",
-        "hdr",
-        "hdrs",
-        "hms",
-        "hndl",
-        "hq",
-        "hr",
-        "idx",
-        "img",
-        "inst",
-        "int",
-        "lang",
-        "lbl",
-        "lim",
-        "loc",
-        "lst",
-        "mem",
-        "mf",
-        "mgr",
-        "misc",
-        "mp",
-        "msg",
-        "msgs",
-        "mtx",
-        "mul",
-        "nr",
-        "num",
-        "nums",
-        "obj",
-        "objs",
-        "ops",
-        "opt",
-        "opts",
-        "orig",
-        "out",
-        "ov",
-        "perf",
-        "perm",
-        "perms",
-        "pkg",
-        "pos",
-        "prev",
-        "prop",
-        "props",
-        "qs",
-        "rc",
-        "rcv",
-        "reg",
-        "rel",
-        "rem",
-        "rep",
-        "req",
-        "reqs",
-        "res",
-        "resp",
-        "ret",
-        "rng",
-        "rt",
-        "rx",
-        "sb",
-        "sec",
-        "seg",
-        "sel",
-        "semi",
-        "sig",
-        "snap",
-        "sp",
-        "src",
-        "srv",
-        "st",
-        "sub",
-        "svc",
-        "sz",
-        "tmp",
-        "tok",
-        "tx",
-        "ua",
-        "util",
-        "ux",
-        "val",
-        "vals",
-        "var",
-        "ver",
-        "wc",
-        "wnd",
-        "ymd",
-        "yoe",
-    }
-)
+ABBREVIATIONS = frozenset(Path(__file__).with_name("rust_abbreviations.txt").read_text(encoding="utf-8").split())
 DECLARING_KEYWORDS = frozenset({"struct", "enum", "union", "trait", "type", "mod", "const", "static"})
 CLOSURE_OPENERS = frozenset({"(", ",", "=", "move", "return", "{", ";", "=>", "async"})
 PATTERN_WORDS = frozenset({"mut", "ref", "box"})
@@ -186,6 +33,8 @@ PROSE_WORDS = 4
 KEY_WORDS = frozenset({"ctrl", "key", "dash"})
 SERDE_DERIVES = frozenset({"Serialize", "Deserialize"})
 OFF_WIRE_ATTRIBUTES = frozenset({"rename", "skip", "flatten", "other"})
+STANDARD_NAMES = frozenset({"as_str"})
+DIRECTION_WORDS = frozenset({"go", "ran", "runs", "spaced", "timed"})
 CAMEL_WORD = re.compile(r"[A-Z]+\d*(?![a-z])|[A-Z]?[a-z]+\d*|\d+")
 
 
@@ -269,11 +118,20 @@ def name_words(name: str) -> list[str]:
     return words
 
 
-def abbreviated_word(name: str) -> str | None:
+def is_direction(words: list[str], position: int, declared: frozenset[str]) -> bool:
+    previous = words[position - 1] if position > 0 else ""
+    following = words[position + 1] if position + 1 < len(words) else ""
+    paired = "_".join([*words[:position], "in", *words[position + 1 :]])
+    return previous in DIRECTION_WORDS or following == "of" or paired in declared
+
+
+def abbreviated_word(name: str, declared: frozenset[str] = frozenset()) -> str | None:
+    if name in STANDARD_NAMES:
+        return None
     words = name_words(name)
     for position, word in enumerate(words):
         previous = words[position - 1] if position > 0 else ""
-        if word == "out" and previous:
+        if word == "out" and is_direction(words, position, declared):
             continue
         if word == "a" and len(words) >= PROSE_WORDS and position < len(words) - 1:
             continue
@@ -297,6 +155,8 @@ class Scanner:
         if not token.is_ident or token.text in PATTERN_WORDS or token.text[0].isupper():
             return False
         if self.text(index + 1) in {"(", "{", "::", "!"}:
+            return False
+        if self.text(index - 1) == ":" and self.text(index - 3) == "$":
             return False
         return self.text(index - 1) not in {"::", ".", "'", "$", "<"}
 
@@ -524,8 +384,10 @@ def check_file(root: Path, path: str) -> list[Finding]:
     source = (root / path).read_text(encoding="utf-8-sig")
     findings: list[Finding] = []
     seen: set[tuple[int, str]] = set()
-    for token in Scanner(tokenize(source)).scan():
-        word = abbreviated_word(token.text)
+    tokens = Scanner(tokenize(source)).scan()
+    declared = frozenset("_".join(name_words(token.text)) for token in tokens)
+    for token in tokens:
+        word = abbreviated_word(token.text, declared)
         key = (token.line, token.text)
         if word is not None and key not in seen:
             seen.add(key)
