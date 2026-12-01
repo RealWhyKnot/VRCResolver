@@ -1,14 +1,11 @@
 use super::*;
 
-fn is_room_change(line: &str) -> bool {
+pub(super) fn is_room_change(line: &str) -> bool {
     line.contains("[Behaviour] OnLeftRoom") || line.contains("[Behaviour] Entering Room:")
 }
 
 impl VrcLogMonitor {
-    pub(super) fn forget_player_routes(&self, line: &str) {
-        if !is_room_change(line) {
-            return;
-        }
+    pub(super) fn forget_player_routes(&self) {
         let cleared = self
             .deps
             .og_hint

@@ -1,11 +1,13 @@
 use super::non_avpro::{GENERIC_PLAYER_ERROR, player_error_url, world_player_error};
 use super::startup::external_video_url;
+use super::unity_route::is_room_change;
 use super::*;
 use vrcr_shared::wire::Player;
 
 impl VrcLogMonitor {
     pub(super) fn process_line(&mut self, line: &str, now: SystemTime) {
-        if line.contains("[Behaviour] OnLeftRoom") || line.contains("[Behaviour] Entering Room:") {
+        if is_room_change(line) {
+            self.forget_player_routes();
             self.stop_watching("world_change", now);
             return;
         }
