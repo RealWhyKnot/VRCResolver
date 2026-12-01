@@ -469,3 +469,33 @@ async fn a_prior_load_failure_fallback_is_logged_as_a_fallback() {
     ));
     assert!(!logs.contains("resolve failed"));
 }
+
+#[tokio::test]
+async fn a_delivery_is_logged_only_after_the_reply_is_written() {
+    let directory = TempDir::new().expect("temporary log directory");
+    let path = directory.path().join("ipc.log");
+    let log = Log::to_file(&path);
+    let mesh = FakeMesh::connected(vec![live_step(true), live_step(true)]);
+    let ipc = Ipc::builder(mesh, Ux::sink(), log.clone()).build();
+    let (mut client, mut server) = tokio::io::duplex(1024);
+    client
+        .write_all(format!("{}\n", resolve_line("gone-before-reply", URL)).as_bytes())
+        .await
+        .expect("request");
+    drop(client);
+    ipc.handle(&mut server).await;
+    assert_eq!(
+        ask(&ipc, &resolve_line("still-listening", URL)).await["action"],
+        action::RESOLVED
+    );
+    log.close();
+    let text = std::fs::read_to_string(path).expect("IPC log");
+    let delivered: Vec<&str> = text
+        .lines()
+        .filter(|line| line.contains("[ipc] resolved delivery"))
+        .collect();
+    let [line] = delivered.as_slice() else {
+        panic!("one delivery line expected: {text}");
+    };
+    assert!(line.contains("id=still-listening"), "{line}");
+}
