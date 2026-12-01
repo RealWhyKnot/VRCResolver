@@ -172,10 +172,10 @@ async fn a_play_on_the_rejected_screen_itself_clears_its_unity_route() {
 
 #[tokio::test]
 async fn a_rejection_routes_the_screen_whose_delivery_failed_not_the_last_asker() {
-    const SCREEN_A_MEDIA: &str = "https://media.example/a-720.mp4";
-    const SCREEN_B_MEDIA: &str = "https://media.example/b-1080.mp4";
+    const FIRST_SCREEN_MEDIA: &str = "https://media.example/a-720.mp4";
+    const SECOND_SCREEN_MEDIA: &str = "https://media.example/b-1080.mp4";
     let mut rig = Rig::with_emitted();
-    for media in [SCREEN_A_MEDIA, SCREEN_B_MEDIA] {
+    for media in [FIRST_SCREEN_MEDIA, SECOND_SCREEN_MEDIA] {
         rig.mesh
             .script
             .lock()
@@ -190,7 +190,7 @@ async fn a_rejection_routes_the_screen_whose_delivery_failed_not_the_last_asker(
     }
     ask(&rig.ipc, &vrchat_ask("screen-a", URL, AVPRO_720)).await;
     ask(&rig.ipc, &vrchat_ask("screen-b", URL, AVPRO_1080)).await;
-    rig.vrchat_log(&player_error(SCREEN_A_MEDIA));
+    rig.vrchat_log(&player_error(FIRST_SCREEN_MEDIA));
     assert!(rig.hint.prefers_unity_for(URL, Some(AVPRO_720)));
     assert!(!rig.hint.prefers_unity_for(URL, Some(AVPRO_1080)));
     ask(&rig.ipc, &vrchat_ask("screen-a-again", URL, AVPRO_720)).await;

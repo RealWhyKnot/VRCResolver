@@ -109,33 +109,33 @@ pub fn is_likely_manifest(local_path: &str, target_url: &str, content_type: Opti
 }
 
 pub fn localize(policy: &FirstPartyPolicy, content: &str) -> String {
-    let mut out = String::with_capacity(content.len() + 256);
+    let mut output = String::with_capacity(content.len() + 256);
     for (index, line) in read_lines(content).enumerate() {
         if index > 0 {
-            out.push('\n');
+            output.push('\n');
         }
-        out.push_str(&localize_line(policy, line));
+        output.push_str(&localize_line(policy, line));
     }
-    out
+    output
 }
 
 pub async fn localize_stream<S, W>(
     policy: &FirstPartyPolicy,
     input: S,
-    out: &mut W,
+    output: &mut W,
     max_bytes: u64,
 ) -> io::Result<LocalizeResult>
 where
     S: Stream<Item = io::Result<Bytes>> + Unpin,
     W: ManifestSink,
 {
-    localize_stream_with_ending(policy, input, out, max_bytes, b"\n", None).await
+    localize_stream_with_ending(policy, input, output, max_bytes, b"\n", None).await
 }
 
 async fn localize_stream_with_ending<S, W>(
     policy: &FirstPartyPolicy,
     mut input: S,
-    out: &mut W,
+    output: &mut W,
     max_bytes: u64,
     ending: &[u8],
     binding: Option<Binding<'_>>,
@@ -214,7 +214,7 @@ where
             result.bytes_out +=
                 u64::try_from(localized.len()).expect("length fits the byte counter");
             if pending.len() >= FLUSH_THRESHOLD {
-                out.write(pending.split().freeze()).await?;
+                output.write(pending.split().freeze()).await?;
             }
             if result.bytes_out > max_bytes {
                 result.exceeded = true;
@@ -224,7 +224,7 @@ where
         }
     }
     if !pending.is_empty() {
-        out.write(pending.freeze()).await?;
+        output.write(pending.freeze()).await?;
     }
     result.bytes_in = media.bytes;
     result.kind = if !hls {
@@ -246,7 +246,7 @@ where
 pub async fn localize_relay_stream<S, W>(
     policy: &FirstPartyPolicy,
     input: S,
-    out: &mut W,
+    output: &mut W,
     max_bytes: u64,
 ) -> io::Result<LocalizeResult>
 where
@@ -256,7 +256,7 @@ where
     localize_relay_stream_with_budget(
         policy,
         input,
-        out,
+        output,
         max_bytes,
         Duration::from_secs(1),
         Buffering::Unknown,
@@ -274,7 +274,7 @@ pub(crate) enum Buffering {
 pub(crate) async fn localize_relay_stream_with_budget<S, W>(
     policy: &FirstPartyPolicy,
     mut input: S,
-    out: &mut W,
+    output: &mut W,
     max_bytes: u64,
     budget: Duration,
     buffering: Buffering,
@@ -311,15 +311,17 @@ where
             Some(None) => break,
             Some(Some(Err(error))) => {
                 let prefix = futures_util::stream::iter([Ok(buffered.freeze()), Err(error)]);
-                return localize_stream_with_ending(policy, prefix, out, max_bytes, b"\n", binding)
-                    .await;
+                return localize_stream_with_ending(
+                    policy, prefix, output, max_bytes, b"\n", binding,
+                )
+                .await;
             }
             None => {
                 let prefix = futures_util::stream::iter([Ok(buffered.freeze())]);
                 return stream_untrimmed(
                     policy,
                     prefix.chain(input),
-                    out,
+                    output,
                     max_bytes,
                     "budget",
                     binding,
@@ -332,7 +334,7 @@ where
             return stream_untrimmed(
                 policy,
                 prefix.chain(input),
-                out,
+                output,
                 max_bytes,
                 "size limit",
                 binding,
@@ -383,7 +385,7 @@ where
             return stream_untrimmed(
                 policy,
                 prefix.chain(input),
-                out,
+                output,
                 max_bytes,
                 if bypass {
                     "bypass tag"
@@ -413,7 +415,7 @@ where
     let mut result = localize_stream_with_ending(
         policy,
         futures_util::stream::iter([Ok(body)]),
-        out,
+        output,
         max_bytes,
         ending,
         binding,
@@ -430,7 +432,7 @@ where
 async fn stream_untrimmed<S, W>(
     policy: &FirstPartyPolicy,
     input: S,
-    out: &mut W,
+    output: &mut W,
     max_bytes: u64,
     reason: &'static str,
     binding: Option<Binding<'_>>,
@@ -440,7 +442,7 @@ where
     W: ManifestSink,
 {
     let mut result =
-        localize_stream_with_ending(policy, input, out, max_bytes, b"\n", binding).await?;
+        localize_stream_with_ending(policy, input, output, max_bytes, b"\n", binding).await?;
     if let Some(media) = result.media.as_mut() {
         media.untrimmed = reason;
     }

@@ -63,7 +63,7 @@ fn line<'a>(input: &'a str, width: usize) -> LineInput<'a> {
 
 struct Harness {
     _dir: TempDir,
-    out: Capture,
+    output: Capture,
     core: Core,
     settings: Arc<Store>,
     stats: Arc<Stats>,
@@ -78,8 +78,8 @@ fn harness_with(width: Option<usize>) -> Harness {
 
 fn harness_styled(width: Option<usize>, style: vrcr_shared::console::Style) -> Harness {
     let dir = temporary_directory();
-    let out = Capture::default();
-    let console = out.console_with_style(style);
+    let output = Capture::default();
+    let console = output.console_with_style(style);
     let settings = Arc::new(Store::new(
         dir.path().join("settings.json"),
         Box::new(|_| {}),
@@ -118,7 +118,7 @@ fn harness_styled(width: Option<usize>, style: vrcr_shared::console::Style) -> H
     let core = Core::new(services, history);
     Harness {
         _dir: dir,
-        out,
+        output,
         core,
         settings,
         stats,

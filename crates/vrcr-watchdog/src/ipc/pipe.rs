@@ -92,12 +92,12 @@ pub fn current_user_sid() -> io::Result<String> {
 }
 
 pub fn create(path: &str, sddl: &str) -> io::Result<NamedPipeServer> {
-    let sddl_w = wide(sddl);
+    let wide_sddl = wide(sddl);
     // SAFETY: SDDL is NUL-terminated and the owned descriptor and attributes outlive synchronous pipe creation.
     unsafe {
         let mut descriptor: *mut c_void = std::ptr::null_mut();
         if ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            sddl_w.as_ptr(),
+            wide_sddl.as_ptr(),
             SDDL_REVISION_1,
             &mut descriptor,
             std::ptr::null_mut(),

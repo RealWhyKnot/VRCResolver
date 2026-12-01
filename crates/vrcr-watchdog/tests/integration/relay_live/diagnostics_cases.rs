@@ -104,8 +104,14 @@ async fn diagnostics_refusals_and_http_parse_failures_have_ids_and_dispositions(
         .await
         .expect("write");
     assert_eq!(malformed.reply(false).await.status, 400);
-    assert!(eventually(|| harness.out.logs().contains("http_parse_failed"), WITHIN).await);
-    let text = harness.out.logs();
+    assert!(
+        eventually(
+            || harness.output.logs().contains("http_parse_failed"),
+            WITHIN
+        )
+        .await
+    );
+    let text = harness.output.logs();
     assert!(text.contains("request failed req=relay-"));
     assert!(text.contains("bytes=0 retry=false sent=405 reason=method_refused"));
     assert!(text.contains("bytes=0 retry=false sent=403 reason=origin_refused"));
@@ -164,7 +170,7 @@ async fn failed_status_logs(mode: &str) -> (Reply, String) {
         .await;
     assert!(eventually(|| harness.server.in_flight() == 0, WITHIN).await);
     harness.server.stop().await;
-    (reply, harness.out.logs())
+    (reply, harness.output.logs())
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -203,14 +209,14 @@ async fn disconnect_logs(mode: &str) -> String {
     drop(connection);
     assert!(
         eventually(
-            || harness.out.logs().contains("segment-client_disconnect"),
+            || harness.output.logs().contains("segment-client_disconnect"),
             WITHIN
         )
         .await
     );
     assert!(eventually(|| harness.server.in_flight() == 0, WITHIN).await);
     harness.server.stop().await;
-    harness.out.logs()
+    harness.output.logs()
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

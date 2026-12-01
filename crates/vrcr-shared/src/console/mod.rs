@@ -111,8 +111,8 @@ const DIVIDER: &str = "=========================================================
 const SUBDIVIDER: &str = "------------------------------------------------------------";
 
 pub trait Overlay: Send {
-    fn clear(&mut self, out: &mut dyn Write) -> io::Result<()>;
-    fn render(&mut self, out: &mut dyn Write) -> io::Result<()>;
+    fn clear(&mut self, output: &mut dyn Write) -> io::Result<()>;
+    fn render(&mut self, output: &mut dyn Write) -> io::Result<()>;
 }
 
 pub type Clock = fn() -> String;
@@ -162,7 +162,7 @@ pub struct Console {
 }
 
 struct State {
-    out: Box<dyn Write + Send>,
+    output: Box<dyn Write + Send>,
     overlay: Option<(u64, Box<dyn Overlay>)>,
     tee: Option<crate::log::Log>,
     next_id: u64,
@@ -184,10 +184,10 @@ impl Drop for OverlayGuard {
 }
 
 impl Console {
-    pub fn new(out: Box<dyn Write + Send>, style: Style, clock: Clock) -> Console {
+    pub fn new(output: Box<dyn Write + Send>, style: Style, clock: Clock) -> Console {
         Console {
             inner: Arc::new(Mutex::new(State {
-                out,
+                output,
                 overlay: None,
                 tee: None,
                 next_id: 1,
@@ -240,7 +240,7 @@ impl Console {
 
     pub fn with_lock<R>(&self, callback: impl FnOnce(&mut dyn Write) -> R) -> R {
         let mut state = self.state();
-        callback(&mut *state.out)
+        callback(&mut *state.output)
     }
 
     pub fn tee_to(&self, log: crate::log::Log) {
@@ -250,8 +250,8 @@ impl Console {
     pub fn with_overlay_cleared<R>(&self, callback: impl FnOnce(&mut dyn Write) -> R) -> R {
         let mut state = self.state();
         clear_overlay(&mut state);
-        let result = callback(&mut *state.out);
-        let _ = state.out.flush();
+        let result = callback(&mut *state.output);
+        let _ = state.output.flush();
         render_overlay(&mut state);
         drop(state);
         result
@@ -356,27 +356,31 @@ fn raw(state: &mut State, style: Style, color: Color, text: &str) {
     }
     clear_overlay(state);
     let _ = if style.color {
-        writeln!(state.out, "{}{text}{RESET}", color.sgr())
+        writeln!(state.output, "{}{text}{RESET}", color.sgr())
     } else {
-        writeln!(state.out, "{text}")
+        writeln!(state.output, "{text}")
     };
-    let _ = state.out.flush();
+    let _ = state.output.flush();
     render_overlay(state);
 }
 
 fn clear_overlay(state: &mut State) {
-    let State { out, overlay, .. } = state;
+    let State {
+        output, overlay, ..
+    } = state;
     if let Some((_, shown)) = overlay
-        && shown.clear(&mut **out).is_err()
+        && shown.clear(&mut **output).is_err()
     {
         *overlay = None;
     }
 }
 
 fn render_overlay(state: &mut State) {
-    let State { out, overlay, .. } = state;
+    let State {
+        output, overlay, ..
+    } = state;
     if let Some((_, shown)) = overlay
-        && shown.render(&mut **out).is_err()
+        && shown.render(&mut **output).is_err()
     {
         *overlay = None;
     }

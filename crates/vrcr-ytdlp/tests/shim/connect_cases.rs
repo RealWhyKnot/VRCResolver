@@ -5,12 +5,12 @@ use tokio::net::windows::named_pipe::ClientOptions;
 async fn a_missing_pipe_fails_at_once_without_a_retry() {
     let rig = Rig::new();
     let started = Instant::now();
-    let out = rig
+    let output = rig
         .shim()
         .resolve_over_pipe(URL, Player::AvPro, None, None, false)
         .await;
     let elapsed = started.elapsed();
-    assert_eq!(out.fallback_reason, Some(og_reason::PIPE_CONNECT_FAILED));
+    assert_eq!(output.fallback_reason, Some(og_reason::PIPE_CONNECT_FAILED));
     let log = rig.log();
     assert!(log.contains("pipe connect ENOENT"), "{log}");
     assert!(!log.contains("pipe connect retry"), "{log}");
@@ -44,10 +44,13 @@ async fn connect_retry_reaches_a_busy_watchdog_and_notifies_still_go_out() {
     let reply = r#"{"action":"fallback_native","id":"srv1","reason":"resolve_failed"}"#;
     let mut server = StubPipe::start(&rig.pipe_name, Some(reply), Duration::from_millis(1300));
     let mut shim = rig.shim();
-    let out = shim
+    let output = shim
         .resolve_over_pipe(URL, Player::AvPro, None, None, false)
         .await;
-    assert_eq!(out.fallback_reason, Some(og_reason::SERVER_FALLBACK_NATIVE));
+    assert_eq!(
+        output.fallback_reason,
+        Some(og_reason::SERVER_FALLBACK_NATIVE)
+    );
     assert_eq!(server.next_line().await["action"], "resolve");
     shim.notify_og_fallback(Some(URL), og_reason::SERVER_FALLBACK_NATIVE, 2000, None)
         .await;

@@ -61,7 +61,7 @@ async fn fallback_public_message_reaches_one_ipc_outcome_and_resolve_logs_stay_i
                 .get("public_message")
                 .is_none()
         );
-        let text = harness.out.text();
+        let text = harness.output.text();
         assert_eq!(text.matches("Skipped").count(), 1, "{text}");
         assert!(
             text.contains("The video is private. VRChat will try it on its own."),
@@ -138,7 +138,7 @@ async fn spotify_match_stays_in_the_console_on_fresh_and_cached_wire_replies() {
                 assert_eq!(reply["extra_field"], serde_json::json!({"example": true}));
             }
         }
-        let text = harness.out.text();
+        let text = harness.output.text();
         assert_eq!(text.matches("Playing").count(), 2, "{text}");
         let shown = public_message.unwrap_or("Matched Spotify track on YouTube");
         assert_eq!(

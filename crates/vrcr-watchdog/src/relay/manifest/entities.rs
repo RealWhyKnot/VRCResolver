@@ -4,10 +4,10 @@ pub fn html_decode(text: &str) -> Cow<'_, str> {
     if !text.contains('&') {
         return Cow::Borrowed(text);
     }
-    let mut out = String::with_capacity(text.len());
+    let mut output = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(amp) = rest.find('&') {
-        out.push_str(&rest[..amp]);
+        output.push_str(&rest[..amp]);
         let tail = &rest[amp..];
         match tail
             .find(';')
@@ -15,17 +15,17 @@ pub fn html_decode(text: &str) -> Cow<'_, str> {
             .and_then(|semi| decode_entity(&tail[1..semi]).map(|character| (character, semi)))
         {
             Some((character, semi)) => {
-                out.push(character);
+                output.push(character);
                 rest = &tail[semi + 1..];
             }
             None => {
-                out.push('&');
+                output.push('&');
                 rest = &tail[1..];
             }
         }
     }
-    out.push_str(rest);
-    Cow::Owned(out)
+    output.push_str(rest);
+    Cow::Owned(output)
 }
 
 fn decode_entity(name: &str) -> Option<char> {

@@ -54,7 +54,7 @@ fn a_failed_local_load_sends_the_next_try_to_the_stock_resolver() {
     rig.fail();
     assert!(rig.prefers_og());
     assert!(!rig.plays.is_resting());
-    let text = rig.rig.out.logs();
+    let text = rig.rig.output.logs();
     assert!(text.contains("load_failure ms=2000 url="), "{text}");
     assert!(text.contains(" og_hint=armed"), "{text}");
 }
@@ -65,7 +65,7 @@ fn a_stalled_local_load_sends_the_next_try_to_the_stock_resolver() {
     rig.open();
     rig.rig.tick(&mut rig.monitor, secs(300));
     assert!(rig.prefers_og());
-    let text = rig.rig.out.logs();
+    let text = rig.rig.output.logs();
     assert!(text.contains("silent_stall ms="), "{text}");
 }
 

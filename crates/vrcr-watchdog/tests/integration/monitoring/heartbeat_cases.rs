@@ -65,7 +65,7 @@ fn heartbeat_line_lists_only_what_happened() {
 fn heartbeat_stays_quiet_while_the_log_is_busy() {
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let clock = ManualClock::at(SystemTime::now());
-    let out = Capture::default();
+    let output = Capture::default();
     let log = Log::to_file(&dir.path().join("w.log"));
     let stats = Arc::new(Stats::new(clock.get() - secs(90 * 60)));
     stats.record_resolve(true);
@@ -74,7 +74,7 @@ fn heartbeat_stays_quiet_while_the_log_is_busy() {
         mesh_connected: Box::new(|| true),
         cache_size: Box::new(|| 2),
         now: clock.now(),
-        console: out.console(),
+        console: output.console(),
         log: log.clone(),
     };
     log.line("recent activity");
@@ -84,7 +84,7 @@ fn heartbeat_stays_quiet_while_the_log_is_busy() {
         heartbeat.tick().as_deref(),
         Some("up=1h35m mesh=connected resolves=1 (1 local video) cache=2(0hits)")
     );
-    assert!(out.logs().contains("[heartbeat]"));
+    assert!(output.logs().contains("[heartbeat]"));
 
     let silent = Heartbeat {
         log: Log::disabled(),

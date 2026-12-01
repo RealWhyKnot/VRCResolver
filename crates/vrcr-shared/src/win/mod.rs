@@ -59,7 +59,7 @@ pub fn probe_default_output() -> DefaultOutput {
 pub struct ProcessInfo {
     pub pid: u32,
     pub parent_pid: u32,
-    pub exe: String,
+    pub executable: String,
 }
 
 #[cfg(windows)]
@@ -129,12 +129,15 @@ pub fn process_start_time(_pid: u32) -> Option<std::time::SystemTime> {
     None
 }
 
-pub fn process_stem(exe: &str) -> &str {
-    let len = exe.len();
-    if len > 4 && exe.is_char_boundary(len - 4) && exe[len - 4..].eq_ignore_ascii_case(".exe") {
-        &exe[..len - 4]
+pub fn process_stem(executable: &str) -> &str {
+    let len = executable.len();
+    if len > 4
+        && executable.is_char_boundary(len - 4)
+        && executable[len - 4..].eq_ignore_ascii_case(".exe")
+    {
+        &executable[..len - 4]
     } else {
-        exe
+        executable
     }
 }
 
@@ -145,7 +148,11 @@ pub fn describe_parent(processes: &[ProcessInfo], own_pid: u32) -> Option<String
     let parent = processes
         .iter()
         .find(|process_info| process_info.pid == me.parent_pid && process_info.pid != own_pid)?;
-    Some(format!("{} pid={}", process_stem(&parent.exe), parent.pid))
+    Some(format!(
+        "{} pid={}",
+        process_stem(&parent.executable),
+        parent.pid
+    ))
 }
 
 #[cfg(windows)]

@@ -470,9 +470,9 @@ impl App {
                     }
                 }),
                 hosts,
-                vrchat: win::list_processes()
-                    .iter()
-                    .any(|process| win::process_stem(&process.exe).eq_ignore_ascii_case("VRChat")),
+                vrchat: win::list_processes().iter().any(|process| {
+                    win::process_stem(&process.executable).eq_ignore_ascii_case("VRChat")
+                }),
                 previous,
             }),
         );

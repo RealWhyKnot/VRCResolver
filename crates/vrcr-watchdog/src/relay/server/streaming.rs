@@ -11,23 +11,23 @@ pub(super) fn respond_manifest(
     abort: CancellationToken,
 ) -> Response<Body> {
     let copied = headers::copy_response_headers(&response.headers, true);
-    let mut out = Response::new(Empty::new().map_err(never).boxed());
-    *out.status_mut() = response.status;
-    *out.headers_mut() = copied.headers;
+    let mut output = Response::new(Empty::new().map_err(never).boxed());
+    *output.status_mut() = response.status;
+    *output.headers_mut() = copied.headers;
     let resolved_content_type =
         content_type.unwrap_or_else(|| manifest::DEFAULT_CONTENT_TYPE.to_owned());
     if let Ok(header) = HeaderValue::from_str(&resolved_content_type) {
-        out.headers_mut().insert(CONTENT_TYPE, header);
+        output.headers_mut().insert(CONTENT_TYPE, header);
     }
 
     let (sender, body) = channel_body(&abort);
-    *out.body_mut() = body;
+    *output.body_mut() = body;
     let task_inner = std::sync::Arc::clone(inner);
     inner.tasks.spawn(async move {
         let _guard = guard;
         pump_manifest(task_inner, exchange, response, policy, sender, abort).await;
     });
-    out
+    output
 }
 
 pub(super) async fn pump_manifest(
@@ -150,38 +150,40 @@ pub(super) fn respond_stream(
     } else {
         declared
     };
-    let mut out = Response::new(Empty::new().map_err(never).boxed());
-    *out.status_mut() = response.status;
-    *out.headers_mut() = copied.headers;
+    let mut output = Response::new(Empty::new().map_err(never).boxed());
+    *output.status_mut() = response.status;
+    *output.headers_mut() = copied.headers;
     if exchange.retry_reason.as_deref() == Some(crate::relay::retry::RECREATE) {
-        out.headers_mut()
+        output
+            .headers_mut()
             .insert(http::header::CONNECTION, HeaderValue::from_static("close"));
     }
     if let Some(header) = content_type
         .filter(|text| !text.trim().is_empty())
         .and_then(|text| HeaderValue::from_str(&text).ok())
     {
-        out.headers_mut().insert(CONTENT_TYPE, header);
+        output.headers_mut().insert(CONTENT_TYPE, header);
     }
     if let Some(len) = declared {
-        out.headers_mut()
+        output
+            .headers_mut()
             .insert(CONTENT_LENGTH, HeaderValue::from(len));
     }
 
     if !has_body || declared == Some(0) {
         inner.record_exchange(&exchange, &exchange.sample(0, None));
         drop(guard);
-        return out;
+        return output;
     }
     let (sender, body) = channel_body(&abort);
-    *out.body_mut() = body;
+    *output.body_mut() = body;
     let task_inner = std::sync::Arc::clone(inner);
     inner.tasks.spawn(async move {
         let _guard = guard;
         let length = BodyLength { declared, expected };
         pump_body(task_inner, exchange, response.body, length, sender, abort).await;
     });
-    out
+    output
 }
 
 struct BodyLength {

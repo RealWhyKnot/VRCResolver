@@ -23,7 +23,7 @@ use crate::pipe::{self, ConnectError};
 pub struct ShimConfig {
     pub pipe_name: String,
     pub state_root: PathBuf,
-    pub exe_dir: PathBuf,
+    pub executable_directory: PathBuf,
     pub vrc_tools_dir: Option<PathBuf>,
     pub log_path: Option<PathBuf>,
     pub version: String,
@@ -32,14 +32,14 @@ pub struct ShimConfig {
 impl ShimConfig {
     pub fn from_env(version: &str) -> Self {
         let paths = AppPaths::from_env();
-        let exe_dir = std::env::current_exe()
+        let executable_directory = std::env::current_exe()
             .ok()
             .and_then(|path| path.parent().map(PathBuf::from))
             .unwrap_or_default();
         Self {
             pipe_name: wire::PIPE_NAME.to_owned(),
             state_root: paths.state_root(),
-            exe_dir,
+            executable_directory,
             vrc_tools_dir: paths.vrc_tools_dir(None),
             log_path: Some(paths.logs_dir().join(log::LOG_FILE)),
             version: version.to_owned(),
@@ -100,7 +100,7 @@ fn re_ask_allowed(reason: &str) -> bool {
 fn select_og(config: &ShimConfig) -> Option<PathBuf> {
     let known_hashes = config.state_root.join("wrapper_hashes.txt");
     fallback_binary::select(
-        &config.exe_dir,
+        &config.executable_directory,
         config.vrc_tools_dir.as_deref(),
         |path| path.is_file(),
         |path| wrapper_identity::classify(path, Some(&known_hashes)) == WrapperKind::Ours,
@@ -113,7 +113,7 @@ pub fn exec_og_without_runtime(config: &ShimConfig, args: &[String]) -> i32 {
     };
     let working_dir = og_path
         .parent()
-        .map_or_else(|| config.exe_dir.clone(), PathBuf::from);
+        .map_or_else(|| config.executable_directory.clone(), PathBuf::from);
     let mut command = std::process::Command::new(&og_path);
     command
         .args(args)

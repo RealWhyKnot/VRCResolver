@@ -6,7 +6,9 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use tokio_util::sync::CancellationToken;
 use vrcr_shared::console::{Color, Component, Console};
 
-use super::update::{CheckOutcome, Release, Spawn, UPDATER_EXE, UpdateGate, UpdateStart, check};
+use super::update::{
+    CheckOutcome, Release, Spawn, UPDATER_EXECUTABLE, UpdateGate, UpdateStart, check,
+};
 use super::update_dialog::UpdateDecision;
 use crate::settings::Store;
 
@@ -220,7 +222,7 @@ impl Prompter {
 
     fn present(&self, release: &Release, trigger: Trigger) -> Option<UpdateDecision> {
         let version = normalize_version(&release.tag);
-        if !self.install_dir.join(UPDATER_EXE).is_file() {
+        if !self.install_dir.join(UPDATER_EXECUTABLE).is_file() {
             self.console.log_warn(
                 Component::Update,
                 "updater binary is missing; skipping the update prompt",

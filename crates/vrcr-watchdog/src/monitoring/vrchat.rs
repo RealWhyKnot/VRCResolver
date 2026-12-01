@@ -27,7 +27,9 @@ impl Processes for VrchatProcesses {
         Some(
             processes
                 .into_iter()
-                .filter(|process| win::process_stem(&process.exe).eq_ignore_ascii_case("VRChat"))
+                .filter(|process| {
+                    win::process_stem(&process.executable).eq_ignore_ascii_case("VRChat")
+                })
                 .map(|process| process.pid)
                 .collect(),
         )

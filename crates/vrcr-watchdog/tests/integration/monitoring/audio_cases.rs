@@ -18,11 +18,11 @@ fn a_closed_gate_announces_recovery() {
         &format!("[AVProVideo] Opening {PLAYBACK}\nfwidth=1280 fheight=720\n"),
     );
     assert!(
-        rig.out
+        rig.output
             .logs()
             .contains("resolver restored -- mesh resolving re-enabled"),
         "{}",
-        rig.out.logs()
+        rig.output.logs()
     );
 }
 
@@ -41,7 +41,7 @@ fn audio_device_count_is_tracked_once_per_change() {
     );
     assert!(!log_monitor.audio_devices_missing());
     assert_eq!(rig.probes.load(Ordering::SeqCst), 1);
-    let text = rig.out.logs();
+    let text = rig.output.logs();
     assert_eq!(text.matches("VRChat found no audio devices").count(), 1);
     assert!(text.contains("VRChat's audio devices are back"));
 }

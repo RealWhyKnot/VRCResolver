@@ -116,34 +116,34 @@ fn frame_gate_reuses_frames_and_ignores_the_spinner_when_still() {
 
 #[test]
 fn overlay_line_only_writes_changes_and_clears_its_width() {
-    let mut out = Vec::new();
+    let mut output = Vec::new();
     let mut overlay = OverlayLine::default();
     let frame = Frame::plain("abc", Color::Gray);
     assert!(
         overlay
-            .render_if_changed(&mut out, &frame, false)
+            .render_if_changed(&mut output, &frame, false)
             .unwrap_or_else(|error| panic!("{error}"))
     );
     assert!(
         !overlay
-            .render_if_changed(&mut out, &frame, false)
+            .render_if_changed(&mut output, &frame, false)
             .unwrap_or_else(|error| panic!("{error}"))
     );
     overlay
-        .clear(&mut out)
+        .clear(&mut output)
         .unwrap_or_else(|error| panic!("{error}"));
-    assert_eq!(String::from_utf8_lossy(&out), "abc\r   \r");
+    assert_eq!(String::from_utf8_lossy(&output), "abc\r   \r");
     assert!(!overlay.visible());
 
-    let mut out = Vec::new();
-    park_caret(&mut out, 0).unwrap_or_else(|error| panic!("{error}"));
-    park_caret(&mut out, 12).unwrap_or_else(|error| panic!("{error}"));
-    assert_eq!(String::from_utf8_lossy(&out), "\r\r\x1b[12C");
+    let mut output = Vec::new();
+    park_caret(&mut output, 0).unwrap_or_else(|error| panic!("{error}"));
+    park_caret(&mut output, 12).unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(String::from_utf8_lossy(&output), "\r\r\x1b[12C");
 
-    let mut out = Vec::new();
-    write_runs(&mut out, &[Run::new("a", Color::Green)], true)
+    let mut output = Vec::new();
+    write_runs(&mut output, &[Run::new("a", Color::Green)], true)
         .unwrap_or_else(|error| panic!("{error}"));
-    assert_eq!(String::from_utf8_lossy(&out), "\x1b[92ma\x1b[0m");
+    assert_eq!(String::from_utf8_lossy(&output), "\x1b[92ma\x1b[0m");
 }
 
 #[test]
@@ -151,14 +151,14 @@ fn status_and_update_render() {
     let harness = harness_with(Some(100));
     harness.stats.record_relay_bytes(false, 4096, start_time());
     harness.run("status");
-    let out = harness.out.text();
-    assert!(out.contains("+ status "));
-    assert!(out.contains("serving VRChat"));
-    assert!(out.contains("4.0 KB served"));
+    let output = harness.output.text();
+    assert!(output.contains("+ status "));
+    assert!(output.contains("serving VRChat"));
+    assert!(output.contains("4.0 KB served"));
     harness.run("update");
     assert!(
         harness
-            .out
+            .output
             .text()
             .ends_with("  Checking for stable updates.\n")
     );
@@ -175,12 +175,12 @@ fn render_writes_the_status_line_through_the_overlay() {
     let harness = harness();
     let guard = harness.core.renderer().attach();
     harness.typed("he");
-    let out = harness.out.text();
-    assert!(out.contains("VRChat waiting 0 B served  resolver idle online  vrcr> help "));
+    let output = harness.output.text();
+    assert!(output.contains("VRChat waiting 0 B served  resolver idle online  vrcr> help "));
     drop(guard);
-    let before = harness.out.text().len();
+    let before = harness.output.text().len();
     harness.core.renderer().render_overlay();
-    assert_eq!(harness.out.text().len(), before);
+    assert_eq!(harness.output.text().len(), before);
 }
 
 #[test]
@@ -205,10 +205,10 @@ fn status_rows_describe_idle_and_disconnected_states() {
 fn terminal_ready_is_logged_without_an_extra_console_tip() {
     let harness = harness();
     harness.core.renderer().log_ready();
-    assert_eq!(harness.out.text(), "");
+    assert_eq!(harness.output.text(), "");
     assert!(
         harness
-            .out
+            .output
             .logs()
             .contains("[terminal] Type help for commands.")
     );
@@ -223,10 +223,10 @@ fn replies_are_plain_and_keep_all_log_levels() {
     renderer.warn("Warning.");
     renderer.error("Error.");
     assert_eq!(
-        harness.out.text(),
+        harness.output.text(),
         "  Information.\n  Ready.\n  Warning.\n  Error.\n"
     );
-    let log = harness.out.logs();
+    let log = harness.output.logs();
     for line in [
         "[terminal] Information.",
         "[terminal] Ready.",
@@ -238,7 +238,7 @@ fn replies_are_plain_and_keep_all_log_levels() {
     for command in ["help", "status", "update", "unknown-command"] {
         harness.run(command);
     }
-    let text = harness.out.text();
+    let text = harness.output.text();
     for old in ["[terminal]", "[warn]", "[err]", "* "] {
         assert!(!text.contains(old), "{text}");
     }
@@ -267,7 +267,7 @@ fn command_replies_keep_warning_and_error_colors() {
     .into_iter()
     .map(|(color, text)| format!("{}  {}{text}\x1b[0m\n", Color::DarkGray.sgr(), color.sgr()))
     .collect();
-    assert_eq!(harness.out.text(), expected);
-    assert!(harness.out.logs().contains("[terminal][warn] Warning."));
-    assert!(harness.out.logs().contains("[terminal][err] Error."));
+    assert_eq!(harness.output.text(), expected);
+    assert!(harness.output.logs().contains("[terminal][warn] Warning."));
+    assert!(harness.output.logs().contains("[terminal][err] Error."));
 }

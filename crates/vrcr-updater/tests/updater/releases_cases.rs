@@ -23,7 +23,7 @@ fn stable_release_takes_the_last_zip_and_the_integrity_asset() {
         &json!([
             zip_asset("first.zip"),
             zip_asset("vrcresolver-2026.10.1.0.integrity.tsv"),
-            json!({"name": "second.ZIP", "browser_download_url": "https://dl/second.ZIP", "digest": format!("sha256:{SHA_A}")}),
+            json!({"name": "second.ZIP", "browser_download_url": "https://dl/second.ZIP", "digest": format!("sha256:{FIRST_SHA}")}),
             zip_asset("notes.txt"),
         ]),
     );
@@ -34,7 +34,7 @@ fn stable_release_takes_the_last_zip_and_the_integrity_asset() {
     assert_eq!(latest_release.zip_url, "https://dl/second.ZIP");
     assert_eq!(
         latest_release.zip_digest.as_deref(),
-        Some(format!("sha256:{SHA_A}").as_str())
+        Some(format!("sha256:{FIRST_SHA}").as_str())
     );
     assert_eq!(
         latest_release.integrity_url.as_deref(),
@@ -76,11 +76,12 @@ fn prerelease_mode_picks_the_highest_version() {
 
 #[test]
 fn integrity_lines_are_matched_by_zip_name() {
-    let text =
-        format!("# sha\tsize\tname\r\n{SHA_B}\t12\tother.zip\r\n{SHA_A}\t34\tVRCResolver.zip\r\n");
+    let text = format!(
+        "# sha\tsize\tname\r\n{SECOND_SHA}\t12\tother.zip\r\n{FIRST_SHA}\t34\tVRCResolver.zip\r\n"
+    );
     assert_eq!(
         integrity_sha(&text, "vrcresolver.zip"),
-        Some(SHA_A.to_ascii_uppercase())
+        Some(FIRST_SHA.to_ascii_uppercase())
     );
     assert_eq!(integrity_sha(&text, "missing.zip"), None);
     assert_eq!(integrity_sha("nothex\t1\ta.zip", "a.zip"), None);
@@ -91,14 +92,17 @@ fn integrity_lines_are_matched_by_zip_name() {
 #[test]
 fn asset_digest_and_body_fallbacks_parse_only_sha256() {
     assert_eq!(
-        asset_digest_sha(Some(&format!(" SHA256:{SHA_A} "))),
-        Some(SHA_A.to_ascii_uppercase())
+        asset_digest_sha(Some(&format!(" SHA256:{FIRST_SHA} "))),
+        Some(FIRST_SHA.to_ascii_uppercase())
     );
-    assert_eq!(asset_digest_sha(Some(&format!("sha512:{SHA_A}"))), None);
+    assert_eq!(asset_digest_sha(Some(&format!("sha512:{FIRST_SHA}"))), None);
     assert_eq!(asset_digest_sha(Some("sha256:abc")), None);
     assert_eq!(asset_digest_sha(None), None);
-    let body = format!("Release notes\r\nsha256:  {SHA_B}  \r\nmore");
-    assert_eq!(legacy_body_sha(&body), Some(SHA_B.to_ascii_uppercase()));
+    let body = format!("Release notes\r\nsha256:  {SECOND_SHA}  \r\nmore");
+    assert_eq!(
+        legacy_body_sha(&body),
+        Some(SECOND_SHA.to_ascii_uppercase())
+    );
     assert_eq!(legacy_body_sha("SHA256: short"), None);
 }
 
@@ -107,19 +111,19 @@ fn expected_sha_prefers_integrity_then_digest_then_body() {
     let doc = release_doc(
         "v1.0.0.0",
         &json!([
-            json!({"name": "a.zip", "browser_download_url": "u", "digest": format!("sha256:{SHA_B}")}),
+            json!({"name": "a.zip", "browser_download_url": "u", "digest": format!("sha256:{SECOND_SHA}")}),
             zip_asset("a.integrity.tsv"),
         ]),
     );
     let mut latest_release =
         select_release(&doc, false, &mut no_log()).unwrap_or_else(|error| panic!("{error}"));
-    latest_release.body = format!("SHA256: {SHA_B}");
+    latest_release.body = format!("SHA256: {SECOND_SHA}");
     let from_integrity = expected_sha(
         &latest_release,
-        |_| Ok(format!("{SHA_A}\t1\ta.zip")),
+        |_| Ok(format!("{FIRST_SHA}\t1\ta.zip")),
         &mut no_log(),
     );
-    assert_eq!(from_integrity, Some(SHA_A.to_ascii_uppercase()));
+    assert_eq!(from_integrity, Some(FIRST_SHA.to_ascii_uppercase()));
 
     let mut logged = Vec::new();
     let from_digest = expected_sha(
@@ -127,7 +131,7 @@ fn expected_sha_prefers_integrity_then_digest_then_body() {
         |_| Err("HTTP 404".to_owned()),
         &mut |line| logged.push(line),
     );
-    assert_eq!(from_digest, Some(SHA_B.to_ascii_uppercase()));
+    assert_eq!(from_digest, Some(SECOND_SHA.to_ascii_uppercase()));
     assert_eq!(
         logged,
         vec!["[updater] integrity asset read failed: HTTP 404".to_owned()]
@@ -141,7 +145,7 @@ fn expected_sha_prefers_integrity_then_digest_then_body() {
             |_| panic!("no integrity url"),
             &mut no_log()
         ),
-        Some(SHA_B.to_ascii_uppercase())
+        Some(SECOND_SHA.to_ascii_uppercase())
     );
     latest_release.body = String::new();
     assert_eq!(
@@ -216,7 +220,7 @@ fn unreadable_file_version_counts_as_zero() {
     fake.latest("v0.0.0.1", "");
     fake.answer = false;
     assert_eq!(fake.run(), EXIT_NO_SHA);
-    assert_eq!(fake.out.borrow()[0], "Current version: 0.0.0.0");
+    assert_eq!(fake.output.borrow()[0], "Current version: 0.0.0.0");
 }
 
 #[test]

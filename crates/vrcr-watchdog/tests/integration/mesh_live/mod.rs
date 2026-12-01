@@ -81,12 +81,12 @@ async fn ipc_round_trip(client: &MeshClient, line: &str) -> Value {
         .unwrap_or_else(|error| panic!("{error}"));
     ipc.handle(&mut server_end).await;
     drop(server_end);
-    let mut out = String::new();
+    let mut output = String::new();
     client_end
-        .read_to_string(&mut out)
+        .read_to_string(&mut output)
         .await
         .unwrap_or_else(|error| panic!("{error}"));
-    let first = out.lines().next().unwrap_or_else(|| panic!("no reply"));
+    let first = output.lines().next().unwrap_or_else(|| panic!("no reply"));
     serde_json::from_str(first).unwrap_or_else(|error| panic!("{error}: {first}"))
 }
 

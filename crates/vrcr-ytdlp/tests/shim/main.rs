@@ -68,7 +68,7 @@ impl Rig {
         let config = ShimConfig {
             pipe_name: self.pipe_name.clone(),
             state_root: self.dir.path().join("state"),
-            exe_dir: self.dir.path().join("exe"),
+            executable_directory: self.dir.path().join("exe"),
             vrc_tools_dir: None,
             log_path: Some(self.log_path()),
             version: "test".to_owned(),
@@ -167,14 +167,14 @@ impl StubPipe {
 
     async fn lines_until_quiet(&mut self, quiet: Duration) -> Vec<serde_json::Value> {
         self.assert_no_overflow();
-        let mut out = Vec::new();
+        let mut output = Vec::new();
         while let Ok(Some(line)) = tokio::time::timeout(quiet, self.lines.recv()).await {
-            out.push(
+            output.push(
                 serde_json::from_str(&line).expect("local test fixture operation must succeed"),
             );
         }
         self.assert_no_overflow();
-        out
+        output
     }
 
     async fn next_line(&mut self) -> serde_json::Value {
@@ -232,13 +232,13 @@ async fn resolve_over_pipe_returns_the_resolved_url() {
         Some(&resolved_line(RESOLVED)),
         Duration::ZERO,
     );
-    let out = rig
+    let output = rig
         .shim()
         .resolve_over_pipe(URL, Player::AvPro, None, None, false)
         .await;
-    assert_eq!(out.url.as_deref(), Some(RESOLVED));
-    assert_eq!(out.fallback_reason, None);
-    assert_eq!(out.public_message, None);
+    assert_eq!(output.url.as_deref(), Some(RESOLVED));
+    assert_eq!(output.fallback_reason, None);
+    assert_eq!(output.public_message, None);
 }
 
 #[tokio::test]
@@ -246,14 +246,17 @@ async fn resolve_over_pipe_returns_the_server_fallback_reason() {
     let rig = Rig::new();
     let reply = r#"{"action":"fallback_native","id":"srv1","reason":"resolve_failed","public_message":"Could not resolve this link"}"#;
     let _server = StubPipe::start(&rig.pipe_name, Some(reply), Duration::ZERO);
-    let out = rig
+    let output = rig
         .shim()
         .resolve_over_pipe(URL, Player::AvPro, None, None, false)
         .await;
-    assert_eq!(out.url, None);
-    assert_eq!(out.fallback_reason, Some(og_reason::SERVER_FALLBACK_NATIVE));
+    assert_eq!(output.url, None);
     assert_eq!(
-        out.public_message.as_deref(),
+        output.fallback_reason,
+        Some(og_reason::SERVER_FALLBACK_NATIVE)
+    );
+    assert_eq!(
+        output.public_message.as_deref(),
         Some("Could not resolve this link")
     );
 }
@@ -263,12 +266,12 @@ async fn resolve_over_pipe_rejects_avpro_incompatible_urls() {
     let rig = Rig::new();
     let line = resolved_line("rtmp://live.example.com/stream");
     let _server = StubPipe::start(&rig.pipe_name, Some(&line), Duration::ZERO);
-    let out = rig
+    let output = rig
         .shim()
         .resolve_over_pipe(URL, Player::AvPro, None, None, false)
         .await;
-    assert_eq!(out.url, None);
-    assert_eq!(out.fallback_reason, Some(og_reason::AVPRO_INCOMPATIBLE));
+    assert_eq!(output.url, None);
+    assert_eq!(output.fallback_reason, Some(og_reason::AVPRO_INCOMPATIBLE));
 }
 
 #[tokio::test]
@@ -302,7 +305,7 @@ async fn resolve_over_pipe_sends_a_wrapper_deadline_below_its_budget() {
 async fn notifies_return_at_once_after_the_pipe_connect_failed() {
     let rig = Rig::new();
     let mut shim = rig.shim();
-    let out = shim
+    let output = shim
         .resolve_over_pipe(
             URL,
             Player::AvPro,
@@ -311,7 +314,7 @@ async fn notifies_return_at_once_after_the_pipe_connect_failed() {
             false,
         )
         .await;
-    assert_eq!(out.fallback_reason, Some(og_reason::PIPE_CONNECT_FAILED));
+    assert_eq!(output.fallback_reason, Some(og_reason::PIPE_CONNECT_FAILED));
     let started = Instant::now();
     shim.notify_og_fallback(Some(URL), og_reason::PIPE_CONNECT_FAILED, 2000, None)
         .await;
@@ -416,14 +419,14 @@ async fn run_wraps_first_party_playback_urls_when_the_relay_is_listening() {
     let direct = "https://vrcresolver.com/api/proxy/manifest.m3u8?q=abc";
     let code = rig.shim().run(&[direct.to_owned()]).await;
     assert_eq!(code, 0);
-    let out = rig.stdout.text();
+    let output = rig.stdout.text();
     assert!(
-        out.starts_with(&format!("http://localhost.youtube.com:{port}/play/")),
-        "{out}"
+        output.starts_with(&format!("http://localhost.youtube.com:{port}/play/")),
+        "{output}"
     );
-    assert!(out.ends_with(".m3u8?target=") || out.contains("manifest.m3u8?target="));
+    assert!(output.ends_with(".m3u8?target=") || output.contains("manifest.m3u8?target="));
     assert_eq!(
-        vrcr_shared::trust_gateway::extract_target(out.trim()).as_deref(),
+        vrcr_shared::trust_gateway::extract_target(output.trim()).as_deref(),
         Some(direct)
     );
 }
@@ -571,10 +574,10 @@ fn og_failures_classify_into_fixed_reasons() {
 
 #[test]
 fn the_shim_binary_carries_the_wrapper_marker_and_identity() {
-    let exe = Path::new(env!("CARGO_BIN_EXE_yt-dlp"));
-    assert!(vrcr_shared::wrapper_identity::contains_marker(exe));
+    let executable = Path::new(env!("CARGO_BIN_EXE_yt-dlp"));
+    assert!(vrcr_shared::wrapper_identity::contains_marker(executable));
     assert_eq!(
-        vrcr_shared::wrapper_identity::classify(exe, None),
+        vrcr_shared::wrapper_identity::classify(executable, None),
         vrcr_shared::wrapper_identity::WrapperKind::Ours
     );
 }

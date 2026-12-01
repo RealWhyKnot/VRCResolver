@@ -190,12 +190,12 @@ async fn ask_ipc(ipc: &crate::ipc::Ipc<CountingMesh>, id: &str) -> Value {
         .unwrap_or_else(|error| panic!("{error}"));
     ipc.handle(&mut server).await;
     drop(server);
-    let mut out = String::new();
+    let mut output = String::new();
     client
-        .read_to_string(&mut out)
+        .read_to_string(&mut output)
         .await
         .unwrap_or_else(|error| panic!("{error}"));
-    serde_json::from_str(out.trim()).unwrap_or_else(|error| panic!("{error}: {out}"))
+    serde_json::from_str(output.trim()).unwrap_or_else(|error| panic!("{error}: {output}"))
 }
 
 #[tokio::test]

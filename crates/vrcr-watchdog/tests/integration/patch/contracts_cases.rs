@@ -12,7 +12,7 @@ fn tick_does_not_back_up_a_truncated_signed_binary() {
     assert!(!rig.backup.exists());
     assert_eq!(read(&rig.target), truncated);
     assert!(
-        rig.out
+        rig.output
             .logs()
             .contains("does not look like a complete download yet")
     );
@@ -83,7 +83,7 @@ fn tick_reapply_with_a_running_target_defers_quietly() {
         assert!(
             std::time::Instant::now() < deadline,
             "the wrapper was never re-applied after the child exited: {}",
-            rig.out.logs()
+            rig.output.logs()
         );
         patch_manager.tick_once();
         std::thread::sleep(Duration::from_millis(100));
@@ -97,20 +97,20 @@ fn start_refuses_without_a_tools_folder_wrapper_or_vrchat_binary() {
     let rig = Rig::new();
     let none = rig.manager_with(None, Duration::from_secs(3));
     assert!(!none.start());
-    assert!(rig.out.logs().contains("VRChat Tools folder not found"));
+    assert!(rig.output.logs().contains("VRChat Tools folder not found"));
 
     let patch_manager = rig.manager();
     assert!(!patch_manager.start());
-    assert!(rig.out.logs().contains("patched yt-dlp.exe is missing"));
+    assert!(rig.output.logs().contains("patched yt-dlp.exe is missing"));
 
     rig.write_wrapper();
     assert!(!patch_manager.start());
     assert_eq!(
-        rig.out.text(),
+        rig.output.text(),
         "  VRCResolver couldn't find VRChat's video player. Open VRChat once, then open VRCResolver again.\n  A file VRCResolver needs is missing. Reinstall VRCResolver.\n  VRChat hasn't downloaded its video player yet. Open VRChat once, then open VRCResolver again.\n"
     );
     assert!(
-        rig.out
+        rig.output
             .logs()
             .contains("hasn't shipped its own yt-dlp.exe yet")
     );
@@ -133,7 +133,7 @@ fn our_wrapper_without_a_backup_is_removed() {
     patch_manager.tick_once();
     assert!(!rig.target.exists());
     assert!(
-        rig.out
+        rig.output
             .logs()
             .contains("removed the wrapper so VRChat redownloads")
     );
@@ -148,7 +148,7 @@ fn waiting_state_is_reported_once() {
         patch_manager.tick_once();
     }
     assert_eq!(
-        rig.out
+        rig.output
             .logs()
             .matches("VRChat has not installed yt-dlp yet")
             .count(),

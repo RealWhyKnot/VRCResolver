@@ -51,7 +51,7 @@ fn unknown_target_is_never_mutated() {
     assert_eq!(read(&rig.target), small);
     assert!(!rig.backup.exists());
     assert_eq!(
-        rig.out
+        rig.output
             .logs()
             .matches("not classified as ours or VRChat-bundled")
             .count(),
@@ -75,7 +75,7 @@ fn partial_vrchat_update_waits_quietly_then_reapplies() {
     patch_manager.tick_once();
     assert_eq!(read(&rig.target), wrapper_bytes());
     assert_eq!(read(&rig.backup), vrc);
-    let logs = rig.out.logs();
+    let logs = rig.output.logs();
     assert_eq!(logs.matches("neither our wrapper").count(), 0);
     assert_eq!(logs.matches("wrapper re-applied").count(), 1);
     assert_eq!(rig.log_text().matches("still being written").count(), 1);
@@ -93,7 +93,7 @@ fn settled_foreign_target_is_reported_once() {
         patch_manager.tick_once();
     }
     assert_eq!(read(&rig.target), foreign);
-    assert_eq!(rig.out.logs().matches("neither our wrapper").count(), 1);
+    assert_eq!(rig.output.logs().matches("neither our wrapper").count(), 1);
 }
 
 #[test]

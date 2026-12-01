@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use crate::common::{ManualClock, T_2026_09_29};
+use crate::common::{ManualClock, UNIX_2026_09_29};
 use vrcr_shared::base64_url;
 use vrcr_watchdog::emitted::{ENTRY_TTL, EmittedUrls, MAX_ENTRIES, MAX_IDS, Origin};
 
@@ -169,7 +169,7 @@ fn blank_keys_and_sources_are_ignored() {
 
 #[test]
 fn entries_expire_after_their_ttl() {
-    let clock = ManualClock::utc(T_2026_09_29);
+    let clock = ManualClock::utc(UNIX_2026_09_29);
     let map = EmittedUrls::new(clock.now());
     map.remember(PROXY, &origin(SOURCE, None));
     clock.advance(ENTRY_TTL);

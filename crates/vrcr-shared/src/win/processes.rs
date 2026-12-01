@@ -22,7 +22,7 @@ pub fn snapshot_processes() -> Option<Vec<ProcessInfo>> {
     if snapshot == INVALID_HANDLE_VALUE || snapshot.is_null() {
         return None;
     }
-    let mut out = Vec::new();
+    let mut output = Vec::new();
     // SAFETY: PROCESSENTRY32W contains only integers and fixed-size arrays, valid when zeroed.
     let mut entry = unsafe { std::mem::zeroed::<PROCESSENTRY32W>() };
     entry.dwSize = u32::try_from(size_of::<PROCESSENTRY32W>()).unwrap_or(0);
@@ -34,17 +34,17 @@ pub fn snapshot_processes() -> Option<Vec<ProcessInfo>> {
             .iter()
             .position(|&count| count == 0)
             .unwrap_or(raw.len());
-        out.push(ProcessInfo {
+        output.push(ProcessInfo {
             pid: entry.th32ProcessID,
             parent_pid: entry.th32ParentProcessID,
-            exe: String::from_utf16_lossy(&raw[..len]),
+            executable: String::from_utf16_lossy(&raw[..len]),
         });
         // SAFETY: snap remains open and entry is the same initialized writable PROCESSENTRY32W.
         ok = unsafe { Process32NextW(snapshot, &mut entry) };
     }
     // SAFETY: snap is the successfully opened snapshot handle and is closed exactly once.
     unsafe { CloseHandle(snapshot) };
-    Some(out)
+    Some(output)
 }
 
 pub fn process_start_time(pid: u32) -> Option<SystemTime> {

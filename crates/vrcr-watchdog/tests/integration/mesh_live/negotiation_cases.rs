@@ -67,14 +67,15 @@ async fn v3_client_id_survives_a_restart() {
 async fn msgpack_link_decodes_binary_answers() {
     let mut options = Options::new(policy(|_| Mode::Accept)).on_resolve(handler(
         |connection: Connection, id: String| async move {
-            let mut out = Vec::new();
+            let mut output = Vec::new();
             let frame = rmpv::Value::Array(vec![
                 rmpv::Value::from(action::RESOLVED),
                 rmpv::Value::from(id.as_str()),
                 rmpv::Value::from(MEDIA),
             ]);
-            rmpv::encode::write_value(&mut out, &frame).unwrap_or_else(|error| panic!("{error}"));
-            connection.binary(out);
+            rmpv::encode::write_value(&mut output, &frame)
+                .unwrap_or_else(|error| panic!("{error}"));
+            connection.binary(output);
         },
     ));
     options.v3 = true;
@@ -119,7 +120,7 @@ async fn binary_frame_on_a_json_link_drops_the_connection() {
     assert_eq!(result.action, action::RESOLVED);
     assert_eq!(server.connections(), 2);
     assert!(
-        rig.out
+        rig.output
             .logs()
             .contains("unexpected Binary frame on json-negotiated connection")
     );

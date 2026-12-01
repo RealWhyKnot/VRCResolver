@@ -39,15 +39,16 @@ type Calls = Arc<Mutex<Vec<(String, String)>>>;
 
 struct Setup {
     dir: TempDir,
-    out: Capture,
+    output: Capture,
     calls: Calls,
     prompter: Prompter,
 }
 
 fn setup(decision: UpdateDecision, interactive: bool) -> Setup {
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
-    fs::write(dir.path().join(update::UPDATER_EXE), b"x").unwrap_or_else(|error| panic!("{error}"));
-    let (console, out) = capture_console();
+    fs::write(dir.path().join(update::UPDATER_EXECUTABLE), b"x")
+        .unwrap_or_else(|error| panic!("{error}"));
+    let (console, output) = capture_console();
     let calls: Calls = Arc::new(Mutex::new(Vec::new()));
     let seen = Arc::clone(&calls);
     let prompter = Prompter {
@@ -70,7 +71,7 @@ fn setup(decision: UpdateDecision, interactive: bool) -> Setup {
     };
     Setup {
         dir,
-        out,
+        output,
         calls,
         prompter,
     }
@@ -90,7 +91,7 @@ fn skipped_version_suppresses_the_prompt() {
     assert_eq!(run.prompter.offer(&release("v2026.11.24.0")), None);
     assert!(lock(&run.calls).is_empty());
     assert_eq!(launch_count(), 0);
-    assert!(run.out.text().contains(
+    assert!(run.output.text().contains(
         "Version 2026.11.24.0 is available, but you skipped it. Type update to review it."
     ));
 }
@@ -110,7 +111,11 @@ fn newer_release_after_a_skipped_one_prompts_again() {
         lock(&run.calls).clone(),
         vec![("2026.12.1.0".to_owned(), "2026.11.20.0".to_owned())]
     );
-    assert!(run.out.text().contains("Version 2026.12.1.0 is available."));
+    assert!(
+        run.output
+            .text()
+            .contains("Version 2026.12.1.0 is available.")
+    );
 }
 
 #[test]
@@ -126,7 +131,7 @@ fn update_now_starts_one_updater_even_when_asked_twice() {
         let (command, _) = &launches[0];
         assert_eq!(
             std::path::PathBuf::from(command.get_program()),
-            run.dir.path().join(update::UPDATER_EXE)
+            run.dir.path().join(update::UPDATER_EXECUTABLE)
         );
         assert!(command.get_envs().any(|(key, value)| {
             key == update::UPDATE_REQUESTED_ENV && value == Some(std::ffi::OsStr::new("1"))
@@ -144,7 +149,7 @@ fn update_now_starts_one_updater_even_when_asked_twice() {
         Some(UpdateDecision::UpdateNow)
     );
     assert_eq!(launch_count(), 1);
-    let console = run.out.text();
+    let console = run.output.text();
     assert!(console.contains("Starting the update to 2026.11.24.0."));
     assert!(console.contains("An update is already running."));
     LAUNCHES.with(|launches| launches.borrow_mut().clear());
@@ -164,7 +169,7 @@ fn skip_version_persists_the_choice() {
         Some("2026.11.24.0")
     );
     assert!(
-        run.out
+        run.output
             .text()
             .contains("You skipped version 2026.11.24.0. Type update to review it.")
     );
@@ -183,7 +188,7 @@ fn later_does_not_persist_a_skip() {
     assert_eq!(open_store(&run.dir).skipped_version(), None);
     assert!(!run.dir.path().join("settings.json").exists());
     assert!(
-        run.out
+        run.output
             .text()
             .contains("Update postponed. Type update anytime to install it.")
     );
@@ -196,7 +201,7 @@ fn non_interactive_runs_announce_without_a_prompt() {
     assert!(lock(&run.calls).is_empty());
     assert_eq!(launch_count(), 0);
     assert!(
-        run.out
+        run.output
             .text()
             .contains("Version 2026.11.24.0 is available. Type update to install it.")
     );
@@ -205,13 +210,13 @@ fn non_interactive_runs_announce_without_a_prompt() {
 #[test]
 fn missing_updater_announces_without_a_prompt() {
     let run = setup(UpdateDecision::UpdateNow, true);
-    fs::remove_file(run.dir.path().join(update::UPDATER_EXE))
+    fs::remove_file(run.dir.path().join(update::UPDATER_EXECUTABLE))
         .unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(run.prompter.offer(&release("v2026.11.24.0")), None);
     assert!(lock(&run.calls).is_empty());
     assert_eq!(launch_count(), 0);
-    assert_eq!(run.out.text(), format!("  {MISSING_UPDATER_LINE}\n"));
-    assert!(run.out.logs().contains(
+    assert_eq!(run.output.text(), format!("  {MISSING_UPDATER_LINE}\n"));
+    assert!(run.output.logs().contains(
         "[warn] Version 2026.11.24.0 is available, but the updater is missing. Download the new version from github.com"
     ));
 }
@@ -219,28 +224,28 @@ fn missing_updater_announces_without_a_prompt() {
 #[test]
 fn missing_updater_links_the_release_page_from_the_release() {
     let run = setup(UpdateDecision::UpdateNow, true);
-    fs::remove_file(run.dir.path().join(update::UPDATER_EXE))
+    fs::remove_file(run.dir.path().join(update::UPDATER_EXECUTABLE))
         .unwrap_or_else(|error| panic!("{error}"));
     let mut listed = release("v2026.11.24.0");
     listed.html_url =
         "https://github.com/RealWhyKnot/VRCResolver/releases/tag/v2026.11.24.0-beta".to_owned();
     assert_eq!(run.prompter.offer(&listed), None);
     assert_eq!(
-        run.out.text(),
+        run.output.text(),
         "  Version 2026.11.24.0 is available, but the updater is missing. Download the new version from https://github.com/RealWhyKnot/VRCResolver/releases/tag/v2026.11.24.0-beta\n"
     );
     let run = setup(UpdateDecision::UpdateNow, true);
-    fs::remove_file(run.dir.path().join(update::UPDATER_EXE))
+    fs::remove_file(run.dir.path().join(update::UPDATER_EXECUTABLE))
         .unwrap_or_else(|error| panic!("{error}"));
     listed.html_url = "https://example.com/elsewhere".to_owned();
     assert_eq!(run.prompter.offer(&listed), None);
-    assert_eq!(run.out.text(), format!("  {MISSING_UPDATER_LINE}\n"));
+    assert_eq!(run.output.text(), format!("  {MISSING_UPDATER_LINE}\n"));
 }
 
 #[test]
 fn skipped_version_stays_quiet_about_a_missing_updater() {
     let run = setup(UpdateDecision::UpdateNow, true);
-    fs::remove_file(run.dir.path().join(update::UPDATER_EXE))
+    fs::remove_file(run.dir.path().join(update::UPDATER_EXECUTABLE))
         .unwrap_or_else(|error| panic!("{error}"));
     run.prompter
         .settings
@@ -248,7 +253,7 @@ fn skipped_version_stays_quiet_about_a_missing_updater() {
         .unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(run.prompter.offer(&release("v2026.11.24.0")), None);
     assert_eq!(
-        run.out.text(),
+        run.output.text(),
         "  Version 2026.11.24.0 is available, but you skipped it. Type update to review it.\n"
     );
 }
@@ -256,7 +261,7 @@ fn skipped_version_stays_quiet_about_a_missing_updater() {
 #[test]
 fn background_check_explains_a_missing_updater() {
     let run = setup(UpdateDecision::UpdateNow, true);
-    fs::remove_file(run.dir.path().join(update::UPDATER_EXE))
+    fs::remove_file(run.dir.path().join(update::UPDATER_EXECUTABLE))
         .unwrap_or_else(|error| panic!("{error}"));
     block_on(check_and_offer(
         false,
@@ -265,7 +270,7 @@ fn background_check_explains_a_missing_updater() {
     ));
     assert!(lock(&run.calls).is_empty());
     assert_eq!(launch_count(), 0);
-    assert_eq!(run.out.text(), format!("  {MISSING_UPDATER_LINE}\n"));
+    assert_eq!(run.output.text(), format!("  {MISSING_UPDATER_LINE}\n"));
 }
 
 #[test]
@@ -358,7 +363,7 @@ fn manual_check_reports_up_to_date() {
     let run = setup(UpdateDecision::UpdateNow, true);
     manual(&run, Some(json!({"tag_name": CURRENT, "html_url": ""})));
     assert!(
-        run.out
+        run.output
             .text()
             .contains("You're already on the latest version (2026.11.20.0).")
     );
@@ -374,7 +379,7 @@ fn manual_failure_is_reported_and_keeps_the_saved_skip() {
         .unwrap_or_else(|error| panic!("{error}"));
     manual(&run, None);
     assert!(
-        run.out
+        run.output
             .text()
             .contains("Couldn't check for updates. Try again in a moment.")
     );
@@ -394,7 +399,7 @@ fn background_check_stays_quiet_when_up_to_date_or_failed() {
         fetch_of(Some(json!({"tag_name": CURRENT, "html_url": ""}))),
     ));
     block_on(check_and_offer(false, run.prompter.clone(), fetch_of(None)));
-    assert_eq!(run.out.text(), "");
+    assert_eq!(run.output.text(), "");
     assert!(lock(&run.calls).is_empty());
 }
 
@@ -457,15 +462,15 @@ fn manual_start_refuses_while_busy_or_installing() {
 fn failed_checks_log_the_reason_for_startup_and_manual() {
     let run = setup(UpdateDecision::UpdateNow, true);
     block_on(check_and_offer(false, run.prompter.clone(), fetch_of(None)));
-    assert_eq!(run.out.text(), "");
+    assert_eq!(run.output.text(), "");
     assert!(
-        run.out
+        run.output
             .logs()
             .contains("update check failed: GitHub could not be reached")
     );
     manual(&run, None);
     assert_eq!(
-        run.out
+        run.output
             .logs()
             .matches("update check failed: GitHub could not be reached")
             .count(),
@@ -479,22 +484,22 @@ fn manual_check_without_a_dialog_starts_the_update() {
     manual(&run, Some(newer()));
     assert!(lock(&run.calls).is_empty());
     assert!(
-        run.out
+        run.output
             .text()
             .contains("Starting the update to 2026.11.24.0.")
     );
-    assert!(!run.out.text().contains("Type update to install it."));
+    assert!(!run.output.text().contains("Type update to install it."));
 }
 
 #[test]
 fn manual_check_explains_a_missing_updater() {
     let run = setup(UpdateDecision::UpdateNow, true);
-    fs::remove_file(run.dir.path().join(update::UPDATER_EXE))
+    fs::remove_file(run.dir.path().join(update::UPDATER_EXECUTABLE))
         .unwrap_or_else(|error| panic!("{error}"));
     manual(&run, Some(newer()));
     assert!(lock(&run.calls).is_empty());
     assert_eq!(launch_count(), 0);
-    assert_eq!(run.out.text(), format!("  {MISSING_UPDATER_LINE}\n"));
+    assert_eq!(run.output.text(), format!("  {MISSING_UPDATER_LINE}\n"));
 }
 
 #[test]
@@ -521,7 +526,7 @@ fn flight_is_freed_when_the_dialog_panics() {
     block_on(check_and_offer(false, prompter, fetch_of(Some(newer()))));
     assert!(run.prompter.flight.try_enter().is_some());
     assert!(
-        run.out
+        run.output
             .logs()
             .contains("update prompt stopped unexpectedly")
     );
@@ -533,7 +538,7 @@ fn closing_during_the_check_says_nothing_and_frees_the_flight() {
     run.prompter.closing.cancel();
     manual(&run, Some(newer()));
     manual(&run, None);
-    assert_eq!(run.out.text(), "");
+    assert_eq!(run.output.text(), "");
     assert!(lock(&run.calls).is_empty());
     assert!(run.prompter.flight.try_enter().is_some());
 }

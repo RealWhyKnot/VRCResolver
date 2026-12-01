@@ -61,12 +61,12 @@ impl HistoryStore {
         let Ok(text) = fs::read_to_string(&self.history_path) else {
             return;
         };
-        let mut out = String::new();
+        let mut output = String::new();
         for line in last_non_blank(&text, MAX_HISTORY_COMMANDS) {
-            out.push_str(line);
-            out.push_str(NEWLINE);
+            output.push_str(line);
+            output.push_str(NEWLINE);
         }
-        let _ = fs::write(&self.history_path, out);
+        let _ = fs::write(&self.history_path, output);
     }
 }
 

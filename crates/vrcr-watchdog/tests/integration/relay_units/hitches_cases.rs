@@ -229,7 +229,7 @@ fn hitch_flags_segment_retries_but_not_steady_pacing() {
 fn hitch_record_keeps_detail_in_files_with_either_dev_setting() {
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let log = Log::to_file(&dir.path().join("relay.log"));
-    let (console, out) = capture_console();
+    let (console, output) = capture_console();
     let hitch_detector = HitchDetector::new();
     let mut timing_sample = sample(
         "GET",
@@ -249,16 +249,16 @@ fn hitch_record_keeps_detail_in_files_with_either_dev_setting() {
         "[relay][hitch] reasons=segment-http-502,segment-body_idle_timeout,slow-segment-total kind=segment stream=wk_abc segment=1 status=502 lazy=HIT lazy_wait_ms=5 lazy_generator=ffmpeg header_ms=10 total_ms=3000 bytes=100 failure=body_idle_timeout target=us1.vrcresolver.com"
     ), "{text}");
     assert!(!text.contains("secret"));
-    assert_eq!(out.text(), "");
+    assert_eq!(output.text(), "");
 
     let log = Log::disabled();
     log.set_dev_console(true);
-    let (console, out) = capture_console();
+    let (console, output) = capture_console();
     HitchDetector::new().record(&timing_sample, utc(1_790_769_600), &console, &log);
-    assert_eq!(out.text(), "");
-    assert!(out.logs().contains(
+    assert_eq!(output.text(), "");
+    assert!(output.logs().contains(
         "[hitch] reasons=segment-http-502,segment-body_idle_timeout,slow-segment-total kind=segment stream=wk_abc segment=1 status=502 lazy=HIT lazy_wait_ms=5 lazy_generator=ffmpeg header_ms=10 total_ms=3000 bytes=100 failure=body_idle_timeout"
-    ), "{}", out.logs());
+    ), "{}", output.logs());
 }
 
 #[test]
@@ -274,34 +274,34 @@ fn hitch_record_names_the_cf_ray_only_when_the_origin_sent_one() {
         3000,
     );
     slow.cf_ray = Some("8f2c1b3a4d5e6f70-IAD".to_owned());
-    let (console, out) = capture_console();
+    let (console, output) = capture_console();
     HitchDetector::new().record(&slow, utc(1_790_769_600), &console, &log);
     assert!(
-        out.logs().contains(
+        output.logs().contains(
             "reasons=slow-segment-total kind=segment stream=- status=200 lazy=HIT header_ms=10 total_ms=3000 bytes=100 target=us1.vrcresolver.com req=fixture-request sent=200 cf_ray=8f2c1b3a4d5e6f70-IAD"
         ),
         "{}",
-        out.logs()
+        output.logs()
     );
-    assert!(!out.logs().contains("secret"));
+    assert!(!output.logs().contains("secret"));
 
     slow.cf_ray = None;
-    let (console, out) = capture_console();
+    let (console, output) = capture_console();
     HitchDetector::new().record(&slow, utc(1_790_769_600), &console, &log);
     assert!(
-        out.logs().contains("req=fixture-request sent=200"),
+        output.logs().contains("req=fixture-request sent=200"),
         "{}",
-        out.logs()
+        output.logs()
     );
-    assert!(!out.logs().contains("cf_ray="), "{}", out.logs());
+    assert!(!output.logs().contains("cf_ray="), "{}", output.logs());
 
     slow.cf_ray = Some("bad ray?token=secret".to_owned());
-    let (console, out) = capture_console();
+    let (console, output) = capture_console();
     HitchDetector::new().record(&slow, utc(1_790_769_600), &console, &log);
     assert!(
-        out.logs().contains("sent=200 cf_ray=unknown"),
+        output.logs().contains("sent=200 cf_ray=unknown"),
         "{}",
-        out.logs()
+        output.logs()
     );
-    assert!(!out.logs().contains("secret"));
+    assert!(!output.logs().contains("secret"));
 }

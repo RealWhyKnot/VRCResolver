@@ -4,7 +4,7 @@ use serde_json::Value;
 use vrcr_shared::release::{ANY_RELEASES_URL, STABLE_LATEST_URL, Version};
 use vrcr_shared::wrapper_identity::sha256_hex;
 
-use crate::WATCHDOG_EXE;
+use crate::WATCHDOG_EXECUTABLE;
 use crate::install::{atomic_copy_over, ensure_staged_updater_copy, resolve_payload_root};
 use crate::release::{LatestRelease, expected_sha, safe_file_token, select_release};
 
@@ -31,14 +31,14 @@ pub trait Host {
     fn extract(&self, zip: &Path, destination: &Path) -> Result<(), String>;
     fn prompt(&self) -> bool;
     fn stop_watchdog(&self);
-    fn launch_watchdog(&self, exe: &Path, dir: &Path) -> Result<(), String>;
+    fn launch_watchdog(&self, executable: &Path, dir: &Path) -> Result<(), String>;
     fn temp_dir(&self) -> PathBuf;
 }
 
 pub fn current_version(host: &dyn Host, watchdog: &Path) -> Result<Version, String> {
     if !watchdog.is_file() {
         return Err(format!(
-            "{WATCHDOG_EXE} was not found next to the updater (expected at {}). The install dir may be corrupt or the updater was launched from outside the install folder.",
+            "{WATCHDOG_EXECUTABLE} was not found next to the updater (expected at {}). The install dir may be corrupt or the updater was launched from outside the install folder.",
             watchdog.display()
         ));
     }
@@ -123,12 +123,12 @@ pub fn finish_install(
 ) -> Result<i32, String> {
     atomic_copy_over(payload_root, install_dir)?;
     host.say("Update installed. Relaunching watchdog...");
-    host.launch_watchdog(&install_dir.join(WATCHDOG_EXE), install_dir)?;
+    host.launch_watchdog(&install_dir.join(WATCHDOG_EXECUTABLE), install_dir)?;
     Ok(EXIT_OK)
 }
 
 fn update(host: &dyn Host, install_dir: &Path) -> Result<i32, String> {
-    let watchdog = install_dir.join(WATCHDOG_EXE);
+    let watchdog = install_dir.join(WATCHDOG_EXECUTABLE);
     host.log(&format!(
         "[updater] start installDir={}",
         install_dir.display()

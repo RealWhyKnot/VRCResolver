@@ -127,16 +127,16 @@ pub fn replace_ignore_ascii_case(text: &str, needle: &str, with: &str) -> String
     }
     let hay = text.to_ascii_lowercase();
     let pin = needle.to_ascii_lowercase();
-    let mut out = String::with_capacity(text.len());
+    let mut output = String::with_capacity(text.len());
     let mut at = 0;
     while let Some(found) = hay[at..].find(&pin) {
         let start = at + found;
-        out.push_str(&text[at..start]);
-        out.push_str(with);
+        output.push_str(&text[at..start]);
+        output.push_str(with);
         at = start + pin.len();
     }
-    out.push_str(&text[at..]);
-    out
+    output.push_str(&text[at..]);
+    output
 }
 
 fn truncate_chars(text: &str, max: usize) -> String {

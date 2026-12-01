@@ -18,8 +18,8 @@ use vrcr_watchdog::relay::tls;
 use crate::common::mesh::Capture;
 
 fn capture_console() -> (Console, Capture) {
-    let out = Capture::default();
-    (out.console(), out)
+    let output = Capture::default();
+    (output.console(), output)
 }
 
 fn args(list: &[&str]) -> Vec<String> {
@@ -278,7 +278,7 @@ fn scheme_file(dir: &TempDir) -> String {
 #[tokio::test]
 async fn relay_starts_https_when_the_cert_is_ready() {
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
-    let (console, out) = capture_console();
+    let (console, output) = capture_console();
     let ports = ports(&dir, &console);
     let port = ports.current_port();
     let started = app::start_relay(
@@ -297,17 +297,18 @@ async fn relay_starts_https_when_the_cert_is_ready() {
     assert_eq!(started, Some((Attempt { port, secure: true }, "https")));
     assert_eq!(scheme_file(&dir), "https");
     assert!(
-        out.logs()
+        output
+            .logs()
             .contains("local video relay ready: localhost.youtube.com"),
         "{}",
-        out.logs()
+        output.logs()
     );
 }
 
 #[tokio::test]
 async fn https_disabled_never_asks_for_a_cert() {
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
-    let (console, _out) = capture_console();
+    let (console, _output) = capture_console();
     let ports = ports(&dir, &console);
     let asked = RefCell::new(0);
     let started = app::start_relay(
@@ -334,7 +335,7 @@ async fn https_disabled_never_asks_for_a_cert() {
 #[tokio::test]
 async fn failed_https_bind_retries_http_on_the_same_port() {
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
-    let (console, out) = capture_console();
+    let (console, output) = capture_console();
     let ports = ports(&dir, &console);
     let port = ports.current_port();
     let attempts = RefCell::new(Vec::new());
@@ -377,7 +378,7 @@ async fn failed_https_bind_retries_http_on_the_same_port() {
         ]
     );
     assert_eq!(scheme_file(&dir), "http");
-    let text = out.logs();
+    let text = output.logs();
     assert!(
         text.contains(
             "secure local video failed: tls handshake setup failed -- retrying local HTTP fallback."
@@ -390,7 +391,7 @@ async fn failed_https_bind_retries_http_on_the_same_port() {
 #[tokio::test]
 async fn busy_port_moves_to_a_fresh_one() {
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
-    let (console, out) = capture_console();
+    let (console, output) = capture_console();
     let ports = ports(&dir, &console);
     let first = ports.current_port();
     let _occupied = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, first))
@@ -417,7 +418,7 @@ async fn busy_port_moves_to_a_fresh_one() {
     assert_ne!(first, second);
     assert_eq!(started, Some((second, "http")));
     assert_eq!(*attempts.borrow(), vec![first, second]);
-    let text = out.logs();
+    let text = output.logs();
     assert!(
         text.contains(&format!(
             "local video relay could not start on port {first}: address in use"
@@ -437,7 +438,7 @@ async fn busy_port_moves_to_a_fresh_one() {
 #[tokio::test]
 async fn relay_that_never_starts_unpublishes_the_port() {
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
-    let (console, _out) = capture_console();
+    let (console, _output) = capture_console();
     let ports = ports(&dir, &console);
     assert!(dir.path().join(PORT_FILE).exists());
     let calls = RefCell::new(0);

@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use crate::common::{ManualClock, T_2026_08_21};
+use crate::common::{ManualClock, UNIX_2026_08_21};
 use vrcr_shared::budget::retry;
 use vrcr_shared::wire::og_reason;
 use vrcr_watchdog::health::{self, HealthGate, Transition};
@@ -14,7 +14,7 @@ const COOLDOWN: Duration = Duration::from_secs(30);
 const VERDICT: Duration = Duration::from_secs(25);
 
 fn gate() -> (ManualClock, HealthGate) {
-    let clock = ManualClock::utc(T_2026_08_21);
+    let clock = ManualClock::utc(UNIX_2026_08_21);
     let health_gate = HealthGate::new(COOLDOWN, VERDICT, clock.now());
     (clock, health_gate)
 }

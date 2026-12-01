@@ -60,12 +60,12 @@ fn request_headers_forward_everything_but_credentials_and_framing() {
     ] {
         source.insert(key, HeaderValue::from_static(value));
     }
-    let out = forward_request_headers(&source);
-    let names: Vec<&str> = out.keys().map(http::HeaderName::as_str).collect();
+    let output = forward_request_headers(&source);
+    let names: Vec<&str> = output.keys().map(http::HeaderName::as_str).collect();
     assert_eq!(names.len(), 3, "{names:?}");
-    assert_eq!(out["range"], "bytes=10-");
-    assert_eq!(out["user-agent"], "AVProMobileVideo");
-    assert_eq!(out["accept-encoding"], "identity");
+    assert_eq!(output["range"], "bytes=10-");
+    assert_eq!(output["user-agent"], "AVProMobileVideo");
+    assert_eq!(output["accept-encoding"], "identity");
 }
 
 #[test]

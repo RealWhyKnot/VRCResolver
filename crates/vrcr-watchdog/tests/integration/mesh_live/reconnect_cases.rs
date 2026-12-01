@@ -207,7 +207,7 @@ async fn resolve_in_flight_at_a_drop_is_resent_on_the_next_connection() {
 {}
 {}",
         result.reason,
-        rig.out.logs(),
+        rig.output.logs(),
         rig.log()
     );
     assert_eq!(
@@ -412,12 +412,12 @@ async fn only_the_first_failed_connect_reaches_the_console() {
     )
     .await;
 
-    let out = rig.out.logs();
-    let failures: Vec<&str> = out
+    let output = rig.output.logs();
+    let failures: Vec<&str> = output
         .lines()
         .filter(|line| line.contains("failed after"))
         .collect();
-    assert_eq!(failures.len(), 1, "{out}");
+    assert_eq!(failures.len(), 1, "{output}");
     assert!(failures[0].contains("during upgrade"));
     assert!(failures[0].contains("http_503"));
     assert!(

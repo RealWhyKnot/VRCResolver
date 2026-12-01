@@ -162,7 +162,7 @@ async fn resolve_log_goes_to_the_file_only() {
         .json(r#"{"action":"resolve_log","id":"r1","level":"warn","message":"trying tv"}"#)
         .await;
 
-    assert_eq!(harness.out.text(), "");
+    assert_eq!(harness.output.text(), "");
     assert!(
         harness
             .log()

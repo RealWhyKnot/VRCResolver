@@ -28,8 +28,8 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 }
 
 fn capture_console() -> (Console, Capture) {
-    let out = Capture::default();
-    (out.console(), out)
+    let output = Capture::default();
+    (output.console(), output)
 }
 
 fn block_on<F: std::future::Future>(file: F) -> F::Output {
@@ -48,7 +48,7 @@ const HEVC: Codec = Codec {
 };
 
 fn start_time() -> SystemTime {
-    UNIX_EPOCH + Duration::from_secs(crate::common::T_2026_08_21)
+    UNIX_EPOCH + Duration::from_secs(crate::common::UNIX_2026_08_21)
 }
 
 type Winget = Box<dyn Fn(&str) -> WingetResult + Send + Sync>;

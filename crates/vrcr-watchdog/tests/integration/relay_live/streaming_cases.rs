@@ -187,7 +187,7 @@ async fn broken_upstream_bodies_end_the_client_response_quickly() {
         )
         .await
     );
-    let text = harness.out.logs();
+    let text = harness.output.logs();
     assert!(text.contains("reason=upstream_short_body"), "{text}");
     assert!(text.contains("reason=upstream_body_error"), "{text}");
 }
@@ -282,8 +282,8 @@ async fn relay_streams_through_the_real_http_client() {
     let stub = stub_origin().await;
     let up = ReqwestUpstream::with_overrides(tls(), &[("us1.vrcresolver.com", stub.addr)])
         .unwrap_or_else(|error| panic!("{error}"));
-    let out = Capture::default();
-    let (dependencies, stats, _) = dependencies(Arc::new(up), &out);
+    let output = Capture::default();
+    let (dependencies, stats, _) = dependencies(Arc::new(up), &output);
     let server = RelayServer::start(RelayConfig::http(0), dependencies)
         .await
         .unwrap_or_else(|error| panic!("{error}"));
@@ -323,7 +323,7 @@ async fn relay_streams_through_the_real_http_client() {
         ))
         .await;
     assert_eq!(reply.status, 502);
-    let text = out.logs();
+    let text = output.logs();
     assert!(text.contains("blocked_address"), "{text}");
     assert!(text.contains("sent=502 reason=blocked_address"), "{text}");
 

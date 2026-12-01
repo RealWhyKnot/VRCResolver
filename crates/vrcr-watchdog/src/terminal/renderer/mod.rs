@@ -122,8 +122,8 @@ impl Renderer {
     }
 
     pub fn clear_screen(&self) {
-        self.inner.services.console.with_overlay_cleared(|out| {
-            let _ = out.write_all(b"\x1b[2J\x1b[3J\x1b[H");
+        self.inner.services.console.with_overlay_cleared(|output| {
+            let _ = output.write_all(b"\x1b[2J\x1b[3J\x1b[H");
         });
     }
 
@@ -220,9 +220,9 @@ impl Renderer {
 
     fn write_frames(&self, frames: &[Frame]) {
         let color = self.inner.services.console.style().color;
-        self.inner.services.console.with_overlay_cleared(|out| {
+        self.inner.services.console.with_overlay_cleared(|output| {
             for frame in frames {
-                let _ = write_frame_line(out, frame, color);
+                let _ = write_frame_line(output, frame, color);
             }
         });
     }
@@ -360,11 +360,11 @@ struct StatusOverlay {
 }
 
 impl Overlay for StatusOverlay {
-    fn clear(&mut self, out: &mut dyn Write) -> io::Result<()> {
-        self.line.clear(out)
+    fn clear(&mut self, output: &mut dyn Write) -> io::Result<()> {
+        self.line.clear(output)
     }
 
-    fn render(&mut self, out: &mut dyn Write) -> io::Result<()> {
+    fn render(&mut self, output: &mut dyn Write) -> io::Result<()> {
         let services = &self.inner.services;
         let now = (services.now)();
         let activity = services.stats.activity();
@@ -399,13 +399,13 @@ impl Overlay for StatusOverlay {
                 cursor: Some(cursor),
             },
         );
-        let written = self.line.render_if_changed(out, &frame, style.color)?;
+        let written = self.line.render_if_changed(output, &frame, style.color)?;
         if (written || resized)
             && let Some(column) = frame.cursor
             && column < width + 1
         {
-            park_caret(out, column)?;
+            park_caret(output, column)?;
         }
-        out.flush()
+        output.flush()
     }
 }

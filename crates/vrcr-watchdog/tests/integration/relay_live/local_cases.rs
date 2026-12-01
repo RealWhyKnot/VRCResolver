@@ -9,13 +9,13 @@ struct LocalHarness {
     script: Arc<Script>,
     activity: Arc<RelayActivity>,
     path: String,
-    out: Capture,
+    output: Capture,
 }
 
 async fn local_harness() -> LocalHarness {
     let script = Arc::new(Script::default());
-    let out = Capture::default();
-    let (dependencies, _, activity) = dependencies(Arc::<Script>::clone(&script), &out);
+    let output = Capture::default();
+    let (dependencies, _, activity) = dependencies(Arc::<Script>::clone(&script), &output);
     let token = dependencies.manifests.insert(
         BODY.to_owned(),
         "https://www.youtube.com/watch?v=aqz-KE-bpKQ",
@@ -27,7 +27,7 @@ async fn local_harness() -> LocalHarness {
         server,
         script,
         activity,
-        out,
+        output,
         path: format!("{}{token}/{}", local::PATH_PREFIX, local::MANIFEST_NAME),
     }
 }
@@ -60,7 +60,7 @@ async fn a_stored_manifest_is_served_without_going_upstream() {
     );
     assert_eq!(local_harness.activity.wedged_port(&opened), None);
     local_harness.server.stop().await;
-    let text = local_harness.out.logs();
+    let text = local_harness.output.logs();
     assert_eq!(text.matches("playlist req=").count(), 1, "{text}");
     assert!(text.contains("kind=master mode=unknown segments=0 target_ms=0"));
     assert!(text.contains(&format!(

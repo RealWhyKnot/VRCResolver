@@ -53,7 +53,7 @@ fn parent_process_names_whoever_started_the_test_binary() {
         .iter()
         .find(|process_info| process_info.pid == pid)
         .unwrap_or_else(|| panic!("{parent}"));
-    assert_eq!(vrcr_shared::win::process_stem(&found.exe), name);
+    assert_eq!(vrcr_shared::win::process_stem(&found.executable), name);
     let mine = vrcr_shared::win::process_start_time(std::process::id());
     let theirs = vrcr_shared::win::process_start_time(pid);
     if let (Some(mine), Some(theirs)) = (mine, theirs) {
@@ -64,10 +64,10 @@ fn parent_process_names_whoever_started_the_test_binary() {
 #[test]
 fn describe_parent_handles_missing_and_self_parented_entries() {
     use vrcr_shared::win::{ProcessInfo, describe_parent};
-    let callback = |pid, parent_pid, exe: &str| ProcessInfo {
+    let callback = |pid, parent_pid, executable: &str| ProcessInfo {
         pid,
         parent_pid,
-        exe: exe.to_owned(),
+        executable: executable.to_owned(),
     };
     let list = vec![
         callback(4, 0, "System"),

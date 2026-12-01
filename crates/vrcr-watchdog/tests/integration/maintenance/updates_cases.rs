@@ -214,13 +214,13 @@ fn update_announcement_uses_the_release_tag_and_keeps_the_log_detail() {
         panic!("newer release");
     };
     assert_eq!(release.tag, "v2.0-rc");
-    let (console, out) = capture_console();
+    let (console, output) = capture_console();
     release.announce(&console);
     assert_eq!(
-        out.text(),
+        output.text(),
         "  Version 2.0-rc is available. Type update to install it.\n"
     );
-    assert!(out.logs().contains(
+    assert!(output.logs().contains(
         "[update] version v2.0-rc (prerelease) is available; type update to install (example.test"
     ));
 }
@@ -250,7 +250,8 @@ fn start_update_reports_missing_failed_and_started() {
     let gate = UpdateGate::default();
     let missing = gate.start(dir.path(), |_, _| panic!("must not spawn"));
     assert_eq!(missing, UpdateStart::UpdaterMissing);
-    fs::write(dir.path().join(update::UPDATER_EXE), b"x").unwrap_or_else(|error| panic!("{error}"));
+    fs::write(dir.path().join(update::UPDATER_EXECUTABLE), b"x")
+        .unwrap_or_else(|error| panic!("{error}"));
     assert_eq!(
         gate.start(dir.path(), |_, _| Err(std::io::Error::other("nope"))),
         UpdateStart::Failed
@@ -267,14 +268,15 @@ fn start_update_reports_missing_failed_and_started() {
     );
     assert_eq!(
         lock(&spawned).clone().map(std::path::PathBuf::from),
-        Some(dir.path().join(update::UPDATER_EXE))
+        Some(dir.path().join(update::UPDATER_EXECUTABLE))
     );
 }
 
 #[test]
 fn update_gate_allows_one_updater_until_it_exits() {
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
-    fs::write(dir.path().join(update::UPDATER_EXE), b"x").unwrap_or_else(|error| panic!("{error}"));
+    fs::write(dir.path().join(update::UPDATER_EXECUTABLE), b"x")
+        .unwrap_or_else(|error| panic!("{error}"));
     let gate = UpdateGate::default();
     let held = Arc::new(Mutex::new(None));
     let slot = std::sync::Arc::clone(&held);
@@ -304,7 +306,7 @@ fn staged_updater_replaces_the_stale_one() {
         .unwrap_or_else(|error| panic!("{error}"));
     fs::write(root.join("vrcresolver.Updater.next.exe"), "NEW")
         .unwrap_or_else(|error| panic!("{error}"));
-    let (console, out) = capture_console();
+    let (console, output) = capture_console();
     assert!(update::apply_staged_updater(
         root,
         &console,
@@ -321,7 +323,11 @@ fn staged_updater_replaces_the_stale_one() {
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
         .collect();
     assert_eq!(names, vec!["vrcresolver.Updater.exe".to_owned()]);
-    assert!(out.logs().contains("updater refreshed for future updates."));
+    assert!(
+        output
+            .logs()
+            .contains("updater refreshed for future updates.")
+    );
 }
 
 #[test]
@@ -383,7 +389,7 @@ fn staged_updater_keeps_the_old_one_when_the_stage_cannot_move_in() {
         .open(root.join("vrcresolver.Updater.next.exe"))
         .unwrap_or_else(|error| panic!("{error}"));
     let log_path = root.join("w.log");
-    let (console, out) = capture_console();
+    let (console, output) = capture_console();
     let applied = update::apply_staged_updater(root, &console, &Log::to_file(&log_path));
     drop(held);
     assert!(!applied);
@@ -393,7 +399,8 @@ fn staged_updater_keeps_the_old_one_when_the_stage_cannot_move_in() {
     );
     assert!(root.join("vrcresolver.Updater.next.exe").is_file());
     assert!(
-        out.logs()
+        output
+            .logs()
             .contains("could not refresh updater yet; it will retry on next launch.")
     );
     assert!(

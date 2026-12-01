@@ -137,14 +137,14 @@ fn respond(
 }
 
 fn filled(len: usize, byte: u8) -> Vec<io::Result<Bytes>> {
-    let mut out = Vec::new();
+    let mut output = Vec::new();
     let mut left = len;
     while left > 0 {
         let count = left.min(16 * 1024);
-        out.push(Ok(Bytes::from(vec![byte; count])));
+        output.push(Ok(Bytes::from(vec![byte; count])));
         left -= count;
     }
-    out
+    output
 }
 
 impl Upstream for Script {
@@ -327,14 +327,14 @@ impl Script {
 struct Harness {
     server: RelayServer,
     script: Arc<Script>,
-    out: Capture,
+    output: Capture,
     stats: Arc<Stats>,
     activity: Arc<RelayActivity>,
 }
 
 fn dependencies(
     upstream: Arc<dyn Upstream>,
-    out: &Capture,
+    output: &Capture,
 ) -> (RelayDependencies, Arc<Stats>, Arc<RelayActivity>) {
     let stats = Arc::new(Stats::new(SystemTime::now()));
     let activity = Arc::new(RelayActivity::new());
@@ -347,7 +347,7 @@ fn dependencies(
         stats: std::sync::Arc::clone(&stats),
         manifests: Arc::default(),
         now: clock::system(),
-        console: out.console(),
+        console: output.console(),
         log: Log::disabled(),
     };
     (dependencies, stats, activity)
@@ -355,8 +355,8 @@ fn dependencies(
 
 async fn harness(timeout: Option<Duration>) -> Harness {
     let script = Arc::new(Script::default());
-    let out = Capture::default();
-    let (dependencies, stats, activity) = dependencies(Arc::<Script>::clone(&script), &out);
+    let output = Capture::default();
+    let (dependencies, stats, activity) = dependencies(Arc::<Script>::clone(&script), &output);
     let mut config = RelayConfig::http(0);
     config.timeout = timeout;
     let server = RelayServer::start(config, dependencies)
@@ -365,7 +365,7 @@ async fn harness(timeout: Option<Duration>) -> Harness {
     Harness {
         server,
         script,
-        out,
+        output,
         stats,
         activity,
     }

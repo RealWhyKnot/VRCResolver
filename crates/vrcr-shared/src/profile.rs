@@ -141,17 +141,17 @@ pub fn cap_height_in(format_arg: &str, cap: i32) -> Cow<'_, str> {
     if cap <= 0 {
         return Cow::Borrowed(format_arg);
     }
-    let mut out: Option<String> = None;
+    let mut output: Option<String> = None;
     let mut copied = 0;
     for filter in caps(format_arg) {
         if filter.value.is_some_and(|height| height > cap) {
-            let text = out.get_or_insert_with(|| String::with_capacity(format_arg.len()));
+            let text = output.get_or_insert_with(|| String::with_capacity(format_arg.len()));
             text.push_str(&format_arg[copied..filter.value_start]);
             text.push_str(&cap.to_string());
             copied = filter.value_end;
         }
     }
-    match out {
+    match output {
         Some(mut text) => {
             text.push_str(&format_arg[copied..]);
             Cow::Owned(text)

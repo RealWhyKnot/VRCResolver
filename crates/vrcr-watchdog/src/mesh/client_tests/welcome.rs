@@ -190,7 +190,7 @@ async fn malformed_welcome_does_not_log_invalid_values() {
     harness
         .json(r#"{"action":"welcome","protocol_version":"private-version"}"#)
         .await;
-    let output = format!("{}{}", harness.out.text(), harness.log());
+    let output = format!("{}{}", harness.output.text(), harness.log());
     assert!(output.contains("welcome parse failed"));
     assert!(!output.contains("private-version"), "{output}");
 }

@@ -15,16 +15,16 @@ fn elevation_outcomes_fall_back_to_http_with_the_csharp_messages() {
         let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
         let host = FakeHost::new(behaviour, &dir);
         let clock = ManualClock::utc(NOW);
-        let (relay_tls, out) = manager(&host, &clock);
+        let (relay_tls, output) = manager(&host, &clock);
         assert!(relay_tls.ensure_ready(51234).is_none());
-        assert!(out.logs().contains(needle), "{}", out.logs());
+        assert!(output.logs().contains(needle), "{}", output.logs());
     }
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let host = FakeHost::new(Behaviour::ExitCode(1), &dir);
     let clock = ManualClock::utc(NOW);
-    let (relay_tls, out) = manager(&host, &clock);
+    let (relay_tls, output) = manager(&host, &clock);
     assert!(relay_tls.ensure_ready(51234).is_none());
-    assert!(!out.logs().contains("falling back"), "{}", out.logs());
+    assert!(!output.logs().contains("falling back"), "{}", output.logs());
 }
 
 #[test]
@@ -63,14 +63,18 @@ fn bootstrap_child_refuses_bad_input_without_touching_the_store() {
         ),
         (vec!["51234".to_owned(), ca], "certificate is a CA"),
     ] {
-        let (console, out) = capture_console();
+        let (console, output) = capture_console();
         assert_eq!(
             tls::run_bootstrap(&args, &host, &host.paths, &console, now()),
             2,
             "{args:?}"
         );
-        assert!(out.logs().contains(needle), "{args:?}: {}", out.logs());
-        assert_eq!(out.text(), "  Secure video setup failed.\n", "{args:?}");
+        assert!(
+            output.logs().contains(needle),
+            "{args:?}: {}",
+            output.logs()
+        );
+        assert_eq!(output.text(), "  Secure video setup failed.\n", "{args:?}");
     }
     assert_eq!(
         host.certs(MachineStore::Root),

@@ -30,7 +30,7 @@ fn manifest_paths_skip_comments_and_bad_rows() {
     write(
         &dir.path().join("data/release-manifest.tsv"),
         &format!(
-            "# header\n{SHA_A}\t1\tvrcresolver.exe\n{SHA_A}\t2\tTools/YT-DLP.exe\nbroken line\n{SHA_A}\t3\t../escape\n\n"
+            "# header\n{FIRST_SHA}\t1\tvrcresolver.exe\n{FIRST_SHA}\t2\tTools/YT-DLP.exe\nbroken line\n{FIRST_SHA}\t3\t../escape\n\n"
         ),
     );
     let paths = read_manifest_paths(dir.path());

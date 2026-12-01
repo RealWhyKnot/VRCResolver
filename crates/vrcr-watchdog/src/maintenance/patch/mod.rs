@@ -182,7 +182,7 @@ pub fn log_vrc_process_state(console: &Console) {
     let running: Vec<(u32, Option<SystemTime>)> = vrcr_shared::win::list_processes()
         .into_iter()
         .filter(|process_info| {
-            vrcr_shared::win::process_stem(&process_info.exe).eq_ignore_ascii_case("VRChat")
+            vrcr_shared::win::process_stem(&process_info.executable).eq_ignore_ascii_case("VRChat")
         })
         .map(|process_info| {
             (

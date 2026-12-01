@@ -76,10 +76,10 @@ fn registry_suggests_nearest_commands() {
 fn typing_help_echoes_and_lists_every_command() {
     let harness = harness();
     harness.run("help");
-    let out = harness.out.text();
-    assert!(out.contains("vrcr> help\n"));
-    assert!(out.lines().any(|line| line == "commands"));
-    let names: Vec<_> = out
+    let output = harness.output.text();
+    assert!(output.contains("vrcr> help\n"));
+    assert!(output.lines().any(|line| line == "commands"));
+    let names: Vec<_> = output
         .lines()
         .filter_map(|line| {
             line.trim_start()
@@ -89,33 +89,38 @@ fn typing_help_echoes_and_lists_every_command() {
         })
         .collect();
     assert_eq!(names, ["help", "status", "repair", "update", "clear"]);
-    assert!(out.contains("Ask Windows again for permission to play videos in public worlds."));
-    assert!(out.contains("Press Tab to complete a command or type help <command> for details."));
-    assert!(out.contains("To uninstall, run vrcresolver.Uninstaller.exe from this folder."));
+    assert!(output.contains("Ask Windows again for permission to play videos in public worlds."));
+    assert!(output.contains("Press Tab to complete a command or type help <command> for details."));
+    assert!(output.contains("To uninstall, run vrcresolver.Uninstaller.exe from this folder."));
 }
 
 #[test]
 fn help_for_one_command_and_unknown_commands() {
     let harness = harness();
     harness.run("help update");
-    let out = harness.out.text();
-    assert!(out.contains("update beta"));
-    assert!(out.contains("Switch to beta releases and check now."));
-    assert!(out.contains("update stable"));
-    assert!(out.contains("Switch to stable releases and check now."));
+    let output = harness.output.text();
+    assert!(output.contains("update beta"));
+    assert!(output.contains("Switch to beta releases and check now."));
+    assert!(output.contains("update stable"));
+    assert!(output.contains("Switch to stable releases and check now."));
     harness.run("help repair");
     assert!(
         harness
-            .out
+            .output
             .text()
             .contains("Ask Windows again for permission to play videos in public worlds.")
     );
     harness.run("stauts");
-    let out = harness.out.text();
-    assert!(out.contains("  unknown command: stauts"));
-    assert!(out.lines().any(|line| line == "matches"));
+    let output = harness.output.text();
+    assert!(output.contains("  unknown command: stauts"));
+    assert!(output.lines().any(|line| line == "matches"));
     harness.run("zzzzzzzzzz");
-    assert!(harness.out.text().contains("type help for the full list."));
+    assert!(
+        harness
+            .output
+            .text()
+            .contains("type help for the full list.")
+    );
 }
 
 #[test]
@@ -134,7 +139,7 @@ fn tab_completes_and_right_accepts_the_ghost() {
     assert_eq!(harness.core.input_text(), "update ");
     harness.core.handle_key(Key::Tab);
     assert_eq!(harness.core.input_text(), "update ");
-    assert!(harness.out.text().contains("vrcr> update \nmatches"));
+    assert!(harness.output.text().contains("vrcr> update \nmatches"));
     harness.typed("b");
     harness.core.handle_key(Key::Tab);
     assert_eq!(harness.core.input_text(), "update beta");
@@ -161,7 +166,7 @@ fn ctrl_c_cancels_input_with_a_warning() {
     harness.typed("abc");
     harness.core.handle_key(Key::CtrlC);
     assert_eq!(harness.core.input_text(), "");
-    assert!(harness.out.text().contains("input cancelled."));
+    assert!(harness.output.text().contains("input cancelled."));
 }
 
 #[test]
@@ -246,14 +251,14 @@ fn update_switches_channel_and_checks_the_saved_choice() {
     assert!(load());
     assert!(
         harness
-            .out
+            .output
             .text()
             .ends_with("  Checking for beta updates.\n")
     );
     harness.run("update");
     assert!(
         harness
-            .out
+            .output
             .text()
             .ends_with("  Checking for beta updates.\n")
     );
@@ -262,14 +267,14 @@ fn update_switches_channel_and_checks_the_saved_choice() {
     assert!(!load());
     assert!(
         harness
-            .out
+            .output
             .text()
             .ends_with("  Checking for stable updates.\n")
     );
     harness.run("update");
     assert!(
         harness
-            .out
+            .output
             .text()
             .ends_with("  Checking for stable updates.\n")
     );
@@ -277,7 +282,7 @@ fn update_switches_channel_and_checks_the_saved_choice() {
     harness.run("update nightly");
     assert!(
         harness
-            .out
+            .output
             .text()
             .ends_with("  Type update, update beta or update stable.\n")
     );
@@ -305,9 +310,9 @@ fn update_reports_a_busy_check_an_open_window_or_a_running_install() {
     ] {
         set_check_start(&harness, start);
         harness.run("update");
-        assert!(harness.out.text().ends_with(reply), "{start:?}");
+        assert!(harness.output.text().ends_with(reply), "{start:?}");
         harness.run("update stable");
-        assert!(harness.out.text().ends_with(reply), "{start:?}");
+        assert!(harness.output.text().ends_with(reply), "{start:?}");
     }
     assert_eq!(harness.update_checks.load(Ordering::SeqCst), 6);
 }
@@ -318,20 +323,20 @@ fn switching_channel_while_busy_says_the_choice_was_saved() {
     set_check_start(&harness, CheckStart::Checking);
     harness.run("update beta");
     assert!(harness.settings.include_prereleases());
-    assert!(harness.out.text().ends_with(
+    assert!(harness.output.text().ends_with(
         "  Switched to beta releases. Type update again when the current check finishes.\n"
     ));
     set_check_start(&harness, CheckStart::Prompting);
     harness.run("update stable");
     assert!(!harness.settings.include_prereleases());
-    assert!(harness.out.text().ends_with(
+    assert!(harness.output.text().ends_with(
         "  Switched to stable releases. Close the update window, then type update again.\n"
     ));
     set_check_start(&harness, CheckStart::Installing);
     harness.run("update beta");
     assert!(
         harness
-            .out
+            .output
             .text()
             .ends_with("  Switched to beta releases. An update is already running.\n")
     );

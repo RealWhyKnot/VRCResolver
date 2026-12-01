@@ -179,15 +179,15 @@ impl Host for RealHost {
                 false
             }
             PromptPolicy::Ask => {
-                let mut out = io::stdout();
+                let mut output = io::stdout();
                 drop(write!(
-                    out,
+                    output,
                     "Update available \u{2014} install now? [Y/N] (auto-N in {}s): ",
                     PROMPT_TIMEOUT.as_secs()
                 ));
-                drop(out.flush());
+                drop(output.flush());
                 let Some(keys) = win::KeyReader::open() else {
-                    drop(writeln!(out));
+                    drop(writeln!(output));
                     return false;
                 };
                 let deadline = Instant::now() + PROMPT_TIMEOUT;
@@ -197,7 +197,7 @@ impl Host for RealHost {
                             let echo = char::from_u32(u32::from(key.character))
                                 .filter(|character| !character.is_control());
                             drop(writeln!(
-                                out,
+                                output,
                                 "{}",
                                 echo.map(String::from).unwrap_or_default()
                             ));
@@ -207,7 +207,7 @@ impl Host for RealHost {
                         Err(_) => break,
                     }
                 }
-                drop(writeln!(out));
+                drop(writeln!(output));
                 false
             }
         }
@@ -238,9 +238,9 @@ impl Host for RealHost {
         }
     }
 
-    fn launch_watchdog(&self, exe: &Path, dir: &Path) -> Result<(), String> {
+    fn launch_watchdog(&self, executable: &Path, dir: &Path) -> Result<(), String> {
         win::ignore_ctrl_c(false);
-        let mut command = Command::new(exe);
+        let mut command = Command::new(executable);
         command
             .current_dir(dir)
             .env_remove(format!("VRCRESOLVER_{ASSUME_YES_SUFFIX}"))
@@ -255,7 +255,7 @@ impl Host for RealHost {
         command
             .spawn()
             .map(drop)
-            .map_err(|error| format!("could not relaunch {}: {error}", exe.display()))
+            .map_err(|error| format!("could not relaunch {}: {error}", executable.display()))
     }
 
     fn temp_dir(&self) -> PathBuf {
@@ -278,14 +278,15 @@ fn main() {
     if swept > 0 {
         log.line(&format!("[updater] swept {swept} stale temp artifacts"));
     }
-    let exe = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("vrcresolver.Updater.exe"));
-    let install_dir = exe
+    let executable =
+        std::env::current_exe().unwrap_or_else(|_| PathBuf::from("vrcresolver.Updater.exe"));
+    let install_dir = executable
         .parent()
         .map_or_else(|| PathBuf::from("."), Path::to_path_buf);
     let host = RealHost {
         log,
         paths,
-        helper: exe,
+        helper: executable,
     };
     std::process::exit(flow::run(&host, &install_dir));
 }

@@ -14,9 +14,9 @@ fn manifest_golden_output_for_lf_and_crlf_at_every_chunk_size() {
         let input = golden_input(nl);
         assert_eq!(localize(&policy(), &input), expected, "{nl:?}");
         for size in [1, 2, 3, 7, 64, 4096, input.len()] {
-            let (out, localize_result) =
+            let (output, localize_result) =
                 stream_localize(input.as_bytes(), size, MAX_MANIFEST_BYTES);
-            assert_eq!(out, expected, "{nl:?} chunk={size}");
+            assert_eq!(output, expected, "{nl:?} chunk={size}");
             assert!(localize_result.changed);
             assert!(!localize_result.exceeded);
             assert_eq!(
@@ -32,53 +32,54 @@ fn manifest_stream_strips_a_utf8_bom_even_when_split() {
     let mut input = b"\xEF\xBB\xBF".to_vec();
     input.extend_from_slice(b"#EXTM3U\nseg1.ts\n");
     for size in [1, 2, 3, 4, 100] {
-        let (out, localize_result) = stream_localize(&input, size, MAX_MANIFEST_BYTES);
-        assert_eq!(out, "#EXTM3U\nseg1.ts", "chunk={size}");
+        let (output, localize_result) = stream_localize(&input, size, MAX_MANIFEST_BYTES);
+        assert_eq!(output, "#EXTM3U\nseg1.ts", "chunk={size}");
         assert!(!localize_result.changed);
     }
-    let (out, _) = stream_localize(b"\xEF\xBB\xBF", 1, MAX_MANIFEST_BYTES);
-    assert_eq!(out, "");
-    let (out, _) = stream_localize(b"\xEF\xBB", 1, MAX_MANIFEST_BYTES);
-    assert_eq!(out, "\u{FFFD}");
+    let (output, _) = stream_localize(b"\xEF\xBB\xBF", 1, MAX_MANIFEST_BYTES);
+    assert_eq!(output, "");
+    let (output, _) = stream_localize(b"\xEF\xBB", 1, MAX_MANIFEST_BYTES);
+    assert_eq!(output, "\u{FFFD}");
 }
 
 #[test]
 fn unchanged_manifest_is_reported_unchanged() {
-    let (out, localize_result) =
+    let (output, localize_result) =
         stream_localize(b"#EXTM3U\n#EXTINF:2,\nseg1.ts\n\n", 5, MAX_MANIFEST_BYTES);
     assert!(!localize_result.changed);
-    assert_eq!(out, "#EXTM3U\n#EXTINF:2,\nseg1.ts\n");
+    assert_eq!(output, "#EXTM3U\n#EXTINF:2,\nseg1.ts\n");
 }
 
 #[test]
 fn manifest_stream_stops_once_output_exceeds_the_cap() {
-    let (out, localize_result) = stream_localize(b"#EXTM3U\n#EXTINF:2,\nseg1.ts\nseg2.ts\n", 4, 12);
+    let (output, localize_result) =
+        stream_localize(b"#EXTM3U\n#EXTINF:2,\nseg1.ts\nseg2.ts\n", 4, 12);
     assert!(localize_result.exceeded);
-    assert_eq!(out, "#EXTM3U\n#EXTINF:2,");
+    assert_eq!(output, "#EXTM3U\n#EXTINF:2,");
 }
 
 #[test]
 fn manifest_rewrites_browser_stream_segments() {
     let upstream =
         "https://eu1.vrcresolver.com/api/stream/0123456789abcdef01234567/7.ts?rsedge=eu1";
-    let out = localize(&policy(), &format!("#EXTM3U\n#EXTINF:4.000,\n{upstream}\n"));
-    assert!(!out.contains(upstream));
-    assert!(out.contains("proxy/"));
-    assert!(out.contains("/7.ts?target="));
+    let output = localize(&policy(), &format!("#EXTM3U\n#EXTINF:4.000,\n{upstream}\n"));
+    assert!(!output.contains(upstream));
+    assert!(output.contains("proxy/"));
+    assert!(output.contains("/7.ts?target="));
 }
 
 #[test]
 fn manifest_rewrites_proxy_lines_into_targets_the_resolver_accepts() {
     let upstream = "https://us1.vrcresolver.com/api/proxy/lazy-hls/wk_abc/index.m3u8";
-    let out = localize(
+    let output = localize(
         &policy(),
         &format!("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000000\n{upstream}\n"),
     );
-    assert!(!out.contains("https://us1.vrcresolver.com"));
-    let line = out
+    assert!(!output.contains("https://us1.vrcresolver.com"));
+    let line = output
         .lines()
         .find(|line| line.starts_with("proxy/"))
-        .unwrap_or_else(|| panic!("{out}"));
+        .unwrap_or_else(|| panic!("{output}"));
     let (local, query) = line.split_once('?').unwrap_or_else(|| panic!("{line}"));
     assert!(local.ends_with("/index.m3u8"));
     let param = query
@@ -98,25 +99,25 @@ fn manifest_rewrites_proxy_lines_into_targets_the_resolver_accepts() {
 #[test]
 fn manifest_rewrites_quoted_uris_and_leaves_relative_lines() {
     let upstream = "https://eu1.vrcresolver.com/api/proxy/seg.ts?url=abc";
-    let out = localize(
+    let output = localize(
         &policy(),
         &format!(
             "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"{upstream}\"\n#EXTINF:4.000,\nseg_000001.ts\n"
         ),
     );
-    assert!(!out.contains(upstream));
-    assert!(out.contains("URI=\"proxy/"));
-    assert!(out.contains("/seg.ts?target="));
-    assert!(out.contains("\nseg_000001.ts"));
+    assert!(!output.contains(upstream));
+    assert!(output.contains("URI=\"proxy/"));
+    assert!(output.contains("/seg.ts?target="));
+    assert!(output.contains("\nseg_000001.ts"));
 }
 
 #[test]
 fn manifest_gives_same_file_name_targets_distinct_namespaces() {
-    let out = localize(
+    let output = localize(
         &policy(),
         "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nhttps://us1.vrcresolver.com/api/proxy/a/index.m3u8?x=1\n#EXT-X-STREAM-INF:BANDWIDTH=2\nhttps://us1.vrcresolver.com/api/proxy/b/index.m3u8?x=2\n",
     );
-    let locals: Vec<&str> = out
+    let locals: Vec<&str> = output
         .lines()
         .filter(|line| line.starts_with("proxy/"))
         .map(|line| &line[..line.find("/index.m3u8").unwrap_or(0)])
@@ -128,13 +129,13 @@ fn manifest_gives_same_file_name_targets_distinct_namespaces() {
 #[test]
 fn manifest_rewrites_urls_inside_xml_text() {
     let upstream = "https://eu1.vrcresolver.com/api/proxy/lazy-hls/wk_abc/seg_000001.m4s";
-    let out = localize(
+    let output = localize(
         &policy(),
         &format!("<MPD><Period><BaseURL>{upstream}</BaseURL></Period></MPD>"),
     );
-    assert!(!out.contains(upstream));
-    assert!(out.contains("<BaseURL>proxy/"));
-    assert!(out.contains("/seg_000001.m4s?target="));
+    assert!(!output.contains(upstream));
+    assert!(output.contains("<BaseURL>proxy/"));
+    assert!(output.contains("/seg_000001.m4s?target="));
 }
 
 #[test]
@@ -165,17 +166,18 @@ fn manifest_streams_a_large_playback_token_manifest() {
     }
     text.push_str("#EXT-X-ENDLIST\n");
     assert!(text.len() > 4 * 1024 * 1024);
-    let (out, localize_result) = stream_localize(text.as_bytes(), 16 * 1024, MAX_MANIFEST_BYTES);
+    let (output, localize_result) = stream_localize(text.as_bytes(), 16 * 1024, MAX_MANIFEST_BYTES);
     assert!(!localize_result.exceeded);
     assert!(localize_result.changed);
-    assert!(!out.contains("https://us1.vrcresolver.com"));
+    assert!(!output.contains("https://us1.vrcresolver.com"));
     assert_eq!(
-        out.lines()
+        output
+            .lines()
             .filter(|line| line.starts_with("proxy/"))
             .count(),
         5000
     );
-    assert!(out.ends_with("#EXT-X-ENDLIST"));
+    assert!(output.ends_with("#EXT-X-ENDLIST"));
 }
 
 #[test]

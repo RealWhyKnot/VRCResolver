@@ -85,7 +85,7 @@ async fn fallback_frame_carries_reason_and_retry_hint_and_is_logged() {
             .log()
             .contains("[mesh] fallback_native id=r1 reason=discovery_in_progress")
     );
-    assert_eq!(harness.out.text(), "");
+    assert_eq!(harness.output.text(), "");
 }
 
 #[tokio::test]
@@ -125,7 +125,7 @@ async fn malformed_frames_do_not_log_payloads() {
     let mut binary = vec![0xc1];
     binary.extend_from_slice(secret.as_bytes());
     harness.binary(&binary).await;
-    let output = format!("{}{}", harness.out.text(), harness.log());
+    let output = format!("{}{}", harness.output.text(), harness.log());
     assert!(output.contains("frame parse failed"));
     assert!(!output.contains(secret), "{output}");
     assert!(!output.contains("example.com/path"), "{output}");
@@ -138,7 +138,7 @@ async fn playback_quality_update_is_not_reported_as_unknown() {
     harness.json(r#"{"action":"playback_quality_update","correlation_id":"c1","delivered_height":1080,"resolved_height":1080}"#)
         .await;
 
-    assert_eq!(harness.out.text(), "");
+    assert_eq!(harness.output.text(), "");
     assert!(
         harness
             .log()
@@ -157,7 +157,7 @@ async fn playback_quality_update_with_missing_or_odd_fields_stays_quiet() {
     ] {
         let harness = Harness::new();
         harness.json(json).await;
-        assert_eq!(harness.out.text(), "", "{json}");
+        assert_eq!(harness.output.text(), "", "{json}");
     }
 }
 
@@ -334,9 +334,9 @@ async fn every_action_the_watchdog_receives_is_handled() {
     for (name, sample) in samples {
         let harness = Harness::v3(true);
         harness.json(sample.as_str().unwrap_or_default()).await;
-        let out = harness.log();
-        if out.contains("unknown action") || out.contains("parse failed") {
-            problems.push(format!("{name}: {}", out.trim()));
+        let output = harness.log();
+        if output.contains("unknown action") || output.contains("parse failed") {
+            problems.push(format!("{name}: {}", output.trim()));
         }
     }
     assert!(problems.is_empty(), "{problems:?}");
@@ -346,8 +346,8 @@ async fn every_action_the_watchdog_receives_is_handled() {
 async fn one_outage_with_ten_failed_attempts_prints_only_loss_and_recovery() {
     let harness = Harness::new();
     harness.client.inner.console_connected();
-    assert_eq!(harness.out.text(), "  Connected to the server.\n");
-    harness.out.0.lock().expect("capture lock").clear();
+    assert_eq!(harness.output.text(), "  Connected to the server.\n");
+    harness.output.0.lock().expect("capture lock").clear();
     harness
         .client
         .inner
@@ -366,7 +366,7 @@ async fn one_outage_with_ten_failed_attempts_prints_only_loss_and_recovery() {
     tokio::time::advance(Duration::from_secs(147)).await;
     harness.client.inner.console_connected();
     assert_eq!(
-        harness.out.text(),
+        harness.output.text(),
         "  Lost the connection to the server. Trying again...\n  Connected again after 2m 27s.\n"
     );
     let log = harness.log();
@@ -381,7 +381,7 @@ async fn one_outage_with_ten_failed_attempts_prints_only_loss_and_recovery() {
     }
     harness.client.inner.shutdown.send_replace(true);
     harness.client.inner.console_disconnected();
-    assert_eq!(harness.out.text().lines().count(), 2);
+    assert_eq!(harness.output.text().lines().count(), 2);
 }
 
 fn revocations(harness: &Harness) -> Arc<std::sync::Mutex<Vec<crate::mesh::client::Revocation>>> {

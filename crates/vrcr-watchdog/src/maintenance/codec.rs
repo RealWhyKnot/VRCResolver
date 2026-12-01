@@ -445,12 +445,12 @@ impl CodecEnv for SystemEnv {
         let stdout = child.stdout.take();
         let stderr = child.stderr.take();
         let run = async {
-            let (out, _) = tokio::join!(read_all(stdout), read_all(stderr));
+            let (standard_output, _) = tokio::join!(read_all(stdout), read_all(stderr));
             let _ = child.wait().await;
-            out
+            standard_output
         };
         match tokio::time::timeout(APPX_TIMEOUT, run).await {
-            Ok(out) => !out.trim().is_empty(),
+            Ok(standard_output) => !standard_output.trim().is_empty(),
             Err(_) => false,
         }
     }
@@ -477,18 +477,19 @@ impl CodecEnv for SystemEnv {
         let stdout = child.stdout.take();
         let stderr = child.stderr.take();
         let run = async {
-            let (out, err) = tokio::join!(read_all(stdout), read_all(stderr));
+            let (standard_output, err) = tokio::join!(read_all(stdout), read_all(stderr));
             let status = child.wait().await;
-            (out, err, status)
+            (standard_output, err, status)
         };
-        let Ok((out, err, status)) = tokio::time::timeout(PER_CODEC_TIMEOUT, run).await else {
+        let Ok((standard_output, err, status)) = tokio::time::timeout(PER_CODEC_TIMEOUT, run).await
+        else {
             return WingetResult::timed_out();
         };
         let code = status
             .ok()
             .and_then(|exit_status| exit_status.code())
             .unwrap_or(-1);
-        let output = truncate_bytes(format!("{out}\n{err}"), WINGET_OUTPUT_CAP);
+        let output = truncate_bytes(format!("{standard_output}\n{err}"), WINGET_OUTPUT_CAP);
         self.log.line(&format!(
             "[codec] winget {store_id} exit={code} out={}",
             sanitize_for_console(&output, 400)

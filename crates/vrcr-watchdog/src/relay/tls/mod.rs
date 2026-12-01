@@ -506,14 +506,14 @@ pub fn legacy_ports(paths: &ChildPaths) -> Vec<u16> {
 
 #[cfg(windows)]
 pub struct WindowsTlsHost {
-    exe: PathBuf,
+    executable: PathBuf,
 }
 
 #[cfg(windows)]
 impl WindowsTlsHost {
     pub fn current() -> io::Result<WindowsTlsHost> {
         Ok(WindowsTlsHost {
-            exe: std::env::current_exe()?,
+            executable: std::env::current_exe()?,
         })
     }
 }
@@ -545,7 +545,7 @@ impl TlsHost for WindowsTlsHost {
     }
 
     fn elevate(&self, args: &str) -> Elevated {
-        vrcr_shared::win::run_elevated(&self.exe, args, BOOTSTRAP_TIMEOUT)
+        vrcr_shared::win::run_elevated(&self.executable, args, BOOTSTRAP_TIMEOUT)
     }
 
     fn delete_legacy_binding(&self, port: u16) -> io::Result<()> {

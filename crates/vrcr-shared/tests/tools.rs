@@ -37,7 +37,7 @@ impl Dir {
         self.entries(|path| path.is_dir())
     }
     fn entries(&self, keep: impl Fn(&Path) -> bool) -> Vec<String> {
-        let mut out: Vec<String> = fs::read_dir(self.path())
+        let mut output: Vec<String> = fs::read_dir(self.path())
             .into_iter()
             .flatten()
             .flatten()
@@ -48,8 +48,8 @@ impl Dir {
                     .map(|text| text.to_string_lossy().into_owned())
             })
             .collect();
-        out.sort();
-        out
+        output.sort();
+        output
     }
     fn stales(&self) -> usize {
         self.files()

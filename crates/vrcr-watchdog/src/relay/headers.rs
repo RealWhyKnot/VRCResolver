@@ -38,15 +38,15 @@ pub fn should_drop_response_header(name: &str) -> bool {
 }
 
 pub fn forward_request_headers(source: &HeaderMap) -> HeaderMap {
-    let mut out = HeaderMap::new();
+    let mut output = HeaderMap::new();
     for (name, value) in source {
         if SKIPPED_REQUEST_HEADERS.contains(&name.as_str()) {
             continue;
         }
-        out.append(name.clone(), value.clone());
+        output.append(name.clone(), value.clone());
     }
-    out.insert(ACCEPT_ENCODING, HeaderValue::from_static("identity"));
-    out
+    output.insert(ACCEPT_ENCODING, HeaderValue::from_static("identity"));
+    output
 }
 
 pub(super) fn retain_playback_headers(headers: &mut HeaderMap) {
@@ -120,14 +120,14 @@ pub fn copy_response_headers(source: &HeaderMap, body_rewritten: bool) -> Copied
 }
 
 fn join_values(source: &HeaderMap, name: &HeaderName) -> Vec<u8> {
-    let mut out = Vec::new();
+    let mut output = Vec::new();
     for (index, header) in source.get_all(name).iter().enumerate() {
         if index > 0 {
-            out.extend_from_slice(b", ");
+            output.extend_from_slice(b", ");
         }
-        out.extend_from_slice(header.as_bytes());
+        output.extend_from_slice(header.as_bytes());
     }
-    out
+    output
 }
 
 pub fn first_header(source: &HeaderMap, name: &str) -> Option<String> {

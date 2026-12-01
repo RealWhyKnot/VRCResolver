@@ -95,7 +95,7 @@ struct Rig {
     wrapper: PathBuf,
     target: PathBuf,
     backup: PathBuf,
-    out: Capture,
+    output: Capture,
 }
 
 impl Rig {
@@ -114,12 +114,12 @@ impl Rig {
             tools,
             state,
             dir,
-            out: Capture::default(),
+            output: Capture::default(),
         }
     }
 
     fn console(&self) -> Console {
-        self.out.console()
+        self.output.console()
     }
 
     fn log_path(&self) -> PathBuf {

@@ -128,8 +128,8 @@ fn sanitize_scrubs_identity_paths_ips_and_tokens() {
 #[test]
 fn sanitize_leaves_short_user_names_alone() {
     let (post, _) = recording_post(200);
-    let out = Capture::default();
-    let console = Console::new(Box::new(out), Style::plain(), String::new);
+    let output = Capture::default();
+    let console = Console::new(Box::new(output), Style::plain(), String::new);
     let short = Machine {
         user_name: Some("al".to_owned()),
         user_profile: None,

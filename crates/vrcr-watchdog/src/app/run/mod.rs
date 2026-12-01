@@ -71,7 +71,7 @@ fn create_mutex(name: &str) -> Result<NamedMutex, CreateError> {
 fn install_dir() -> PathBuf {
     std::env::current_exe()
         .ok()
-        .and_then(|exe| exe.parent().map(Path::to_path_buf))
+        .and_then(|executable| executable.parent().map(Path::to_path_buf))
         .unwrap_or_else(|| PathBuf::from("."))
 }
 

@@ -9,9 +9,9 @@ use vrcr_shared::paths::AppPaths;
 
 pub mod flow;
 
-pub const WATCHDOG_EXE: &str = "vrcresolver.exe";
+pub const WATCHDOG_EXECUTABLE: &str = "vrcresolver.exe";
 pub const SHIPPED_FILES: [&str; 7] = [
-    WATCHDOG_EXE,
+    WATCHDOG_EXECUTABLE,
     "vrcresolver.Updater.exe",
     "vrcresolver.Updater.next.exe",
     "vrcresolver.Uninstaller.exe",
@@ -19,7 +19,7 @@ pub const SHIPPED_FILES: [&str; 7] = [
     MANIFEST_RELATIVE_PATH,
     "tools/yt-dlp.exe",
 ];
-pub const WATCHDOG_EXES: [&str; 2] = [WATCHDOG_EXE, "WKVRCProxy.exe"];
+pub const WATCHDOG_EXECUTABLES: [&str; 2] = [WATCHDOG_EXECUTABLE, "WKVRCProxy.exe"];
 pub const WATCHDOG_PROCESSES: [&str; 2] = ["vrcresolver", "WKVRCProxy"];
 pub const HOSTS_TIMEOUT: Duration = Duration::from_secs(10);
 pub const TLS_TIMEOUT: Duration = Duration::from_secs(30);
@@ -43,7 +43,7 @@ pub fn match_watchdog(image: Option<&Path>, install_dir: &Path) -> WatchdogMatch
         return WatchdogMatch::Uninspectable;
     };
     let actual = comparable(image);
-    if WATCHDOG_EXES
+    if WATCHDOG_EXECUTABLES
         .iter()
         .any(|name| comparable(&install_dir.join(name)) == actual)
     {
@@ -172,11 +172,15 @@ fn command_safe(path: &Path, what: &str) -> Result<String, String> {
     Ok(text)
 }
 
-pub fn self_delete_args(install_dir: &Path, exe: &Path, log: &Path) -> Result<String, String> {
+pub fn self_delete_args(
+    install_dir: &Path,
+    executable: &Path,
+    log: &Path,
+) -> Result<String, String> {
     let dir = command_safe(install_dir, "install dir")?;
-    let exe = command_safe(exe, "uninstaller path")?;
+    let executable = command_safe(executable, "uninstaller path")?;
     let log = command_safe(log, "temp dir")?;
     Ok(format!(
-        "/c (ping 127.0.0.1 -n 4 > nul) & (del /f /q \"{exe}\" & rmdir \"{dir}\") > \"{log}\" 2>&1"
+        "/c (ping 127.0.0.1 -n 4 > nul) & (del /f /q \"{executable}\" & rmdir \"{dir}\") > \"{log}\" 2>&1"
     ))
 }

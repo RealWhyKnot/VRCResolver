@@ -183,22 +183,22 @@ fn youtube_ids_are_found_in_the_usual_shapes() {
 #[test]
 fn rejected_and_failed_posts_are_warned_about() {
     let (post, _) = recording_post(429);
-    let (rejected, out) = reporter(true, post);
+    let (rejected, output) = reporter(true, post);
     let payload = rejected
         .build(&yt_request(), "Unknown", None)
         .unwrap_or_else(|| panic!("no payload"));
     rejected.send(&payload);
     assert!(
-        out.logs().contains("server rejected report: 429"),
+        output.logs().contains("server rejected report: 429"),
         "{}",
-        out.logs()
+        output.logs()
     );
     let failing: Post = Arc::new(|_: &ReportPayload| Err("dns failure".to_owned()));
-    let (failed, out) = reporter(true, failing);
+    let (failed, output) = reporter(true, failing);
     failed.send(&payload);
     assert!(
-        out.logs().contains("post failed: dns failure"),
+        output.logs().contains("post failed: dns failure"),
         "{}",
-        out.logs()
+        output.logs()
     );
 }

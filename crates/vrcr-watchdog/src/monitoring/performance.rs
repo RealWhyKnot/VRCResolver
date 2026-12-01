@@ -49,20 +49,20 @@ pub fn cpu_percent(
     })
 }
 
-fn push_spread(out: &mut String, key: &str, series: &mut Series) {
+fn push_spread(output: &mut String, key: &str, series: &mut Series) {
     if let Some(spread) = series.spread() {
         let _ = write!(
-            out,
+            output,
             " {key}=p50:{},p95:{},max:{},n:{}",
             spread.p50, spread.p95, spread.max, spread.count
         );
     }
 }
 
-fn push_usage(out: &mut String, usage: Option<&ProcessUsage>) {
+fn push_usage(output: &mut String, usage: Option<&ProcessUsage>) {
     if let Some(process_usage) = usage {
         let _ = write!(
-            out,
+            output,
             " ws_mib={} private_mib={} handles={}",
             mib(process_usage.working_set),
             mib(process_usage.private_bytes),

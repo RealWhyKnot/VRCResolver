@@ -76,7 +76,7 @@ fn origin_is_refused_for_anything_but_a_public_https_segment() {
 
 #[test]
 fn three_slow_segments_out_of_four_switch_the_video_to_direct() {
-    let (console, out) = capture_console();
+    let (console, output) = capture_console();
     let slow = watching("live1", &console);
     for total in [2600, 900, 2400] {
         assert!(!slow.observe(&segment("live1", total), &console));
@@ -90,7 +90,8 @@ fn three_slow_segments_out_of_four_switch_the_video_to_direct() {
         Some(ORIGIN.to_owned())
     );
     assert_eq!(
-        out.logs()
+        output
+            .logs()
             .matches("switching it to direct playback")
             .count(),
         1
@@ -100,18 +101,18 @@ fn three_slow_segments_out_of_four_switch_the_video_to_direct() {
 
 #[test]
 fn segments_that_keep_up_never_switch() {
-    let (console, out) = capture_console();
+    let (console, output) = capture_console();
     let slow = watching("live1", &console);
     for total in [1900, 2600, 1200, 2100, 800, 2700, 1500, 1999] {
         slow.observe(&segment("live1", total), &console);
     }
     assert_eq!(slow.direct_origin("live1", &proxied(ORIGIN)), None);
-    assert!(!out.logs().contains("direct playback"));
+    assert!(!output.logs().contains("direct playback"));
 }
 
 #[test]
 fn failed_segments_count_as_slow_but_player_hangups_do_not() {
-    let (console, _out) = capture_console();
+    let (console, _output) = capture_console();
     let slow = watching("live1", &console);
     for _ in 0..4 {
         let mut gone = segment("live1", 9000);
@@ -131,7 +132,7 @@ fn failed_segments_count_as_slow_but_player_hangups_do_not() {
 
 #[test]
 fn recorded_videos_and_unknown_videos_never_switch() {
-    let (console, _out) = capture_console();
+    let (console, _output) = capture_console();
     let slow = SlowStreams::default();
     slow.observe(&live_manifest("vod1", 6000, false), &console);
     for _ in 0..6 {
@@ -144,7 +145,7 @@ fn recorded_videos_and_unknown_videos_never_switch() {
 
 #[test]
 fn giving_up_on_direct_goes_back_through_the_server_until_it_is_slow_again() {
-    let (console, out) = capture_console();
+    let (console, output) = capture_console();
     let slow = watching("live1", &console);
     for _ in 0..3 {
         slow.observe(&segment("live1", 4000), &console);
@@ -154,7 +155,10 @@ fn giving_up_on_direct_goes_back_through_the_server_until_it_is_slow_again() {
     slow.give_up("live1", &console);
     assert_eq!(slow.direct_origin("live1", &proxied(ORIGIN)), None);
     assert_eq!(
-        out.logs().matches("going back through the server").count(),
+        output
+            .logs()
+            .matches("going back through the server")
+            .count(),
         1
     );
     for _ in 0..2 {
@@ -167,7 +171,7 @@ fn giving_up_on_direct_goes_back_through_the_server_until_it_is_slow_again() {
 
 #[test]
 fn a_direct_video_that_is_slow_too_goes_back_through_the_server() {
-    let (console, out) = capture_console();
+    let (console, output) = capture_console();
     let slow = watching("live1", &console);
     for _ in 0..3 {
         slow.observe(&segment("live1", 4000), &console);
@@ -178,5 +182,5 @@ fn a_direct_video_that_is_slow_too_goes_back_through_the_server() {
         slow.observe(&segment("live1", total), &console);
     }
     assert_eq!(slow.direct_origin("live1", &proxied(ORIGIN)), None);
-    assert_eq!(out.logs().matches("is slow too").count(), 1);
+    assert_eq!(output.logs().matches("is slow too").count(), 1);
 }
