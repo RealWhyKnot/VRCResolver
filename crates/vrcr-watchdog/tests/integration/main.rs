@@ -4,6 +4,7 @@ mod common;
 mod app;
 mod diagnostics;
 mod emitted;
+mod health_gate;
 mod hosts;
 mod ipc_server;
 mod local;

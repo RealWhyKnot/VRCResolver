@@ -39,7 +39,7 @@ use crate::monitoring::heartbeat::{self, Heartbeat};
 use crate::monitoring::perf::{self, PerfReporter, Phases, SystemInfo};
 use crate::monitoring::vrchat::{self, VrchatProcesses};
 use crate::monitoring::vrclog::{MonitorDeps, RelayWedge, SetupPass, SetupProbe, VrcLogMonitor};
-use crate::og_hint::{self, OgFallbackHint};
+use crate::og_hint::OgFallbackHint;
 use crate::relay::server::RelayDeps;
 use crate::relay::tls::{self, ChildPaths, RelayTls, WindowsTlsHost};
 use crate::relay::upstream::{self, ReqwestUpstream, Upstream};

@@ -37,21 +37,34 @@ pub fn route_failure_handler(
                 .map(|origin| origin.source_url)
         });
         let source = source.as_deref().unwrap_or(&failure.target_url);
-        let (evicted, lease) = crate::og_hint::arm(Some(&cache), Some(&hint), source);
+        let transient = TRANSIENT_REASONS.contains(&failure.reason.as_str());
+        let (evicted, lease) = if transient {
+            (
+                cache.evict_by_url(source),
+                hint.record_gateway_failure(source),
+            )
+        } else {
+            crate::og_hint::arm(Some(&cache), Some(&hint), source)
+        };
         let evicted = evicted + cache.evict_by_url(&failure.target_url);
+        let next = if transient && lease.is_none() {
+            "retry".to_owned()
+        } else {
+            crate::og_hint::lease_label(lease)
+        };
         ux.log_write(
             vrcr_shared::console::Component::Relay,
             &format!(
-                "relay route failed host={} reason={} evicted={evicted} og_hint={}",
+                "relay route failed host={} reason={} evicted={evicted} og_hint={next}",
                 vrcr_shared::logutil::bare_host(source),
                 failure.reason,
-                crate::og_hint::lease_label(lease)
             ),
         );
     })
 }
 
 pub const TERMINAL_STATUSES: [u16; 7] = [401, 403, 404, 410, 502, 503, 504];
+pub const TRANSIENT_REASONS: [&str; 4] = ["http_502", "http_503", "http_504", "upstream_timeout"];
 pub const MAX_FAILED_PLAYS: usize = 128;
 
 pub fn terminal_failure(sample: &crate::relay::hitch::TimingSample) -> Option<String> {

@@ -97,35 +97,12 @@ impl App {
             .first_party(mesh.first_party())
             .native_fallback(mesh.native_fallback())
             .build();
-        mesh.on_revocation({
-            let emitted = std::sync::Arc::clone(&emitted);
-            let cache = std::sync::Arc::clone(&cache);
-            let og_hint = std::sync::Arc::clone(&og_hint);
-            let ux = self.ux.clone();
-            move |revocation| {
-                let Some(origin) = emitted.origin_for_revocation(
-                    &revocation.request_id,
-                    revocation.correlation_id.as_deref(),
-                    revocation.url.as_deref(),
-                ) else {
-                    return;
-                };
-                let (evicted, lease) =
-                    og_hint::arm(Some(&cache), Some(&og_hint), &origin.source_url);
-                ux.log_write(
-                    Component::Mesh,
-                    &format!(
-                        "server withdrew a resolved link host={} reason={} evicted={evicted} og_hint={}",
-                        vrcr_shared::logutil::bare_host(&origin.source_url),
-                        vrcr_shared::logutil::sanitize_for_console(
-                            revocation.reason.as_deref().unwrap_or("?"),
-                            32
-                        ),
-                        og_hint::lease_label(lease)
-                    ),
-                );
-            }
-        });
+        mesh.on_revocation(crate::mesh::revocation::handler(
+            std::sync::Arc::clone(&cache),
+            std::sync::Arc::clone(&og_hint),
+            std::sync::Arc::clone(&emitted),
+            self.ux.clone(),
+        ));
         put(
             &self.parts.ipc,
             vec![ipc.serve(wire::PIPE_NAME), ipc.serve(legacy::PIPE_NAME)],

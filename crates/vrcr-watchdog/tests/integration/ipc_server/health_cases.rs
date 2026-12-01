@@ -152,6 +152,37 @@ async fn open_health_gate_lets_only_the_og_blocked_url_through() {
 }
 
 #[tokio::test]
+async fn half_open_after_failed_plays_lets_other_videos_through() {
+    let clock = ManualClock::at(SystemTime::now());
+    let gate = Arc::new(HealthGate::new(
+        health::DEFAULT_COOLDOWN,
+        health::DEFAULT_VERDICT_TIMEOUT,
+        clock.now(),
+    ));
+    for failed in [
+        "https://www.youtube.com/watch?v=aaaaaaaaaaa",
+        "https://www.youtube.com/watch?v=bbbbbbbbbbb",
+        "https://www.youtube.com/watch?v=ccccccccccc",
+    ] {
+        gate.record_playback_failure(failed);
+    }
+    clock.advance(health::DEFAULT_COOLDOWN + Duration::from_secs(1));
+    let mesh = FakeMesh::connected(vec![resolved_step(), resolved_step()]);
+    let ipc = Ipc::builder(std::sync::Arc::clone(&mesh), Ux::sink(), Log::disabled())
+        .health(std::sync::Arc::clone(&gate))
+        .build();
+    let probe = "{\"action\":\"resolve\",\"id\":\"p1\",\"url\":\"https://www.youtube.com/watch?v=aaaaaaaaaaa\",\"player\":\"avpro\"}";
+    assert_eq!(ask(&ipc, probe).await["url"], MESH_MEDIA);
+    assert!(gate.awaiting_probe_verdict("https://www.youtube.com/watch?v=aaaaaaaaaaa"));
+    let v = ask(&ipc, UNITY_720).await;
+    assert_eq!(v["action"], action::RESOLVED);
+    assert_eq!(v["url"], MESH_MEDIA);
+    assert_eq!(mesh.resolves().len(), 2);
+    assert!(!gate.awaiting_probe_verdict(URL));
+    assert!(gate.awaiting_probe_verdict("https://www.youtube.com/watch?v=aaaaaaaaaaa"));
+}
+
+#[tokio::test]
 async fn probe_request_skips_the_cache() {
     let clock = ManualClock::at(SystemTime::now());
     let gate = open_gate(clock.now());
@@ -165,8 +196,8 @@ async fn probe_request_skips_the_cache() {
     let v = ask(&ipc, UNITY_720).await;
     assert_eq!(v["action"], action::FALLBACK_NATIVE);
     assert_eq!(mesh.resolves().len(), 1);
-    assert!(!gate.awaiting_probe_verdict());
-    assert!(!gate.should_short_circuit(true).0);
+    assert!(!gate.awaiting_probe_verdict(URL));
+    assert!(!gate.should_short_circuit(true, URL).0);
 }
 
 #[tokio::test]
@@ -183,7 +214,7 @@ async fn resolved_probe_comes_from_the_mesh_and_waits_for_playback() {
     let v = ask(&ipc, UNITY_720).await;
     assert_eq!(v["url"], MESH_MEDIA);
     assert_eq!(mesh.resolves().len(), 1);
-    assert!(gate.awaiting_probe_verdict());
+    assert!(gate.awaiting_probe_verdict(URL));
     assert_eq!(gate.record_playback_confirmed(), Transition::Closed);
 }
 
@@ -254,7 +285,7 @@ async fn deadline_outcomes_open_the_gate_only_for_a_full_window() {
             );
         }
         assert_eq!(
-            gate.should_short_circuit(true).0,
+            gate.should_short_circuit(true, URL).0,
             expect_open,
             "{wrapper_ms} {server_answers}"
         );
@@ -274,5 +305,5 @@ async fn hung_mesh_hits_the_default_window_without_opening_the_gate() {
     for _ in 1..health::OPEN_THRESHOLD {
         ask(&ipc, UNITY_720).await;
     }
-    assert!(!gate.should_short_circuit(true).0);
+    assert!(!gate.should_short_circuit(true, URL).0);
 }

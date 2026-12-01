@@ -189,6 +189,20 @@ impl EmittedUrls {
             .map(|e| e.origin.clone())
     }
 
+    pub fn emitted_at(&self, id: &str) -> Option<SystemTime> {
+        let id = id.trim();
+        if id.is_empty() {
+            return None;
+        }
+        let now = (self.now)();
+        let state = self.state();
+        let live = || state.ids.iter().rev().filter(|e| !expired(e.at, now));
+        live()
+            .find(|e| e.request_id == id)
+            .or_else(|| live().find(|e| e.origin.correlation_id.as_deref() == Some(id)))
+            .map(|e| e.at)
+    }
+
     pub fn origin_by_url(&self, emitted: &str) -> Option<Origin> {
         let key = emitted.trim();
         if key.is_empty() {

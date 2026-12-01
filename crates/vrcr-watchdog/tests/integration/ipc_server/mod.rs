@@ -226,10 +226,13 @@ fn open_gate(now: vrcr_watchdog::clock::Now) -> Arc<HealthGate> {
         now,
     );
     for _ in 0..health::OPEN_THRESHOLD {
-        g.record_resolve_outcome(vrcr_watchdog::health::ResolveOutcome {
-            healthy: false,
-            resolved: false,
-        });
+        g.record_resolve_outcome(
+            URL,
+            vrcr_watchdog::health::ResolveOutcome {
+                healthy: false,
+                resolved: false,
+            },
+        );
     }
     Arc::new(g)
 }

@@ -424,11 +424,16 @@ fn load_failures_are_only_blamed_when_sound_output_works() {
                 "uSpeak: SetInputDevice 0 (0 total, index out of range) 'No device available'\n",
             );
         }
-        for _ in 0..health::OPEN_THRESHOLD {
-            rig.store(PLAYBACK);
+        rig.store(PLAYBACK);
+        for n in 0..health::OPEN_THRESHOLD {
+            let playback = if n == 0 {
+                PLAYBACK.to_owned()
+            } else {
+                format!("{PLAYBACK}{n}")
+            };
             rig.feed(
                 &mut monitor,
-                &format!("[AVProVideo] Opening {PLAYBACK}\n[AVProVideo] Error: Loading failed\n"),
+                &format!("[AVProVideo] Opening {playback}\n[AVProVideo] Error: Loading failed\n"),
             );
         }
         let label = format!("{no_devices} {state:?}");

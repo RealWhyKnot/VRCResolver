@@ -165,7 +165,7 @@ impl Rig {
     fn gate_open(&self) -> bool {
         self.gate
             .as_ref()
-            .is_some_and(|g| g.should_short_circuit(false).0)
+            .is_some_and(|g| g.should_short_circuit(false, SOURCE).0)
     }
 
     fn store(&self, playback: &str) {
@@ -268,6 +268,7 @@ mod logs_cases;
 mod performance_cases;
 
 mod playback_cases;
+mod recovery_cases;
 mod setup_hint_cases;
 mod startup_cases;
 mod untrusted_url_cases;

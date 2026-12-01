@@ -18,6 +18,9 @@ pub const STRIKE_MEMORY: Duration = Duration::from_secs(2 * 60 * 60);
 pub const OG_BLOCKED_TTL: Duration = Duration::from_secs(30 * 60);
 pub const UNITY_ROUTE_TTL: Duration = Duration::from_secs(30 * 60);
 pub const MAX_ENTRIES: usize = 512;
+pub const TRANSIENT_RETRIES: usize = 2;
+pub const TRANSIENT_MEMORY: Duration = Duration::from_secs(10 * 60);
+pub const TRANSIENT_EXCUSE: Duration = Duration::from_secs(60);
 
 pub struct OgFallbackHint {
     now: Now,
@@ -49,6 +52,12 @@ struct UnityRouteKey {
     format: Option<String>,
 }
 
+struct Transient {
+    count: usize,
+    last: SystemTime,
+    excuse_until: Option<SystemTime>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Rejection {
     TryUnity,
@@ -62,6 +71,8 @@ struct State {
     unity_routes: HashMap<UnityRouteKey, SystemTime>,
     unity_served: HashMap<String, UnityServed>,
     unity_asks: HashMap<String, UnityAsk>,
+    transient: HashMap<String, Transient>,
+    confirmed: HashMap<String, SystemTime>,
 }
 
 impl Default for OgFallbackHint {
@@ -95,9 +106,53 @@ impl OgFallbackHint {
         let key = key(source_url)?;
         let now = (self.now)();
         let mut st = self.state();
+        if st.take_excuse(&key, now) {
+            return None;
+        }
         let lease = st.record_strike(key, now);
         drop(st);
         Some(lease)
+    }
+
+    pub fn record_gateway_failure(&self, source_url: &str) -> Option<Duration> {
+        self.record_transient(source_url, true)
+    }
+
+    pub fn record_mid_play_failure(&self, source_url: &str) -> Option<Duration> {
+        self.record_transient(source_url, false)
+    }
+
+    fn record_transient(&self, source_url: &str, excuse_echo: bool) -> Option<Duration> {
+        let key = key(source_url)?;
+        let now = (self.now)();
+        let mut st = self.state();
+        let transient = st.transient.entry(key.clone()).or_insert(Transient {
+            count: 0,
+            last: now,
+            excuse_until: None,
+        });
+        if elapsed(transient.last, now) >= TRANSIENT_MEMORY {
+            transient.count = 0;
+        }
+        transient.count += 1;
+        transient.last = now;
+        if transient.count <= TRANSIENT_RETRIES {
+            transient.excuse_until = excuse_echo.then(|| now + TRANSIENT_EXCUSE);
+            prune(&mut st, now);
+            return None;
+        }
+        let lease = st.record_strike(key, now);
+        drop(st);
+        Some(lease)
+    }
+
+    pub fn played_since(&self, source_url: &str, since: SystemTime) -> bool {
+        key(source_url).is_some_and(|key| {
+            self.state()
+                .confirmed
+                .get(&key)
+                .is_some_and(|at| *at >= since)
+        })
     }
 
     pub fn should_prefer_og(&self, source_url: &str) -> bool {
@@ -124,6 +179,8 @@ impl OgFallbackHint {
         let now = (self.now)();
         let mut st = self.state();
         st.blocked_until.remove(&key);
+        st.confirmed.insert(key.clone(), now);
+        prune(&mut st, now);
         st.entries.remove(&key).is_some_and(|e| e.until > now)
     }
 
@@ -352,6 +409,13 @@ impl OgFallbackHint {
 }
 
 impl State {
+    fn take_excuse(&mut self, key: &str, now: SystemTime) -> bool {
+        self.transient
+            .get_mut(key)
+            .and_then(|transient| transient.excuse_until.take())
+            .is_some_and(|until| until > now)
+    }
+
     fn record_strike(&mut self, key: String, now: SystemTime) -> Duration {
         let entry = self.entries.entry(key).or_insert(Entry {
             until: now,
@@ -402,6 +466,12 @@ fn keep_newest<K: Clone + Eq + std::hash::Hash, V>(
 
 fn prune(st: &mut State, now: SystemTime) {
     st.blocked_until.retain(|_, until| *until > now);
+    st.transient
+        .retain(|_, transient| elapsed(transient.last, now) < TRANSIENT_MEMORY);
+    keep_newest(&mut st.transient, |transient| transient.last);
+    st.confirmed
+        .retain(|_, at| elapsed(*at, now) < STRIKE_MEMORY);
+    keep_newest(&mut st.confirmed, |at| *at);
     st.unity_routes.retain(|_, until| *until > now);
     keep_newest(&mut st.unity_routes, |until| *until);
     st.unity_served.retain(|_, served| served.until > now);

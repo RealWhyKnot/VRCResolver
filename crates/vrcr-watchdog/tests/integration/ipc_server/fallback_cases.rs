@@ -72,6 +72,61 @@ async fn a_cached_answer_is_never_served_while_the_failure_hint_is_active() {
     assert_eq!(mesh.resolves().len(), 0);
 }
 
+fn relay_failure(reason: &str) -> vrcr_watchdog::relay::retry::RouteFailure {
+    vrcr_watchdog::relay::retry::RouteFailure {
+        source_url: Some(URL.to_owned()),
+        target_url: CACHED_MEDIA.to_owned(),
+        reason: reason.to_owned(),
+    }
+}
+
+#[tokio::test]
+async fn a_relay_gateway_error_retries_through_the_mesh_instead_of_native() {
+    for status in ["http_502", "http_503", "http_504", "upstream_timeout"] {
+        let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+        let cache = seeded_cache(&dir);
+        let hint = Arc::new(OgFallbackHint::default());
+        let failed = vrcr_watchdog::relay::retry::route_failure_handler(
+            Arc::clone(&cache),
+            Arc::clone(&hint),
+            Arc::new(EmittedUrls::default()),
+            Ux::sink(),
+        );
+        failed(&relay_failure(status));
+        let mesh = FakeMesh::connected(vec![resolved_step()]);
+        let ipc = Ipc::builder(std::sync::Arc::clone(&mesh), Ux::sink(), Log::disabled())
+            .cache(std::sync::Arc::clone(&cache))
+            .og_hint(hint)
+            .build();
+        let v = ask(&ipc, UNITY_720).await;
+        assert_eq!(v["action"], action::RESOLVED, "{status}");
+        assert_eq!(v["url"], MESH_MEDIA, "{status}");
+        assert_eq!(mesh.resolves().len(), 1, "{status}");
+    }
+}
+
+#[tokio::test]
+async fn a_relay_refusal_still_sends_the_next_resolve_to_native() {
+    let dir = TempDir::new().unwrap_or_else(|e| panic!("{e}"));
+    let cache = seeded_cache(&dir);
+    let hint = Arc::new(OgFallbackHint::default());
+    let failed = vrcr_watchdog::relay::retry::route_failure_handler(
+        Arc::clone(&cache),
+        Arc::clone(&hint),
+        Arc::new(EmittedUrls::default()),
+        Ux::sink(),
+    );
+    failed(&relay_failure("http_403"));
+    let mesh = FakeMesh::connected(vec![resolved_step()]);
+    let ipc = Ipc::builder(std::sync::Arc::clone(&mesh), Ux::sink(), Log::disabled())
+        .cache(std::sync::Arc::clone(&cache))
+        .og_hint(hint)
+        .build();
+    let v = ask(&ipc, UNITY_720).await;
+    assert_eq!(reason(&v), og_reason::PRIOR_LOAD_FAILURE);
+    assert_eq!(mesh.resolves().len(), 0);
+}
+
 #[tokio::test]
 async fn first_party_playback_urls_pass_through_and_are_remembered() {
     let emitted = Arc::new(EmittedUrls::default());
@@ -158,7 +213,7 @@ async fn an_og_blocked_source_is_resolved_even_while_the_gate_is_paused() {
         og_reason::RESOLVER_UNHEALTHY
     );
     assert_eq!(mesh.resolves().len(), 1);
-    assert!(gate.should_short_circuit(true).0);
+    assert!(gate.should_short_circuit(true, URL).0);
 }
 
 #[tokio::test]

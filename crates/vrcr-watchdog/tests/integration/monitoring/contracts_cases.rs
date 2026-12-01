@@ -86,7 +86,7 @@ fn repeated_failures_on_our_urls_open_the_gate() {
     m.mark_playback_failure("https://node1.whyknot.dev/api/proxy/manifest.m3u8?q=c");
     assert!(r.gate_open());
     assert!(r.out.logs().contains(
-        "resolver paused -- 3 playbacks failed in a row; VRChat's own resolver takes over while things recover"
+        "resolver paused -- 3 different videos failed to play; VRChat's own resolver takes over while things recover"
     ));
 
     let r = Rig::new().with_gate();
@@ -109,11 +109,11 @@ fn observed_resolution_resets_the_streak_but_engine_selection_does_not() {
     ] {
         let r = Rig::new().with_gate();
         let mut m = r.monitor();
-        m.mark_playback_failure(PLAYBACK);
-        m.mark_playback_failure(PLAYBACK);
+        m.mark_playback_failure(&format!("{PLAYBACK}1"));
+        m.mark_playback_failure(&format!("{PLAYBACK}2"));
         r.feed(&mut m, &format!("[AVProVideo] Opening {PLAYBACK}\n{line}"));
-        m.mark_playback_failure(PLAYBACK);
-        m.mark_playback_failure(PLAYBACK);
+        m.mark_playback_failure(&format!("{PLAYBACK}3"));
+        m.mark_playback_failure(&format!("{PLAYBACK}4"));
         assert_eq!(r.gate_open(), opens_gate, "{line}");
     }
 }
