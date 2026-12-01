@@ -172,7 +172,9 @@ impl VrcLogMonitor {
                 return true;
             }
             let (next, delivery) = if let Some(hint) = &self.deps.og_hint {
-                let Some((next, delivery)) = hint.record_player_rejection(&source, Some(url))
+                let request_id = self.origin(url).and_then(|origin| origin.correlation_id);
+                let Some((next, delivery)) =
+                    hint.record_player_rejection(&source, Some(url), request_id.as_deref())
                 else {
                     return true;
                 };

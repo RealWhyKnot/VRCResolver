@@ -54,6 +54,7 @@ struct UnityRouteKey {
 
 struct RequestRoute {
     at: SystemTime,
+    player: Player,
     route: UnityRouteKey,
 }
 
@@ -220,7 +221,7 @@ impl OgFallbackHint {
     }
 
     pub fn record_non_avpro_rejection(&self, source_url: &str) -> Rejection {
-        self.record_player_rejection(source_url, Some(source_url))
+        self.record_player_rejection(source_url, Some(source_url), None)
             .map_or(Rejection::TryUnity, |(next, _)| next)
     }
 
@@ -255,6 +256,7 @@ impl OgFallbackHint {
         &self,
         source_url: &str,
         observed_url: Option<&str>,
+        request_id: Option<&str>,
     ) -> Option<(Rejection, Option<ServedDelivery>)> {
         let Some(key) = key(source_url) else {
             return Some((Rejection::Native(None), None));
@@ -284,13 +286,16 @@ impl OgFallbackHint {
                 return Some((Rejection::Native(Some(lease)), delivery));
             }
         }
-        let ask = st.unity_asks.get(&key).filter(|ask| ask_is_live(ask, now));
-        if ask.is_some_and(|ask| ask.player != Player::AvPro) {
+        let asked = st.rejected_ask(&key, request_id, now);
+        if asked
+            .as_ref()
+            .is_some_and(|(player, _)| *player != Player::AvPro)
+        {
             return Some((Rejection::Native(None), None));
         }
         let route = UnityRouteKey {
             source: key,
-            format: ask.and_then(|ask| ask.format.clone()),
+            format: asked.and_then(|(_, format)| format),
         };
         let until = st.unity_routes.entry(route).or_insert(now);
         if *until <= now {
@@ -345,6 +350,7 @@ impl OgFallbackHint {
                 request_id.to_owned(),
                 RequestRoute {
                     at: now,
+                    player,
                     route: UnityRouteKey {
                         source: key.clone(),
                         format: format.clone(),
@@ -442,6 +448,24 @@ impl OgFallbackHint {
 }
 
 impl State {
+    fn rejected_ask(
+        &self,
+        key: &str,
+        request_id: Option<&str>,
+        now: SystemTime,
+    ) -> Option<(Player, Option<String>)> {
+        let by_request = request_id
+            .and_then(|id| self.request_routes.get(id))
+            .filter(|asked| asked.route.source == key && elapsed(asked.at, now) < UNITY_ROUTE_TTL)
+            .map(|asked| (asked.player, asked.route.format.clone()));
+        by_request.or_else(|| {
+            self.unity_asks
+                .get(key)
+                .filter(|ask| ask_is_live(ask, now))
+                .map(|ask| (ask.player, ask.format.clone()))
+        })
+    }
+
     fn take_excuse(&mut self, key: &str, now: SystemTime) -> bool {
         self.transient
             .get_mut(key)
