@@ -3,6 +3,7 @@ use std::sync::RwLock;
 
 use proptest::prelude::*;
 use vrcr_shared::first_party::FirstPartyPolicy;
+use vrcr_watchdog::emitted::EmittedUrls;
 use vrcr_watchdog::monitoring::vrclog::{MonitorDeps, VrcLogMonitor};
 use vrcr_watchdog::og_hint::UNITY_ROUTE_TTL;
 use vrcr_watchdog::stats::Stats;
@@ -26,7 +27,7 @@ pub(super) fn player_error(url: &str) -> String {
     format!("2026.11.24 19:04:06 Warning    -  [ACO_Bgm] error PlayerError {url}\n")
 }
 
-fn avpro_opening(url: &str) -> String {
+pub(super) fn avpro_opening(url: &str) -> String {
     format!(
         "2026.11.24 19:04:00 Debug      -  [AVProVideo] Opening {url} (offset 0) with API MediaFoundation\n"
     )
@@ -44,15 +45,27 @@ pub(super) struct Rig {
 
 impl Rig {
     pub(super) fn new() -> Rig {
+        Rig::build(false)
+    }
+
+    pub(super) fn with_emitted() -> Rig {
+        Rig::build(true)
+    }
+
+    fn build(remember_emitted: bool) -> Rig {
         let clock = ManualClock::at(SystemTime::now());
         let hint = Arc::new(OgFallbackHint::new(clock.now()));
         let stats = Arc::new(Stats::new(SystemTime::now()));
         let capture = crate::common::mesh::Capture::default();
         let mesh = FakeMesh::always(resolved_step());
-        let ipc = Ipc::builder(Arc::clone(&mesh), capture.ux(), Log::disabled())
+        let emitted = remember_emitted.then(|| Arc::new(EmittedUrls::new(clock.now())));
+        let mut builder = Ipc::builder(Arc::clone(&mesh), capture.ux(), Log::disabled())
             .og_hint(Arc::clone(&hint))
-            .stats(Arc::clone(&stats))
-            .build();
+            .stats(Arc::clone(&stats));
+        if let Some(emitted) = &emitted {
+            builder = builder.emitted(Arc::clone(emitted));
+        }
+        let ipc = builder.build();
         let dir = TempDir::new().expect("VRChat log directory");
         let mut deps = MonitorDeps::new(
             Arc::<FakeMesh>::clone(&mesh),
@@ -62,6 +75,7 @@ impl Rig {
         );
         deps.og_hint = Some(Arc::clone(&hint));
         deps.stats = Some(stats);
+        deps.emitted = emitted;
         let monitor = VrcLogMonitor::new(deps, dir.path().join("VRChat"));
         Rig {
             clock,

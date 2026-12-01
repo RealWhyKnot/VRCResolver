@@ -52,6 +52,11 @@ struct UnityRouteKey {
     format: Option<String>,
 }
 
+struct RequestRoute {
+    at: SystemTime,
+    route: UnityRouteKey,
+}
+
 struct Transient {
     count: usize,
     last: SystemTime,
@@ -71,6 +76,7 @@ struct State {
     unity_routes: HashMap<UnityRouteKey, SystemTime>,
     unity_served: HashMap<String, UnityServed>,
     unity_asks: HashMap<String, UnityAsk>,
+    request_routes: HashMap<String, RequestRoute>,
     transient: HashMap<String, Transient>,
     confirmed: HashMap<String, SystemTime>,
 }
@@ -321,35 +327,61 @@ impl OgFallbackHint {
             .is_some_and(|until| *until > now)
     }
 
-    pub fn note_request(&self, source_url: &str, player: Player, format_arg: Option<&str>) {
+    pub fn note_request(
+        &self,
+        source_url: &str,
+        player: Player,
+        format_arg: Option<&str>,
+        request_id: &str,
+    ) {
         let Some(key) = key(source_url) else {
             return;
         };
         let now = (self.now)();
+        let format = format_arg.map(str::to_owned);
         let mut st = self.state();
+        if !request_id.is_empty() {
+            st.request_routes.insert(
+                request_id.to_owned(),
+                RequestRoute {
+                    at: now,
+                    route: UnityRouteKey {
+                        source: key.clone(),
+                        format: format.clone(),
+                    },
+                },
+            );
+        }
         st.unity_asks.insert(
             key,
             UnityAsk {
                 at: now,
                 player,
-                format: format_arg.map(str::to_owned),
+                format,
             },
         );
         prune(&mut st, now);
         drop(st);
     }
 
-    pub fn clear_unity_route(&self, source_url: &str) -> bool {
+    pub fn clear_unity_route(&self, source_url: &str, request_id: Option<&str>) -> bool {
         let Some(key) = key(source_url) else {
             return false;
         };
         let now = (self.now)();
         let mut st = self.state();
+        let format = request_id
+            .and_then(|id| st.request_routes.get(id))
+            .filter(|asked| asked.route.source == key)
+            .and_then(|asked| asked.route.format.clone());
+        let route = UnityRouteKey {
+            source: key,
+            format,
+        };
         let cleared = st
             .unity_routes
-            .iter()
-            .any(|(route, until)| route.source == key && *until > now);
-        st.unity_routes.retain(|route, _| route.source != key);
+            .remove(&route)
+            .is_some_and(|until| until > now);
         drop(st);
         cleared
     }
@@ -360,6 +392,7 @@ impl OgFallbackHint {
         st.unity_routes.clear();
         st.unity_served.clear();
         st.unity_asks.clear();
+        st.request_routes.clear();
         drop(st);
         routes
     }
@@ -478,6 +511,9 @@ fn prune(st: &mut State, now: SystemTime) {
     keep_newest(&mut st.unity_served, |served| served.until);
     st.unity_asks.retain(|_, ask| ask_is_live(ask, now));
     keep_newest(&mut st.unity_asks, |ask| ask.at);
+    st.request_routes
+        .retain(|_, asked| elapsed(asked.at, now) < UNITY_ROUTE_TTL);
+    keep_newest(&mut st.request_routes, |asked| asked.at);
     if st.entries.len() <= MAX_ENTRIES {
         return;
     }
