@@ -257,3 +257,14 @@ fn a_rejection_for_a_unity_served_source_goes_native_without_a_detour() {
         og_hint::Rejection::Native(Some(MINS(5)))
     );
 }
+
+#[test]
+fn a_mid_play_failure_keeps_the_gateway_failure_excuse() {
+    let clock = ManualClock::utc(T_2026_05_22);
+    let fallback_hint = hint(&clock);
+    assert_eq!(fallback_hint.record_gateway_failure(ABC), None);
+    assert_eq!(fallback_hint.record_mid_play_failure(ABC), None);
+    assert_eq!(fallback_hint.record_load_failure(ABC), None);
+    assert!(!fallback_hint.should_prefer_og(ABC));
+    assert_eq!(fallback_hint.record_load_failure(ABC), Some(MINS(5)));
+}

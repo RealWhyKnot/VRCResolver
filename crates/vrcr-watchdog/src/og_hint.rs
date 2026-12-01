@@ -146,7 +146,9 @@ impl OgFallbackHint {
         transient.count += 1;
         transient.last = now;
         if transient.count <= TRANSIENT_RETRIES {
-            transient.excuse_until = excuse_echo.then(|| now + TRANSIENT_EXCUSE);
+            if excuse_echo {
+                transient.excuse_until = Some(now + TRANSIENT_EXCUSE);
+            }
             prune(&mut st, now);
             return None;
         }
