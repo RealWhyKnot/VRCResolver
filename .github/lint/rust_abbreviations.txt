@@ -47,6 +47,7 @@ dep
 deps
 desc
 dest
+dev
 doe
 doy
 dst

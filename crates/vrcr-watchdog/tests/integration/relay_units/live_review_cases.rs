@@ -197,7 +197,7 @@ fn live_trim_notices_and_slow_hitches_are_bounded_per_stream() {
     let detector = HitchDetector::new();
     let (console, output) = capture_console();
     let log = Log::disabled();
-    log.set_dev_console(true);
+    log.set_development_console(true);
     let mut timing = sample(
         "GET",
         "/play/stream/index.m3u8",

@@ -304,7 +304,7 @@ fn banner_keeps_build_details_in_the_log() {
         channel: None,
         sha: "abc123",
         build_time: "now",
-        dev: true,
+        development: true,
         paths: &[("logs", "secret-path".to_owned())],
     });
     assert_eq!(

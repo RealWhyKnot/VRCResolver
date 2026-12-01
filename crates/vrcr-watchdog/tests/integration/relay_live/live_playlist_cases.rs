@@ -105,7 +105,7 @@ async fn large_live_playlist_is_trimmed_before_localizing_and_segments_still_rel
     let origin = Arc::new(LivePlaylist::new());
     let output = Capture::default();
     let (dependencies, stats, _) = dependencies(Arc::<LivePlaylist>::clone(&origin), &output);
-    dependencies.log.set_dev_console(true);
+    dependencies.log.set_development_console(true);
     stats.performance.enable();
     let server = RelayServer::start(RelayConfig::http(0), dependencies)
         .await
@@ -170,7 +170,7 @@ async fn live_fifty_reloads_log_one_quiet_trim_and_old_segments_survive_window_a
     let origin = Arc::new(LivePlaylist::new());
     let output = Capture::default();
     let (dependencies, _, _) = dependencies(Arc::<LivePlaylist>::clone(&origin), &output);
-    dependencies.log.set_dev_console(true);
+    dependencies.log.set_development_console(true);
     let server = RelayServer::start(RelayConfig::http(0), dependencies)
         .await
         .expect("relay");

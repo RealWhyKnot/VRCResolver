@@ -21,7 +21,7 @@ fn main() {
         channel: None,
         sha: "",
         build_time: "",
-        dev: false,
+        development: false,
         paths: &[],
     });
     console.notice(

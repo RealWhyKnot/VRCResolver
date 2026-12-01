@@ -83,7 +83,7 @@ pub fn run(build: BuildInformation, arguments: &[String]) -> i32 {
     });
 
     let log = Log::install(&paths.logs_dir(), COMPONENT);
-    log.set_dev_console(build.dev);
+    log.set_development_console(build.development);
     log.line(&format!(
         "[console] quick_edit={}",
         windows::disable_quick_edit()
@@ -381,7 +381,7 @@ impl App {
             channel: self.build.channel_label(),
             sha: &self.build.sha,
             build_time: &self.build.build_time,
-            dev: self.build.dev,
+            development: self.build.development,
             paths: &[
                 ("install", self.install_dir.display().to_string()),
                 ("vrc tools", tools),

@@ -226,7 +226,7 @@ fn hitch_flags_segment_retries_but_not_steady_pacing() {
 }
 
 #[test]
-fn hitch_record_keeps_detail_in_files_with_either_dev_setting() {
+fn hitch_record_keeps_detail_in_files_with_either_development_setting() {
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let log = Log::to_file(&dir.path().join("relay.log"));
     let (console, output) = capture_console();
@@ -252,7 +252,7 @@ fn hitch_record_keeps_detail_in_files_with_either_dev_setting() {
     assert_eq!(output.text(), "");
 
     let log = Log::disabled();
-    log.set_dev_console(true);
+    log.set_development_console(true);
     let (console, output) = capture_console();
     HitchDetector::new().record(&timing_sample, utc(1_790_769_600), &console, &log);
     assert_eq!(output.text(), "");
@@ -264,7 +264,7 @@ fn hitch_record_keeps_detail_in_files_with_either_dev_setting() {
 #[test]
 fn hitch_record_names_the_cf_ray_only_when_the_origin_sent_one() {
     let log = Log::disabled();
-    log.set_dev_console(true);
+    log.set_development_console(true);
     let mut slow = sample(
         "GET",
         "/play/a/seg.ts",

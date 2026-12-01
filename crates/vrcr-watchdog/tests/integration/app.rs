@@ -33,8 +33,8 @@ fn build_information_defaults_match_the_csharp_build_constants() {
     assert_eq!(build_information.version, "2026.10.14.0");
     assert_eq!(build_information.sha, "<unknown>");
     assert_eq!(build_information.build_time, "<unknown>");
-    assert_eq!(build_information.channel, Channel::Dev);
-    assert!(build_information.dev);
+    assert_eq!(build_information.channel, Channel::Development);
+    assert!(build_information.development);
     assert_eq!(build_information.channel_label(), Some("dev"));
     assert_eq!(build_information.runtime, "rustc 1.99.0");
 
@@ -48,7 +48,7 @@ fn build_information_defaults_match_the_csharp_build_constants() {
     assert_eq!(release.sha, "abc1234");
     assert_eq!(release.build_time, "2026-10-14T08:00:00Z");
     assert_eq!(release.channel, Channel::Release);
-    assert!(!release.dev);
+    assert!(!release.development);
     assert_eq!(release.channel_label(), None);
 }
 
@@ -56,14 +56,14 @@ fn build_information_defaults_match_the_csharp_build_constants() {
 fn nightly_and_unknown_channels_turn_debug_on() {
     let nightly = BuildInformation::new("v", None, None, Some(" Nightly "), "r");
     assert_eq!(nightly.channel, Channel::Nightly);
-    assert!(nightly.dev);
+    assert!(nightly.development);
     assert_eq!(nightly.channel_label(), Some("nightly"));
     for raw in [None, Some(""), Some("false"), Some("beta")] {
         let build_information = BuildInformation::new("v", None, None, raw, "r");
-        assert_eq!(build_information.channel, Channel::Dev, "{raw:?}");
-        assert!(build_information.dev, "{raw:?}");
+        assert_eq!(build_information.channel, Channel::Development, "{raw:?}");
+        assert!(build_information.development, "{raw:?}");
     }
-    assert!(!BuildInformation::new("v", None, None, Some("RELEASE"), "r").dev);
+    assert!(!BuildInformation::new("v", None, None, Some("RELEASE"), "r").development);
 }
 
 #[test]
