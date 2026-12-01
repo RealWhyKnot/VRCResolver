@@ -60,6 +60,7 @@ $existingRustFiles = @(
     }
 )
 Invoke-Gate -Name 'Rust style' -Command { awk -f .github/lint/rust-style.awk @existingRustFiles }
+Invoke-Gate -Name 'Rust names' -Command { python -B .github/lint/rust_names.py }
 Invoke-Gate -Name 'Shell checks' -Command { & (Join-Path $PSScriptRoot 'Invoke-ShellChecks.ps1') -RepoRoot $repoRoot }
 Invoke-Gate -Name 'Python format' -Command { ruff format --check . }
 Invoke-Gate -Name 'Python lint' -Command { ruff check --ignore-noqa . }
