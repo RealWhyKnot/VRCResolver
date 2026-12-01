@@ -2,6 +2,7 @@
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -9,6 +10,7 @@ use tempfile::TempDir;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::windows::named_pipe::ServerOptions;
 use tokio::sync::mpsc;
+use tokio::sync::mpsc::error::TrySendError;
 use vrcr_shared::wire::{Player, og_reason};
 use vrcr_ytdlp::og;
 use vrcr_ytdlp::pipe;
@@ -89,6 +91,7 @@ impl Rig {
 
 struct StubPipe {
     lines: mpsc::Receiver<String>,
+    overflowed: Arc<AtomicBool>,
     task: tokio::task::JoinHandle<()>,
 }
 
@@ -97,6 +100,8 @@ impl StubPipe {
         let full = pipe::full_name(name);
         let reply = reply.map(|text| format!("{text}\n"));
         let (sender, lines) = mpsc::channel(RECEIVED_LINES);
+        let overflowed = Arc::new(AtomicBool::new(false));
+        let overflow_flag = Arc::clone(&overflowed);
         let first = delay.is_zero().then(|| {
             ServerOptions::new()
                 .create(&full)
@@ -121,6 +126,7 @@ impl StubPipe {
                 let mut conn = std::mem::replace(&mut server, next);
                 let reply = reply.clone();
                 let sender = sender.clone();
+                let overflow_flag = Arc::clone(&overflow_flag);
                 tokio::spawn(async move {
                     let mut line_bytes = Vec::new();
                     let mut byte = [0u8; 1];
@@ -129,7 +135,10 @@ impl StubPipe {
                     {
                         line_bytes.push(byte[0]);
                     }
-                    let _ = sender.try_send(String::from_utf8_lossy(&line_bytes).into_owned());
+                    let line = String::from_utf8_lossy(&line_bytes).into_owned();
+                    if let Err(TrySendError::Full(_)) = sender.try_send(line) {
+                        overflow_flag.store(true, Ordering::SeqCst);
+                    }
                     if let Some(text) = reply {
                         let _ = conn.write_all(text.as_bytes()).await;
                         let _ = conn.flush().await;
@@ -139,20 +148,34 @@ impl StubPipe {
                 });
             }
         });
-        Self { lines, task }
+        Self {
+            lines,
+            overflowed,
+            task,
+        }
+    }
+
+    fn assert_no_overflow(&self) {
+        assert!(
+            !self.overflowed.load(Ordering::SeqCst),
+            "stub pipe dropped a line: more than {RECEIVED_LINES} lines went unread"
+        );
     }
 
     async fn lines_until_quiet(&mut self, quiet: Duration) -> Vec<serde_json::Value> {
+        self.assert_no_overflow();
         let mut out = Vec::new();
         while let Ok(Some(line)) = tokio::time::timeout(quiet, self.lines.recv()).await {
             out.push(
                 serde_json::from_str(&line).expect("local test fixture operation must succeed"),
             );
         }
+        self.assert_no_overflow();
         out
     }
 
     async fn next_line(&mut self) -> serde_json::Value {
+        self.assert_no_overflow();
         let line = tokio::time::timeout(Duration::from_secs(10), self.lines.recv())
             .await
             .expect("local test fixture operation must succeed")
@@ -164,6 +187,9 @@ impl StubPipe {
 impl Drop for StubPipe {
     fn drop(&mut self) {
         self.task.abort();
+        if !std::thread::panicking() {
+            self.assert_no_overflow();
+        }
     }
 }
 
