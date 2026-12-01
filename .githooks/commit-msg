@@ -15,28 +15,44 @@ die() {
 
 message_file="$1"
 [[ -f ${message_file} ]] || exit 0
-config_directory=$(dirname "$0")
+config_directory=.
+[[ $0 != *[/\\]* ]] || config_directory=${0%[/\\]*}
 if [[ -f "${config_directory}/hook-config" ]]; then
   source "${config_directory}/hook-config"
 fi
-subject="$(grep -m1 -vE '^(#|$)' "${message_file}" || true)"
+subject=''
+while IFS= read -r line || [[ -n ${line} ]]; do
+  line=${line%$'\r'}
+  if [[ -n ${line} && ${line} != \#* ]]; then
+    subject=${line}
+    break
+  fi
+done <"${message_file}"
 [[ -n ${subject} ]] || exit 0
 case "${subject}" in
   Merge\ * | Revert\ * | fixup!\ * | squash!\ *) is_merge=1 ;;
   *) is_merge=0 ;;
 esac
 
+en_dash=$'\xe2\x80\x93'
+em_dash=$'\xe2\x80\x94'
+if [[ ${subject} == *"${en_dash}"* || ${subject} == *"${em_dash}"* ]]; then
+  die "subject has an en or em dash; use a hyphen, comma or colon."
+fi
+
 if [[ ${CHECK_STAMP} == "1" ]]; then
-  count=$( (printf '%s\n' "${subject}" | grep -oE "${STAMP_PATTERN}" || true) | grep -c . || true)
-  count=$(printf '%s' "${count}" | tr -cd '0-9')
-  [[ -n ${count} ]] || count=0
-  if [[ ${count} -gt 1 ]]; then
+  stamps=$(grep -oE "${STAMP_PATTERN}" <<<"${subject}" || true)
+  count=0
+  while IFS= read -r stamp; do
+    [[ -z ${stamp} ]] || count=$((count + 1))
+  done <<<"${stamps}"
+  if ((count > 1)); then
     die "subject contains ${count} build-version stamps; expected at most one."
   fi
 fi
 
 if [[ ${CHECK_CONVENTIONAL} == "1" ]] && [[ ${is_merge} == "0" ]]; then
-  if ! printf '%s\n' "${subject}" | grep -qE "${CONVENTIONAL_PATTERN}"; then
+  if ! grep -qE "${CONVENTIONAL_PATTERN}" <<<"${subject}"; then
     die "subject is not a conventional commit."
   fi
 fi
