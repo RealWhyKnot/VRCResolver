@@ -63,6 +63,8 @@ ABBREVIATIONS = frozenset(
         "ev",
         "evt",
         "ex",
+        "exe",
+        "exes",
         "exp",
         "ext",
         "fb",
@@ -104,6 +106,7 @@ ABBREVIATIONS = frozenset(
         "opt",
         "opts",
         "orig",
+        "out",
         "ov",
         "perf",
         "perm",
@@ -177,7 +180,10 @@ TOKEN = re.compile(
 )
 SINGLE_LETTER = re.compile(r"[A-Za-z]|[A-UW-Za-uw-z]\d")
 FOR_PATTERN_TOKENS = 20
+PROSE_WORDS = 4
+KEY_WORDS = frozenset({"ctrl", "key", "dash"})
 SERDE_DERIVES = frozenset({"Serialize", "Deserialize"})
+OFF_WIRE_ATTRIBUTES = frozenset({"rename", "skip", "flatten", "other"})
 CAMEL_WORD = re.compile(r"[A-Z]+\d*(?![a-z])|[A-Z]?[a-z]+\d*|\d+")
 
 
@@ -186,6 +192,13 @@ class Token:
     text: str
     line: int
     is_ident: bool
+
+
+@dataclass(frozen=True, slots=True)
+class WireNames:
+    is_enum: bool
+    fields: bool
+    variants: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -255,15 +268,16 @@ def name_words(name: str) -> list[str]:
 
 
 def abbreviated_word(name: str) -> str | None:
-    bare = name.removeprefix("r#").strip("_")
-    if SINGLE_LETTER.fullmatch(bare):
-        return bare
-    return check_words(bare)
-
-
-def check_words(name: str) -> str | None:
-    for word in name_words(name):
-        if word in ABBREVIATIONS:
+    words = name_words(name)
+    for position, word in enumerate(words):
+        previous = words[position - 1] if position > 0 else ""
+        if word == "out" and previous:
+            continue
+        if word == "a" and len(words) >= PROSE_WORDS and position < len(words) - 1:
+            continue
+        if SINGLE_LETTER.fullmatch(word) and previous in KEY_WORDS:
+            continue
+        if word in ABBREVIATIONS or SINGLE_LETTER.fullmatch(word):
             return word
     return None
 
@@ -320,22 +334,57 @@ class Scanner:
             elif expects_pattern and depth >= 1 and self.is_binding(index) and text != "self":
                 self.declared.append(self.tokens[index])
 
-    def collect_fields(self, start: int) -> None:
+    def collect_members(self, start: int, wire: WireNames) -> None:
         depth = 0
-        for index in range(start, len(self.tokens)):
+        attributes: set[str] = set()
+        index = start
+        while index < len(self.tokens):
             text = self.text(index)
+            if text == "#" and self.text(index + 1) == "[":
+                end = self.closing(index + 1)
+                if self.text(index + 2) == "serde":
+                    attributes.update(self.text(position) for position in range(index + 3, end))
+                index = end + 1
+                continue
             if text in {"{", "(", "["}:
                 depth += 1
             elif text in {"}", ")", "]"}:
                 depth -= 1
                 if depth == 0:
                     return
-            elif (
-                self.tokens[index].is_ident
-                and self.text(index + 1) == ":"
-                and self.text(index - 1) in {"{", ",", ")", "]", "pub", "("}
-            ):
-                self.declared.append(self.tokens[index])
+            elif text == ",":
+                attributes.clear()
+            elif self.is_field(index) or (wire.is_enum and depth == 1 and self.is_variant(index)):
+                on_wire = wire.variants if self.text(index + 1) != ":" else wire.fields
+                if not on_wire or not attributes.isdisjoint(OFF_WIRE_ATTRIBUTES):
+                    self.declared.append(self.tokens[index])
+                attributes.clear()
+            index += 1
+
+    def is_field(self, index: int) -> bool:
+        return (
+            self.tokens[index].is_ident
+            and self.text(index + 1) == ":"
+            and self.text(index - 1) in {"{", ",", ")", "]", "pub", "("}
+        )
+
+    def is_variant(self, index: int) -> bool:
+        return (
+            self.tokens[index].is_ident
+            and self.text(index - 1) in {"{", ",", "]"}
+            and self.text(index + 1) in {",", "(", "{", "=", "}"}
+        )
+
+    def closing(self, start: int) -> int:
+        depth = 0
+        for index in range(start, len(self.tokens)):
+            if self.text(index) == "[":
+                depth += 1
+            elif self.text(index) == "]":
+                depth -= 1
+                if depth == 0:
+                    return index
+        return len(self.tokens)
 
     def collect_closure(self, start: int) -> None:
         expects_pattern = True
@@ -373,13 +422,18 @@ class Scanner:
             if self.is_binding(position) and self.text(position + 1) != ":":
                 self.declared.append(self.tokens[position])
 
-    def is_serialized(self, item: int) -> bool:
-        index = item - 1
-        while index >= 0 and self.text(index) not in {";", "}"}:
-            if self.text(index) in SERDE_DERIVES:
-                return True
+    def wire_names(self, keyword: int) -> WireNames:
+        attributes: set[str] = set()
+        index = keyword - 1
+        while index >= 0 and self.text(index) not in {";", "}", "{"}:
+            attributes.add(self.text(index))
             index -= 1
-        return False
+        is_serialized = not attributes.isdisjoint(SERDE_DERIVES)
+        return WireNames(
+            is_enum=self.text(keyword) == "enum",
+            fields=is_serialized and "transparent" not in attributes,
+            variants=is_serialized and "untagged" not in attributes,
+        )
 
     def block_end(self, start: int) -> int:
         depth = 0
@@ -423,8 +477,8 @@ class Scanner:
             self.collect_fn(index + 2)
         elif text in DECLARING_KEYWORDS and names_item and self.text(index - 1) != "*":
             self.declared.append(self.tokens[index + 1])
-            if text in {"struct", "enum", "union"} and not self.is_serialized(index):
-                self.collect_body(index + 2)
+            if text in {"struct", "enum", "union"}:
+                self.collect_body(index + 2, self.wire_names(index))
 
     def collect_aliases(self, start: int) -> None:
         index = start + 1
@@ -454,11 +508,11 @@ class Scanner:
                 return
             index += 1
 
-    def collect_body(self, start: int) -> None:
+    def collect_body(self, start: int, wire: WireNames) -> None:
         for index in range(start, len(self.tokens)):
             text = self.text(index)
             if text in {"{", "("}:
-                self.collect_fields(index)
+                self.collect_members(index, wire)
                 return
             if text == ";":
                 return
