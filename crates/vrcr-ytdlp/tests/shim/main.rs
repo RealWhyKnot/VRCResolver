@@ -16,6 +16,7 @@ use vrcr_ytdlp::shim::{Shim, ShimConfig};
 
 const URL: &str = "https://example.com/watch";
 const RESOLVED: &str = "https://media.example.com/stream/video.m3u8";
+const RECEIVED_LINES: usize = 64;
 
 #[derive(Clone, Default)]
 struct Capture(Arc<Mutex<Vec<u8>>>);
@@ -87,7 +88,7 @@ impl Rig {
 }
 
 struct StubPipe {
-    lines: mpsc::UnboundedReceiver<String>,
+    lines: mpsc::Receiver<String>,
     task: tokio::task::JoinHandle<()>,
 }
 
@@ -95,7 +96,7 @@ impl StubPipe {
     fn start(name: &str, reply: Option<&str>, delay: Duration) -> Self {
         let full = pipe::full_name(name);
         let reply = reply.map(|text| format!("{text}\n"));
-        let (tx, lines) = mpsc::unbounded_channel();
+        let (tx, lines) = mpsc::channel(RECEIVED_LINES);
         let first = delay.is_zero().then(|| {
             ServerOptions::new()
                 .create(&full)
@@ -128,7 +129,7 @@ impl StubPipe {
                     {
                         buf.push(byte[0]);
                     }
-                    let _ = tx.send(String::from_utf8_lossy(&buf).into_owned());
+                    let _ = tx.try_send(String::from_utf8_lossy(&buf).into_owned());
                     if let Some(text) = reply {
                         let _ = conn.write_all(text.as_bytes()).await;
                         let _ = conn.flush().await;

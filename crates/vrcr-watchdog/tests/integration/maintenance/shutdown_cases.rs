@@ -46,12 +46,12 @@ fn second_caller_shares_the_run_and_waits_for_the_restore() {
 #[test]
 fn restore_runs_before_slow_steps() {
     let rig = ShutdownRig::new();
-    let (events, mut seen) = tokio::sync::mpsc::unbounded_channel();
+    let (events, mut seen) = tokio::sync::mpsc::channel(2);
     let restore_events = events.clone();
     let coordinator = rig.coordinator(
         move |_| {
             restore_events
-                .send("restore")
+                .try_send("restore")
                 .map_err(|error| format!("report the restore: {error}"))?;
             Ok(true)
         },
@@ -63,6 +63,7 @@ fn restore_runs_before_slow_steps() {
                 move || async move {
                     step_events
                         .send("slow")
+                        .await
                         .map_err(|error| format!("report the slow step: {error}"))?;
                     std::future::pending::<()>().await;
                     Ok(())

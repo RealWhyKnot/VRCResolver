@@ -11,3 +11,10 @@ disallowed-macros = [
     { path = "log::error", reason = "log through tracing" },
     { path = "log::log", reason = "log through tracing" },
 ]
+disallowed-methods = [
+    { path = "reqwest::Client::new", reason = "build one shared client with connect_timeout and timeout (BE-7)" },
+    { path = "reqwest::get", reason = "send through the shared client with timeouts (BE-7)" },
+    { path = "reqwest::blocking::Client::new", reason = "build one shared client with connect_timeout and timeout (BE-7)", allow-invalid = true },
+    { path = "reqwest::blocking::get", reason = "send through the shared client with timeouts (BE-7)", allow-invalid = true },
+    { path = "tokio::sync::mpsc::unbounded_channel", reason = "use a bounded mpsc::channel(n) (BE-15)", allow-invalid = true },
+]
