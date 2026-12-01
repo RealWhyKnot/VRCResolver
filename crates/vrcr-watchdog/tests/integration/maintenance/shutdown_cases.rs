@@ -44,44 +44,43 @@ fn second_caller_shares_the_run_and_waits_for_the_restore() {
 #[test]
 fn restore_runs_before_slow_steps() {
     let rig = ShutdownRig::new();
-    let order = Arc::new(Mutex::new(Vec::new()));
-    let started = Instant::now();
-    let restored_at = Arc::new(Mutex::new(None));
-    let (o1, o2, at) = (
-        std::sync::Arc::clone(&order),
-        std::sync::Arc::clone(&order),
-        std::sync::Arc::clone(&restored_at),
-    );
-    let c = rig.coordinator(
+    let (events, mut seen) = tokio::sync::mpsc::unbounded_channel();
+    let restore_events = events.clone();
+    let coordinator = rig.coordinator(
         move |_| {
-            *lock(&at) = Some(started.elapsed());
-            lock(&o1).push("restore");
+            restore_events
+                .send("restore")
+                .map_err(|error| format!("report the restore: {error}"))?;
             Ok(true)
         },
         move || {
-            let o = std::sync::Arc::clone(&o2);
+            let step_events = events.clone();
             vec![ShutdownStep::new(
                 "slow",
                 Duration::from_secs(10),
                 move || async move {
-                    lock(&o).push("slow");
-                    tokio::time::sleep(Duration::from_secs(5)).await;
+                    step_events
+                        .send("slow")
+                        .map_err(|error| format!("report the slow step: {error}"))?;
+                    std::future::pending::<()>().await;
                     Ok(())
                 },
             )]
         },
     );
-    rt().block_on(async {
-        let run = c.run("quit", false);
-        drop(tokio::spawn(run));
-        let deadline = Instant::now() + GENEROUS;
-        while lock(&restored_at).is_none() && Instant::now() < deadline {
-            tokio::time::sleep(Duration::from_millis(10)).await;
+    let order = rt().block_on(async {
+        drop(tokio::spawn(coordinator.run("quit", false)));
+        let mut order = Vec::new();
+        while order.len() < 2 {
+            let event = tokio::time::timeout(GENEROUS, seen.recv())
+                .await
+                .unwrap_or_else(|_| panic!("shutdown stalled after {order:?}"))
+                .unwrap_or_else(|| panic!("shutdown dropped its events after {order:?}"));
+            order.push(event);
         }
+        order
     });
-    let at = lock(&restored_at).unwrap_or_else(|| panic!("restore never ran"));
-    assert!(at < Duration::from_secs(1), "{at:?}");
-    assert_eq!(lock(&order).first().copied(), Some("restore"));
+    assert_eq!(order, ["restore", "slow"]);
 }
 
 #[test]
