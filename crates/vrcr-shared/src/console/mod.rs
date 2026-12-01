@@ -327,7 +327,7 @@ impl Console {
             Color::DarkGray,
             "Type help for commands.",
         );
-        if banner.dev {
+        if banner.development {
             raw(
                 &mut state,
                 self.style,
@@ -489,7 +489,7 @@ pub struct Banner<'a> {
     pub channel: Option<&'a str>,
     pub sha: &'a str,
     pub build_time: &'a str,
-    pub dev: bool,
+    pub development: bool,
     pub paths: &'a [(&'a str, String)],
 }
 
@@ -510,7 +510,7 @@ pub fn banner_lines(banner: &Banner<'_>) -> Vec<(Color, String)> {
             format!("  sha {}  built {}", banner.sha, banner.build_time),
         ),
     ];
-    if banner.dev {
+    if banner.development {
         lines.push((
             Color::Yellow,
             "  debug: on (relay trace and hitch warnings here, timings and perf numbers in the log)"

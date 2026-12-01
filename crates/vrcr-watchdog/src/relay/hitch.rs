@@ -109,7 +109,7 @@ impl HitchDetector {
                 describe_url(&sample.target_url),
                 sample.request_id
             );
-            if log.dev_console() {
+            if log.development_console() {
                 console.log_write(Component::Relay, &line);
             } else {
                 log.line(&format!("[relay] {line}"));
@@ -168,7 +168,7 @@ impl HitchDetector {
             sample.player_status,
             cf_ray_part(sample.cf_ray.as_deref()),
         );
-        if log.dev_console() {
+        if log.development_console() {
             console.log_write(
                 Component::Relay,
                 file_line.strip_prefix("[relay]").unwrap_or(&file_line),

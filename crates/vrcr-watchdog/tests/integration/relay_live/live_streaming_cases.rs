@@ -371,7 +371,7 @@ async fn live_zero_sequence_is_learned_then_forgotten_after_endlist() {
     });
     let output = Capture::default();
     let (dependencies, _, _) = dependencies(origin, &output);
-    dependencies.log.set_dev_console(true);
+    dependencies.log.set_development_console(true);
     let server = RelayServer::start(RelayConfig::http(0), dependencies)
         .await
         .expect("relay");

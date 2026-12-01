@@ -20,7 +20,7 @@ pub struct Log {
 struct Inner {
     state: Mutex<State>,
     last_write_ms: AtomicU64,
-    dev_console: AtomicBool,
+    development_console: AtomicBool,
 }
 
 #[derive(Default)]
@@ -72,12 +72,12 @@ impl Log {
         newest(dir, &state.component)
     }
 
-    pub fn set_dev_console(&self, on: bool) {
-        self.inner.dev_console.store(on, Ordering::Relaxed);
+    pub fn set_development_console(&self, on: bool) {
+        self.inner.development_console.store(on, Ordering::Relaxed);
     }
 
-    pub fn dev_console(&self) -> bool {
-        self.inner.dev_console.load(Ordering::Relaxed)
+    pub fn development_console(&self) -> bool {
+        self.inner.development_console.load(Ordering::Relaxed)
     }
 
     pub fn last_write(&self) -> Option<SystemTime> {

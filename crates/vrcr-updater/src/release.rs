@@ -6,7 +6,8 @@ use vrcr_shared::release::{Version, pick_highest_entry};
 
 static SHA256_LINE: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"(?mi)^SHA256:[ \t]*([0-9A-Fa-f]{64})[ \t]*\r?$").ok());
-static DEV_SUFFIX: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"-[A-Fa-f0-9]{4}$").ok());
+static DEVELOPMENT_SUFFIX: LazyLock<Option<Regex>> =
+    LazyLock::new(|| Regex::new(r"-[A-Fa-f0-9]{4}$").ok());
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LatestRelease {
@@ -21,7 +22,7 @@ pub struct LatestRelease {
 
 pub fn parse_tag_version(tag: &str) -> Result<Version, String> {
     let numeric = tag.strip_prefix('v').unwrap_or(tag);
-    let numeric = match DEV_SUFFIX.as_ref() {
+    let numeric = match DEVELOPMENT_SUFFIX.as_ref() {
         Some(re) => re.replace(numeric, "").into_owned(),
         None => numeric.to_owned(),
     };

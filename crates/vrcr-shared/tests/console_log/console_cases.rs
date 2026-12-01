@@ -513,7 +513,7 @@ fn phase_divider_centres_the_label_in_sixty_columns() {
 }
 
 #[test]
-fn banner_pads_labels_and_flags_dev_mode() {
+fn banner_pads_labels_and_flags_development_mode() {
     let paths = [
         ("logs", "C:\\logs".to_owned()),
         ("state root", "C:\\state".to_owned()),
@@ -523,7 +523,7 @@ fn banner_pads_labels_and_flags_dev_mode() {
         channel: Some("nightly"),
         sha: "abc1234",
         build_time: "now",
-        dev: true,
+        development: true,
         paths: &paths,
     };
     let lines: Vec<String> = console::banner_lines(&banner)
@@ -537,7 +537,7 @@ fn banner_pads_labels_and_flags_dev_mode() {
     assert_eq!(lines.last().map(String::as_str), Some(""));
     let quiet = Banner {
         channel: None,
-        dev: false,
+        development: false,
         ..banner
     };
     let quiet: Vec<String> = console::banner_lines(&quiet)

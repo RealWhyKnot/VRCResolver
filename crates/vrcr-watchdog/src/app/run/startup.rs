@@ -20,7 +20,7 @@ impl App {
         }));
         let include_prereleases = settings.include_prereleases();
         self.banner(&state_root);
-        if self.build.dev {
+        if self.build.development {
             let json = serde_json::json!({ "maintenance": { "include_prereleases": include_prereleases } }).to_string();
             self.log
                 .line(&performance::system_line(&SystemInformation::probe(
@@ -49,7 +49,7 @@ impl App {
 
         let started = SystemTime::now();
         let stats = Arc::new(Stats::new(started));
-        if self.build.dev {
+        if self.build.development {
             stats.performance.enable();
         }
         let mesh = MeshClient::new(
@@ -255,7 +255,7 @@ impl App {
             &self.parts.heartbeat,
             (cancel.clone(), beat.spawn(heartbeat::INTERVAL, cancel)),
         );
-        if self.build.dev {
+        if self.build.development {
             let cancel = CancellationToken::new();
             let reporter = Arc::new(PerformanceReporter {
                 stats: std::sync::Arc::clone(&stats),
@@ -425,7 +425,7 @@ impl App {
             setup_state.finish(reported);
         }
         phases.mark("relay");
-        if self.build.dev {
+        if self.build.development {
             self.log.line(&phases.line());
         }
 
@@ -536,7 +536,7 @@ impl App {
                 scheme: scheme.to_owned(),
                 timeout: None,
                 tls,
-                verbose: self.build.dev,
+                verbose: self.build.development,
             };
             let policy = std::sync::Arc::clone(&policy);
             let activity = std::sync::Arc::clone(&activity);

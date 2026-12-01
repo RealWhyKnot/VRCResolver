@@ -50,7 +50,7 @@ pub fn step_budget(name: &str) -> Duration {
 pub enum Channel {
     Release,
     Nightly,
-    Dev,
+    Development,
 }
 
 impl Channel {
@@ -58,7 +58,7 @@ impl Channel {
         match raw.map(str::trim) {
             Some(value) if value.eq_ignore_ascii_case("release") => Channel::Release,
             Some(value) if value.eq_ignore_ascii_case("nightly") => Channel::Nightly,
-            _ => Channel::Dev,
+            _ => Channel::Development,
         }
     }
 
@@ -66,7 +66,7 @@ impl Channel {
         match self {
             Channel::Release => "release",
             Channel::Nightly => "nightly",
-            Channel::Dev => "dev",
+            Channel::Development => "dev",
         }
     }
 
@@ -81,7 +81,7 @@ pub struct BuildInformation {
     pub sha: String,
     pub build_time: String,
     pub channel: Channel,
-    pub dev: bool,
+    pub development: bool,
     pub runtime: String,
 }
 
@@ -106,7 +106,7 @@ impl BuildInformation {
             sha: known(sha),
             build_time: known(build_time),
             channel,
-            dev: channel.debug(),
+            development: channel.debug(),
             runtime: runtime.to_owned(),
         }
     }

@@ -276,7 +276,7 @@ fn live_manifest_hitches_use_strict_size_and_duration_thresholds() {
     );
     let (console, output) = capture_console();
     let log = Log::disabled();
-    log.set_dev_console(true);
+    log.set_development_console(true);
     timing.media.as_mut().expect("media").kept = 30;
     assert_eq!(
         detector

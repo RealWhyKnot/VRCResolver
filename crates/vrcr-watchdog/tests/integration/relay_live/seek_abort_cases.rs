@@ -120,7 +120,7 @@ async fn seek_aborts_leave_followup_segments_prompt_and_complete() {
     let origin = Arc::new(SeekOrigin::default());
     let output = Capture::default();
     let (dependencies, stats, _) = dependencies(Arc::<SeekOrigin>::clone(&origin), &output);
-    dependencies.log.set_dev_console(true);
+    dependencies.log.set_development_console(true);
     let server = RelayServer::start(RelayConfig::http(0), dependencies)
         .await
         .expect("valid seek fixture");
