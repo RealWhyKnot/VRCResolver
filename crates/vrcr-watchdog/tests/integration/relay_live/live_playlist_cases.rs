@@ -37,7 +37,7 @@ struct LivePlaylist {
 
 impl LivePlaylist {
     fn new() -> Self {
-        let (body, last_url) = Self::contents(0);
+        let (body, last_url) = Self::contents(1);
         Self {
             body,
             last_url,
@@ -123,12 +123,12 @@ async fn large_live_playlist_is_trimmed_before_localizing_and_segments_still_rel
     assert!(reply.body.len() < 64_000, "{} bytes", reply.body.len());
     let body = String::from_utf8(reply.body).expect("playlist text");
     assert_eq!(body.matches("#EXTINF:").count(), 12);
-    assert!(body.contains("#EXT-X-MEDIA-SEQUENCE:2868"));
+    assert!(body.contains("#EXT-X-MEDIA-SEQUENCE:2869"));
     let last = body
         .lines()
         .rfind(|line| !line.starts_with('#') && !line.is_empty())
         .expect("last segment");
-    assert!(last.contains("seg_002879.ts"));
+    assert!(last.contains("seg_002880.ts"));
     let segment = connection
         .get(&local_child("/play/live/index.m3u8", last))
         .await;
@@ -204,13 +204,13 @@ async fn live_fifty_reloads_log_one_quiet_trim_and_old_segments_survive_window_a
     assert!(reply.complete);
     let body = String::from_utf8(reply.body).expect("text");
     assert!(body.contains("#EXT-X-MEDIA-SEQUENCE:2898"));
-    assert!(!body.contains("seg_002868.ts"));
+    assert!(!body.contains("seg_002869.ts"));
     let reply = connection
         .get(&local_child("/play/reloads/index.m3u8", &oldest))
         .await;
     assert_eq!(reply.status, 200);
     assert!(reply.complete);
     assert_eq!(reply.body, vec![b's'; 1000]);
-    assert!(origin.segment_urls.lock().expect("segments")[0].contains("seg_002868.ts"));
+    assert!(origin.segment_urls.lock().expect("segments")[0].contains("seg_002869.ts"));
     server.stop().await;
 }
