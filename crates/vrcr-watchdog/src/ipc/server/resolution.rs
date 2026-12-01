@@ -144,7 +144,7 @@ impl<M: Mesh> Ipc<M> {
         let mut is_probe = false;
         let mut og_rescue = false;
         if let Some(gate) = self.health.as_deref() {
-            let (paused, shift) = gate.should_short_circuit(self.mesh.is_connected());
+            let (paused, shift) = gate.should_short_circuit(self.mesh.is_connected(), &req.url);
             if shift == Transition::Closed {
                 self.ux.resolver_restored();
                 self.ux.log_success(
@@ -206,7 +206,7 @@ impl<M: Mesh> Ipc<M> {
                 );
                 return;
             }
-            is_probe = gate.awaiting_probe_verdict();
+            is_probe = gate.awaiting_probe_verdict(&req.url);
         }
 
         let mut outcome = "?".to_owned();
@@ -404,10 +404,13 @@ impl<M: Mesh> Ipc<M> {
         {
             let healthy =
                 is_healthy_outcome(fail_reason, &outcome, server_reason.as_deref(), budget_ms);
-            match gate.record_resolve_outcome(crate::health::ResolveOutcome {
-                healthy,
-                resolved: outcome == action::RESOLVED,
-            }) {
+            match gate.record_resolve_outcome(
+                &req.url,
+                crate::health::ResolveOutcome {
+                    healthy,
+                    resolved: outcome == action::RESOLVED,
+                },
+            ) {
                 Transition::Opened => {
                     self.ux.resolver_paused();
                     self.ux.log_warn(

@@ -4,12 +4,15 @@ use super::*;
 fn a_closed_gate_announces_recovery() {
     let r = Rig::new().with_gate();
     let mut m = r.monitor();
-    for _ in 0..3 {
-        m.mark_playback_failure(PLAYBACK);
+    for n in 1..=3 {
+        m.mark_playback_failure(&format!("{PLAYBACK}{n}"));
     }
     assert!(r.gate_open());
     r.clock.advance(health::DEFAULT_COOLDOWN + secs(1));
-    let _ = r.gate.as_ref().map(|g| g.should_short_circuit(true));
+    let _ = r
+        .gate
+        .as_ref()
+        .map(|g| g.should_short_circuit(true, SOURCE));
     r.feed(
         &mut m,
         &format!("[AVProVideo] Opening {PLAYBACK}\nfwidth=1280 fheight=720\n"),

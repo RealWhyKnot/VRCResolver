@@ -51,10 +51,13 @@ fn one_failure_from_open() -> Arc<HealthGate> {
         vrcr_watchdog::clock::system(),
     );
     for _ in 1..health::OPEN_THRESHOLD {
-        gate.record_resolve_outcome(health::ResolveOutcome {
-            healthy: false,
-            resolved: false,
-        });
+        gate.record_resolve_outcome(
+            URL,
+            health::ResolveOutcome {
+                healthy: false,
+                resolved: false,
+            },
+        );
     }
     Arc::new(gate)
 }
@@ -106,12 +109,18 @@ fn assert_nothing_counted(r: &Rig, url: &str) {
     );
     assert_eq!(r.hint.strikes(url), 0);
     assert!(!r.hint.should_prefer_og(url));
-    assert_eq!(r.gate.should_short_circuit(true), (false, Transition::None));
     assert_eq!(
-        r.gate.record_resolve_outcome(health::ResolveOutcome {
-            healthy: false,
-            resolved: false,
-        }),
+        r.gate.should_short_circuit(true, URL),
+        (false, Transition::None)
+    );
+    assert_eq!(
+        r.gate.record_resolve_outcome(
+            URL,
+            health::ResolveOutcome {
+                healthy: false,
+                resolved: false,
+            }
+        ),
         Transition::Opened
     );
 }
@@ -260,5 +269,5 @@ async fn other_server_fallbacks_still_count_against_health() {
 
     ask(&r.ipc, &resolve_line("o1", URL, "")).await;
 
-    assert!(r.gate.should_short_circuit(true).0);
+    assert!(r.gate.should_short_circuit(true, URL).0);
 }

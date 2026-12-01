@@ -35,6 +35,7 @@ pub const AVPRO_OPEN_FAIL_WINDOW: Duration = Duration::from_secs(35);
 pub const DELIVERED_HEIGHT_TTL: Duration = Duration::from_secs(10 * 60);
 pub const PLAYING_FEEDBACK_INTERVAL: Duration = Duration::from_secs(15);
 pub const DEFAULT_SILENT_STALL_WINDOW: Duration = Duration::from_secs(12);
+pub const MID_PLAY_AFTER: Duration = Duration::from_secs(30);
 pub const MAX_DELIVERED_HEIGHT_ENTRIES: usize = 64;
 pub const REPEAT_FAILURE_QUIET: Duration = Duration::from_secs(10);
 pub const MAX_REPORTED_FAILURES: usize = 64;
@@ -256,6 +257,7 @@ pub struct VrcLogMonitor {
     active: Option<(String, SystemTime)>,
     stall: Option<Stall>,
     playing: Option<Playing>,
+    confirmed_play: Option<(String, SystemTime)>,
     delivered: HashMap<String, (i32, SystemTime)>,
     reported_failures: HashMap<String, SystemTime>,
     avpro_sources: HashMap<String, SystemTime>,
@@ -280,6 +282,7 @@ impl VrcLogMonitor {
             active: None,
             stall: None,
             playing: None,
+            confirmed_play: None,
             delivered: HashMap::new(),
             reported_failures: HashMap::new(),
             avpro_sources: HashMap::new(),
@@ -583,6 +586,7 @@ fn read_from(path: &Path, offset: u64) -> Option<Vec<u8>> {
 
 mod non_avpro;
 mod playback;
+mod recovery;
 mod startup;
 mod unity_route;
 mod untrusted_url;

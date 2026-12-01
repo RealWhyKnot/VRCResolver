@@ -58,7 +58,7 @@ fn a_load_failure_with_nothing_open_is_logged_not_dropped() {
 }
 
 #[test]
-fn a_mid_stream_error_after_playback_started_still_counts() {
+fn a_mid_stream_error_after_playback_started_is_reported_without_going_native() {
     let rig = Rig::new().with_cache();
     let (mut monitor, _) = with_emitted(&rig);
     rig.feed(&mut monitor, &format!("[AVProVideo] Opening {PLAYBACK}\n"));
@@ -69,7 +69,7 @@ fn a_mid_stream_error_after_playback_started_still_counts() {
     let failed = failures(&rig);
     assert_eq!(failed.len(), 1);
     assert_eq!(failed[0].ms_since_open, 90_000);
-    assert!(hint(&rig).should_prefer_og(SOURCE));
+    assert!(!hint(&rig).should_prefer_og(SOURCE));
 }
 
 #[test]

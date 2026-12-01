@@ -32,6 +32,13 @@ impl VrcLogMonitor {
             self.remember_delivered_height(&canonical, height, now);
             self.confirm_playback(&url);
             self.confirm_route(&url);
+            if self
+                .confirmed_play
+                .as_ref()
+                .is_none_or(|(known, _)| *known != canonical)
+            {
+                self.confirmed_play = Some((canonical.clone(), now));
+            }
             self.start_playing(&canonical, at, now);
             self.send(&url, feedback::PLAYING, elapsed_ms(at, now), Some(height));
             return;
@@ -193,6 +200,7 @@ impl VrcLogMonitor {
         self.last_opening = Some((opened.clone(), now));
         self.active = Some((opened.clone(), now));
         self.playing = None;
+        self.confirmed_play = None;
         self.stall = Some(Stall {
             url: opened,
             at: now,
@@ -303,14 +311,20 @@ impl VrcLogMonitor {
         } else if exact_delivery {
             return;
         }
-        let recovery = self.mark_playback_failure(observed);
+        let mid_play = self.is_mid_play(&failed, now);
+        let recovery = if mid_play {
+            self.mark_mid_play_failure(observed)
+        } else {
+            self.mark_playback_failure(observed)
+        };
         self.deps.ux.log_write(
             Component::VrcLog,
             &format!(
-                "load_failure ms={ms} url={}{} error={}",
+                "load_failure ms={ms} url={}{} error={}{}",
                 redact_url(&failed),
                 recovery.suffix(),
                 self.player_error.as_deref().unwrap_or("loading_failed"),
+                if mid_play { " stage=mid_play" } else { "" },
             ),
         );
     }
@@ -341,6 +355,7 @@ impl VrcLogMonitor {
         self.last_opening = None;
         self.stall = None;
         self.playing = None;
+        self.confirmed_play = None;
         self.active = None;
     }
 
@@ -441,60 +456,6 @@ impl VrcLogMonitor {
         handled
     }
 
-    pub fn mark_playback_failure(&self, reported: &str) -> Recovery {
-        let canonical = self.canonical(reported);
-        let is_local = local::is_play_url(reported);
-        let attributed = !is_local && self.is_attributed(reported);
-        let (evicted, og_hint_armed) = if let Some((_, served)) = self.served_delivery(reported) {
-            let armed = self
-                .deps
-                .og_hint
-                .as_ref()
-                .and_then(|hint| hint.record_load_failure(&served.source_url))
-                .is_some();
-            (served.evict(self.deps.cache.as_deref()), armed)
-        } else {
-            let source = if is_local {
-                self.deps
-                    .local
-                    .as_ref()
-                    .and_then(|plays| plays.failed(reported))
-            } else {
-                self.origin(reported).map(|origin| origin.source_url)
-            };
-            let (evicted, lease) = source.as_deref().map_or((0, None), |source| {
-                crate::og_hint::arm(
-                    self.deps.cache.as_deref(),
-                    self.deps.og_hint.as_deref(),
-                    source,
-                )
-            });
-            let target_evicted = self
-                .deps
-                .cache
-                .as_ref()
-                .map_or(0, |cache| cache.evict_by_url(&canonical));
-            (evicted + target_evicted, lease.is_some())
-        };
-        if attributed
-            && let Some(gate) = &self.deps.health
-            && gate.record_playback_failure() == Transition::Opened
-        {
-            self.deps.ux.resolver_paused();
-            self.deps.ux.log_warn(
-                Component::VrcLog,
-                &format!(
-                    "resolver paused -- {} playbacks failed in a row; VRChat's own resolver takes over while things recover",
-                    health::OPEN_THRESHOLD
-                ),
-            );
-        }
-        Recovery {
-            evicted,
-            og_hint_armed,
-        }
-    }
-
     pub(super) fn send(&self, url: &str, kind: &'static str, ms: i32, height: Option<i32>) {
         if local::is_play_url(url) {
             return;
@@ -570,6 +531,7 @@ impl VrcLogMonitor {
             .or_else(|| self.last_opening.as_ref().map(|(u, _)| u.clone()));
         self.stall = None;
         self.playing = None;
+        self.confirmed_play = None;
         self.last_opening = None;
         if let Some(url) = watched {
             if let Some(stats) = &self.deps.stats {
