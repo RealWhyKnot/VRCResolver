@@ -11,10 +11,35 @@ Release entries are listed newest first. This changelog starts with the first pu
 
 ## Unreleased
 
+### Added
+
+- **ytdlp:** Log VRChat's format on the START line (7742dba)
+
+### Changed
+
+- Spell out dev as development (0975251)
+- Spell out info, args, temp and win names (b69ec9b)
+- Spell out amp and semi (d6c3728)
+- Spell out out, exe and single-letter names (0127e05)
+- Spell out abbreviated Rust names (21f3ad2)
+- style(watchdog): spell out abbreviated names (57030cd)
+- **watchdog:** Move VRChat log tailing into tail.rs (c32ec11)
+- Spell out single-letter names (67176b7)
+- **watchdog:** Share one room-change matcher (c3f101d)
+
 ### Fixed
 
 - **watchdog:** Close playback contract bypasses (1fd8f90)
 - **changelog:** Add blank line after section headings (8696a70)
+- **watchdog:** Log a delivery after the reply is written (744ea8b)
+- **watchdog:** Keep a gateway excuse past mid-play failures (24b55bb)
+- **watchdog:** Record gateway delivery before replying (29e473f)
+- **watchdog:** Pin Unity route to the rejected screen (891e30a)
+- **watchdog:** Clear only the playing screen's Unity route (65a1963)
+- **watchdog:** Retry transient failures, pause per video (8901484)
+- **watchdog:** Keep the Unity route to one world and player (f819c6b)
+- **watchdog:** Read the player from VRChat's format pin (8fac8f9)
+- **watchdog:** Keep AVPro quality on world reloads (228ebf2)
 
 ---
 
