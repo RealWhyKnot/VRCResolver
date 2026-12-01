@@ -22,7 +22,7 @@ const HEIGHTS: [Option<i32>; 7] = [
     Some(2160),
 ];
 
-fn player_error(url: &str) -> String {
+pub(super) fn player_error(url: &str) -> String {
     format!("2026.11.24 19:04:06 Warning    -  [ACO_Bgm] error PlayerError {url}\n")
 }
 
@@ -32,18 +32,18 @@ fn avpro_opening(url: &str) -> String {
     )
 }
 
-struct Rig {
-    clock: ManualClock,
-    hint: Arc<OgFallbackHint>,
-    mesh: Arc<FakeMesh>,
-    ipc: Arc<Ipc<FakeMesh>>,
-    capture: crate::common::mesh::Capture,
+pub(super) struct Rig {
+    pub(super) clock: ManualClock,
+    pub(super) hint: Arc<OgFallbackHint>,
+    pub(super) mesh: Arc<FakeMesh>,
+    pub(super) ipc: Arc<Ipc<FakeMesh>>,
+    pub(super) capture: crate::common::mesh::Capture,
     monitor: VrcLogMonitor,
     _dir: TempDir,
 }
 
 impl Rig {
-    fn new() -> Rig {
+    pub(super) fn new() -> Rig {
         let clock = ManualClock::at(SystemTime::now());
         let hint = Arc::new(OgFallbackHint::new(clock.now()));
         let stats = Arc::new(Stats::new(SystemTime::now()));
@@ -74,7 +74,7 @@ impl Rig {
         }
     }
 
-    fn vrchat_log(&mut self, text: &str) {
+    pub(super) fn vrchat_log(&mut self, text: &str) {
         self.monitor.process_text(text, SystemTime::now());
     }
 }
@@ -240,7 +240,7 @@ proptest! {
             prop_assert_eq!(request.player, Some(player), "{}", request.id);
             prop_assert_eq!(
                 request.max_height,
-                effective_height(unity, wanted.asked),
+                effective_height(wanted.unity, wanted.asked),
                 "{}",
                 request.id
             );

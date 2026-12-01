@@ -195,6 +195,20 @@ fn confirmed_playback_through_our_route_clears_the_failure_hint() {
 }
 
 #[test]
+fn confirmed_avpro_playback_clears_the_unity_route() {
+    let rig = Rig::new().with_cache();
+    let (mut monitor, _) = with_emitted(&rig);
+    hint(&rig).record_non_avpro_rejection(SOURCE);
+    assert!(hint(&rig).prefers_unity(SOURCE));
+    rig.feed(&mut monitor, &format!("[AVProVideo] Opening {PLAYBACK}\n"));
+    assert!(hint(&rig).prefers_unity(SOURCE));
+    rig.clock.advance(secs(2));
+    rig.feed(&mut monitor, "fwidth=1280 fheight=720\n");
+    assert!(!hint(&rig).prefers_unity(SOURCE));
+    assert!(rig.file_log().contains("Unity route cleared"));
+}
+
+#[test]
 fn starting_playback_alone_does_not_clear_the_failure_hint() {
     let rig = Rig::new().with_cache();
     let (mut monitor, _) = with_emitted(&rig);
