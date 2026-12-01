@@ -361,22 +361,23 @@ async fn a_failed_or_disconnected_unity_attempt_cannot_escalate_to_native() {
 }
 
 #[tokio::test]
-async fn a_re_resolve_after_an_unfollowed_master_playlist_asks_for_unity() {
+async fn a_world_reload_after_an_unfollowed_master_playlist_keeps_avpro_quality() {
     let hint = Arc::new(OgFallbackHint::default());
-    let capture = crate::common::mesh::Capture::default();
     let mesh = FakeMesh::connected(vec![resolved_step(), resolved_step()]);
-    let ipc = Ipc::builder(std::sync::Arc::clone(&mesh), capture.ux(), Log::disabled())
+    let ipc = Ipc::builder(std::sync::Arc::clone(&mesh), Ux::sink(), Log::disabled())
         .og_hint(Arc::clone(&hint))
         .build();
-    master_served(&ipc, &capture.ux(), Duration::from_secs(20));
-    ask(&ipc, &req("avpro", ",\"maxHeight\":360")).await;
+    master_served(&ipc, &Ux::sink(), Duration::from_secs(6));
+    ask(&ipc, &req("avpro", ",\"maxHeight\":1080")).await;
+    master_served(&ipc, &Ux::sink(), Duration::from_secs(20));
+    ask(&ipc, &req("avpro", ",\"maxHeight\":1080")).await;
     let sent = mesh.resolves();
-    assert_eq!(sent.len(), 1);
-    assert_eq!(sent[0].player, Some(Player::Unity));
-    let logs = capture.logs();
-    assert!(logs.contains("player never asked past the HLS master playlist id=x1"));
-    assert!(logs.contains("next=unity"));
-    assert!(hint.prefers_unity(URL));
+    assert_eq!(sent.len(), 2);
+    for request in &sent {
+        assert_eq!(request.player, Some(Player::AvPro));
+        assert_eq!(request.max_height, Some(1080));
+    }
+    assert!(!hint.prefers_unity(URL));
 }
 
 #[tokio::test]
