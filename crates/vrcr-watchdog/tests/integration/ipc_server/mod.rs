@@ -422,3 +422,9 @@ mod local_cases;
 mod requests_cases;
 
 mod native_fallback_cases;
+
+mod quality_cache_cases;
+
+mod quality_cases;
+
+mod quality_route_cases;
