@@ -157,13 +157,14 @@ impl Shim {
         let url = log::extract_url(args).to_owned();
         let format_arg = profile::dash_f_value(args).map(str::to_owned);
         let player = profile::infer_player(format_arg.as_deref());
-        let banner = log::start_banner(
-            std::process::id(),
-            &self.cfg.version,
+        let banner = log::start_banner(&log::StartInfo {
+            pid: std::process::id(),
+            version: &self.cfg.version,
             args,
-            &url,
-            player.as_str(),
-        );
+            url: &url,
+            player: player.as_str(),
+            format_arg: format_arg.as_deref(),
+        });
         self.log(&banner);
         let (exit, outcome) = if url.is_empty() {
             self.log("no URL in argv -- exec og fallback (diagnostic invocation)");
