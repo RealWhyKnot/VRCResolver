@@ -78,17 +78,17 @@ pub fn sanitize_for_console(value: &str, max_len: usize) -> String {
     let redacted = redact_message_urls(value);
     let value = redacted.as_ref();
     let max_len = max_len.max(1);
-    let mut out = String::with_capacity(value.len().min(max_len) + 3);
+    let mut output = String::with_capacity(value.len().min(max_len) + 3);
     let mut chars = value.chars();
     for character in chars.by_ref().take(max_len) {
         let control =
             u32::from(character) < 0x20 || matches!(character, '\u{7F}' | '\u{2028}' | '\u{2029}');
-        out.push(if control { '?' } else { character });
+        output.push(if control { '?' } else { character });
     }
     if chars.next().is_some() {
-        out.push_str("...");
+        output.push_str("...");
     }
-    out
+    output
 }
 
 fn redact_message_urls(value: &str) -> std::borrow::Cow<'_, str> {

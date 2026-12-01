@@ -4,13 +4,13 @@ pub const OG_NAME: &str = "yt-dlp-og.exe";
 pub const BUNDLED_NAME: &str = "yt-dlp.exe";
 
 pub fn select(
-    exe_dir: &Path,
+    executable_directory: &Path,
     vrc_tools_dir: Option<&Path>,
     exists: impl Fn(&Path) -> bool,
     is_our_wrapper: impl Fn(&Path) -> bool,
 ) -> Option<PathBuf> {
     let tools = vrc_tools_dir.filter(|path| !path.as_os_str().is_empty());
-    std::iter::once(exe_dir.join(OG_NAME))
+    std::iter::once(executable_directory.join(OG_NAME))
         .chain(
             tools
                 .into_iter()

@@ -42,6 +42,6 @@ impl ManualClock {
     }
 }
 
-pub(crate) const T_2026_05_22: u64 = 1_779_444_000;
-pub(crate) const T_2026_09_29: u64 = 1_790_704_800;
-pub(crate) const T_2026_08_21: u64 = 1_787_313_600;
+pub(crate) const UNIX_2026_05_22: u64 = 1_779_444_000;
+pub(crate) const UNIX_2026_09_29: u64 = 1_790_704_800;
+pub(crate) const UNIX_2026_08_21: u64 = 1_787_313_600;

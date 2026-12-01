@@ -316,11 +316,11 @@ fn cs_bool(flag: bool) -> &'static str {
 }
 
 pub fn snapshot_state(snapshot: &Snapshot) -> String {
-    let mut out = String::new();
+    let mut output = String::new();
     match &snapshot.mesh {
         Some(mesh_snapshot) => {
             let _ = writeln!(
-                out,
+                output,
                 "mesh:    connected={} server_protocol_version={} node={} warp_active={}",
                 cs_bool(mesh_snapshot.connected),
                 mesh_snapshot.server_protocol_version,
@@ -328,26 +328,26 @@ pub fn snapshot_state(snapshot: &Snapshot) -> String {
                 mesh_snapshot.warp_active.map_or("?", cs_bool)
             );
         }
-        None => out.push_str("mesh:    <not constructed>\n"),
+        None => output.push_str("mesh:    <not constructed>\n"),
     }
     match &snapshot.patch {
         Some(dir) => {
             let _ = writeln!(
-                out,
+                output,
                 "patch:   vrcToolsDir={}",
                 dir.as_deref().unwrap_or("<null>")
             );
         }
-        None => out.push_str("patch:   <not constructed>\n"),
+        None => output.push_str("patch:   <not constructed>\n"),
     }
     let state = |on: bool| if on { "<running>" } else { "<not constructed>" };
-    let _ = writeln!(out, "ipc:     {}", state(snapshot.ipc));
-    let _ = writeln!(out, "terminal: {}", state(snapshot.terminal));
+    let _ = writeln!(output, "ipc:     {}", state(snapshot.ipc));
+    let _ = writeln!(output, "terminal: {}", state(snapshot.terminal));
     let _ = writeln!(
-        out,
+        output,
         "shutdown_started={} fast_shutdown={}",
         u8::from(snapshot.shutdown_started),
         cs_bool(snapshot.fast_shutdown)
     );
-    out
+    output
 }

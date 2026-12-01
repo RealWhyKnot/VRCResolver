@@ -16,10 +16,10 @@ pub struct Line {
 }
 
 pub async fn read_line<S: AsyncRead + Unpin>(text: &mut S) -> std::io::Result<Line> {
-    let mut out = Vec::new();
+    let mut output = Vec::new();
     let mut buffer = [0u8; 4096];
     let mut saw_newline = false;
-    while out.len() < MAX_REQUEST_BYTES {
+    while output.len() < MAX_REQUEST_BYTES {
         let count = text.read(&mut buffer).await?;
         if count == 0 {
             break;
@@ -33,26 +33,26 @@ pub async fn read_line<S: AsyncRead + Unpin>(text: &mut S) -> std::io::Result<Li
             None => count,
         };
         for byte in &chunk[..consume] {
-            if out.len() >= MAX_REQUEST_BYTES {
+            if output.len() >= MAX_REQUEST_BYTES {
                 break;
             }
             if *byte != b'\r' {
-                out.push(*byte);
+                output.push(*byte);
             }
         }
         if saw_newline {
             break;
         }
     }
-    if out.is_empty() {
+    if output.is_empty() {
         return Ok(Line {
             text: None,
             truncated: false,
         });
     }
     Ok(Line {
-        truncated: !saw_newline && out.len() >= MAX_REQUEST_BYTES,
-        text: Some(String::from_utf8_lossy(&out).into_owned()),
+        truncated: !saw_newline && output.len() >= MAX_REQUEST_BYTES,
+        text: Some(String::from_utf8_lossy(&output).into_owned()),
     })
 }
 

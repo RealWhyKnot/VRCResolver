@@ -34,7 +34,7 @@ fn versions_parse_like_system_version() {
 }
 
 #[test]
-fn tags_drop_the_v_and_any_suffix() {
+fn tags_drop_their_version_prefix_and_any_suffix() {
     assert_eq!(
         Version::from_tag("v2026.10.14.0-C0A0"),
         Some(value("2026.10.14.0"))
@@ -154,27 +154,27 @@ fn stop_tries_ctrl_c_before_terminating() {
 }
 
 #[test]
-fn process_matching_uses_exe_stems_and_skips_ourselves() {
+fn process_matching_uses_executable_stems_and_skips_ourselves() {
     let procs = [
         ProcessInfo {
             pid: 1,
             parent_pid: 0,
-            exe: "vrcresolver.exe".to_owned(),
+            executable: "vrcresolver.exe".to_owned(),
         },
         ProcessInfo {
             pid: 2,
             parent_pid: 0,
-            exe: "WKVRCPROXY.EXE".to_owned(),
+            executable: "WKVRCPROXY.EXE".to_owned(),
         },
         ProcessInfo {
             pid: 3,
             parent_pid: 0,
-            exe: "vrcresolver.Updater.exe".to_owned(),
+            executable: "vrcresolver.Updater.exe".to_owned(),
         },
         ProcessInfo {
             pid: 4,
             parent_pid: 0,
-            exe: "vrcresolver.exe".to_owned(),
+            executable: "vrcresolver.exe".to_owned(),
         },
     ];
     assert_eq!(

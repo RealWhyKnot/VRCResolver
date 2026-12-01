@@ -52,7 +52,7 @@ fn contract() -> Value {
 }
 
 fn strings(root: &Value, name: &str) -> Vec<String> {
-    let mut out: Vec<String> = root[name]
+    let mut output: Vec<String> = root[name]
         .as_array()
         .unwrap_or_else(|| panic!("{name} is not an array"))
         .iter()
@@ -63,14 +63,14 @@ fn strings(root: &Value, name: &str) -> Vec<String> {
                 .to_owned()
         })
         .collect();
-    out.sort();
-    out
+    output.sort();
+    output
 }
 
 fn sorted(items: &[&str]) -> Vec<String> {
-    let mut out: Vec<String> = items.iter().map(|text| (*text).to_owned()).collect();
-    out.sort();
-    out
+    let mut output: Vec<String> = items.iter().map(|text| (*text).to_owned()).collect();
+    output.sort();
+    output
 }
 
 fn number(root: &Value, section: &str, name: &str) -> i32 {
@@ -103,10 +103,10 @@ fn integer(root: &Value, name: &str) -> Option<i64> {
 }
 
 fn encode(items: Vec<MessagePack>) -> Vec<u8> {
-    let mut out = Vec::new();
-    rmpv::encode::write_value(&mut out, &MessagePack::Array(items))
+    let mut output = Vec::new();
+    rmpv::encode::write_value(&mut output, &MessagePack::Array(items))
         .unwrap_or_else(|error| panic!("{error}"));
-    out
+    output
 }
 
 fn message_pack_text(value: &str) -> MessagePack {
@@ -246,11 +246,11 @@ fn recording_post(status: u16) -> (Post, Sent) {
 }
 
 fn reporter(enabled: bool, post: Post) -> (Reporter, Capture) {
-    let out = Capture::default();
-    let console = out.console();
+    let output = Capture::default();
+    let console = output.console();
     (
         Reporter::new(enabled, "1.2.3", console, machine(), post),
-        out,
+        output,
     )
 }
 

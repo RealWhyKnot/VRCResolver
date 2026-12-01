@@ -24,8 +24,9 @@ pub use vrcr_shared::release::{ANY_RELEASES_URL, REPO, STABLE_LATEST_URL, Versio
 
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(8);
 pub const UPDATE_REQUESTED_ENV: &str = "VRCRESOLVER_UPDATE_REQUESTED";
-pub const UPDATER_EXE: &str = "vrcresolver.Updater.exe";
-pub const STAGED_UPDATER_PAIRS: [(&str, &str); 1] = [("vrcresolver.Updater.next.exe", UPDATER_EXE)];
+pub const UPDATER_EXECUTABLE: &str = "vrcresolver.Updater.exe";
+pub const STAGED_UPDATER_PAIRS: [(&str, &str); 1] =
+    [("vrcresolver.Updater.next.exe", UPDATER_EXECUTABLE)];
 const MOVE_RETRIES: u32 = 3;
 const MOVE_RETRY_DELAY: Duration = Duration::from_millis(200);
 
@@ -201,7 +202,7 @@ pub fn start_manual_check(prompter: &Prompter, runtime: &tokio::runtime::Handle)
 }
 
 pub fn updater_command(install_dir: &Path) -> Command {
-    let mut command = Command::new(install_dir.join(UPDATER_EXE));
+    let mut command = Command::new(install_dir.join(UPDATER_EXECUTABLE));
     command
         .current_dir(install_dir)
         .env(UPDATE_REQUESTED_ENV, "1");
@@ -243,7 +244,7 @@ impl UpdateGate {
         install_dir: &Path,
         spawn: impl FnOnce(Command, UpdateTicket) -> io::Result<()>,
     ) -> UpdateStart {
-        if !install_dir.join(UPDATER_EXE).is_file() {
+        if !install_dir.join(UPDATER_EXECUTABLE).is_file() {
             return UpdateStart::UpdaterMissing;
         }
         if self.running.swap(true, Ordering::AcqRel) {

@@ -8,10 +8,10 @@ fn zip_extraction_restores_the_tree() {
         &zip,
         &[("pkg/vrcresolver.exe", "w"), ("pkg/tools/yt-dlp.exe", "y")],
     );
-    let out = dir.path().join("out");
-    extract_zip(&zip, &out).unwrap_or_else(|error| panic!("{error}"));
-    assert_eq!(read(&out.join("pkg/tools/yt-dlp.exe")), "y");
-    assert_eq!(resolve_payload_root(&out), Ok(out.join("pkg")));
+    let output = dir.path().join("out");
+    extract_zip(&zip, &output).unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(read(&output.join("pkg/tools/yt-dlp.exe")), "y");
+    assert_eq!(resolve_payload_root(&output), Ok(output.join("pkg")));
 }
 
 #[test]
@@ -19,8 +19,8 @@ fn zip_extraction_never_writes_outside_the_target() {
     let dir = temporary_directory();
     let zip = dir.path().join("evil.zip");
     build_zip(&zip, &[("../escaped.txt", "x"), ("ok.txt", "y")]);
-    let out = dir.path().join("out");
-    let _ = extract_zip(&zip, &out);
+    let output = dir.path().join("out");
+    let _ = extract_zip(&zip, &output);
     assert!(!dir.path().join("escaped.txt").exists());
     assert!(
         !dir.path()

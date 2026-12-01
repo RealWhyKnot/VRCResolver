@@ -38,7 +38,7 @@ async fn a_live_video_the_server_keeps_failing_switches_to_direct_and_back() {
     }
     assert!(
         harness
-            .out
+            .output
             .logs()
             .contains("switching it to direct playback")
     );
@@ -62,7 +62,12 @@ async fn a_live_video_the_server_keeps_failing_switches_to_direct_and_back() {
         urls[urls.len() - 2..],
         [broken.to_owned(), through_server(broken)]
     );
-    assert!(harness.out.logs().contains("going back through the server"));
+    assert!(
+        harness
+            .output
+            .logs()
+            .contains("going back through the server")
+    );
 
     let after = "https://video-edge.hls.ttvnw.net/v1/6/hls/seg.ts";
     assert_eq!(segment(&harness, after).await.status, 502);
@@ -86,5 +91,5 @@ async fn a_video_without_a_live_playlist_never_leaves_the_server() {
             .iter()
             .all(|url| url.starts_with("https://us1.vrcresolver.com/"))
     );
-    assert!(!harness.out.logs().contains("direct playback"));
+    assert!(!harness.output.logs().contains("direct playback"));
 }

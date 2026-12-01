@@ -144,7 +144,7 @@ impl Shim {
         let og_budget = budget::og_window(elapsed, re_ask.is_some(), self.server_retry_at_ms);
         let working_dir = og_path
             .parent()
-            .map_or_else(|| self.config.exe_dir.clone(), PathBuf::from);
+            .map_or_else(|| self.config.executable_directory.clone(), PathBuf::from);
         let started = Instant::now();
         let run = match og::run(&og_path, args, &working_dir, og_budget).await {
             Ok(og_run) => og_run,

@@ -82,7 +82,7 @@ fn legacy_state_file_without_failure_class_still_parses() {
     assert_eq!(entry.package, "Microsoft.HEVCVideoExtension");
     assert_eq!(
         entry.last_attempt_utc,
-        UNIX_EPOCH + Duration::from_secs(crate::common::T_2026_08_21 - 36 * 3600)
+        UNIX_EPOCH + Duration::from_secs(crate::common::UNIX_2026_08_21 - 36 * 3600)
     );
 }
 
@@ -148,7 +148,7 @@ fn run_check_reports_saves_state_and_refreshes_capabilities() {
     let mut env = Env::new();
     env.media_foundation = Box::new(|text| text == "av1");
     env.winget = Box::new(|_| WingetResult::exited(1, "No package found"));
-    let (console, out) = capture_console();
+    let (console, output) = capture_console();
     block_on(codec::run_check(
         &Installer::new(&env),
         &path,
@@ -156,10 +156,10 @@ fn run_check_reports_saves_state_and_refreshes_capabilities() {
         &console,
     ));
     assert_eq!(
-        out.text(),
+        output.text(),
         "  AV1 video support is ready.\n  HEVC video support couldn't be installed. VRCResolver will try again next week.\n  VP9 video support couldn't be installed. VRCResolver will try again next week.\n"
     );
-    let text = out.logs();
+    let text = output.logs();
     assert!(text.contains("AV1 Video Extension ready (mf)."), "{text}");
     assert!(
         text.contains("HEVC Video Extensions install failed (not_found); will retry next week."),

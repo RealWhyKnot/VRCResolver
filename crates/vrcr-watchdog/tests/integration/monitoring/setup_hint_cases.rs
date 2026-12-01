@@ -24,11 +24,11 @@ fn external_load_failure_points_to_repair_once_until_setup_recovers() {
     let local = "[AVProVideo] Opening https://localhost.youtube.com:57321/play/test/manifest.mp4\n[AVProVideo] Error: Loading failed\n";
 
     rig.feed(&mut monitor, local);
-    assert!(!rig.out.text().contains(SETUP_HINT));
+    assert!(!rig.output.text().contains(SETUP_HINT));
     assert_eq!(probes.load(Ordering::Relaxed), 0);
-    let before = rig.out.text().len();
+    let before = rig.output.text().len();
     rig.feed(&mut monitor, EXTERNAL_FAILURE);
-    let output = rig.out.text();
+    let output = rig.output.text();
     let (row, _) = output[before..].split_once(SETUP_HINT).expect("setup hint");
     assert!(row.contains("Failed"));
     assert!(row.contains("media.example.test"));
@@ -39,7 +39,7 @@ fn external_load_failure_points_to_repair_once_until_setup_recovers() {
         rig.feed(&mut monitor, EXTERNAL_FAILURE);
     }
     assert_eq!(probes.load(Ordering::Relaxed), 1);
-    assert_eq!(rig.out.text().matches(SETUP_HINT).count(), 1);
+    assert_eq!(rig.output.text().matches(SETUP_HINT).count(), 1);
 
     *incomplete.lock().unwrap_or_else(|error| error.into_inner()) = None;
     rig.clock.advance(secs(1));
@@ -48,14 +48,14 @@ fn external_load_failure_points_to_repair_once_until_setup_recovers() {
     rig.clock.advance(secs(30));
     rig.feed(&mut monitor, EXTERNAL_FAILURE);
     assert_eq!(probes.load(Ordering::Relaxed), 3);
-    assert_eq!(rig.out.text().matches(SETUP_HINT).count(), 1);
+    assert_eq!(rig.output.text().matches(SETUP_HINT).count(), 1);
 
     *incomplete.lock().unwrap_or_else(|error| error.into_inner()) = Some(false);
     rig.clock.advance(secs(30));
     monitor.poll_once(rig.now());
-    let before = rig.out.text().len();
+    let before = rig.output.text().len();
     rig.feed(&mut monitor, EXTERNAL_FAILURE);
-    let output = rig.out.text();
+    let output = rig.output.text();
     assert!(!output[before..].contains("repair"));
     assert!(output[before..].contains("VRChat couldn't load the video."));
     *incomplete.lock().unwrap_or_else(|error| error.into_inner()) = Some(true);
@@ -64,7 +64,7 @@ fn external_load_failure_points_to_repair_once_until_setup_recovers() {
         &mut monitor,
         "[AVProVideo] Opening rtsp://media.example.test/live\n[AVProVideo] Error: Loading failed\n",
     );
-    assert_eq!(rig.out.text().matches(SETUP_HINT).count(), 2);
+    assert_eq!(rig.output.text().matches(SETUP_HINT).count(), 2);
 }
 
 #[test]
@@ -88,7 +88,7 @@ fn running_and_reported_setup_passes_suppress_playback_hints() {
     let mut monitor = rig.monitor_with(dependencies);
     rig.feed(&mut monitor, EXTERNAL_FAILURE);
     assert_eq!(probes.load(Ordering::Relaxed), 0);
-    assert!(!rig.out.text().contains(SETUP_HINT));
+    assert!(!rig.output.text().contains(SETUP_HINT));
 
     *pass.lock().unwrap_or_else(|error| error.into_inner()) = SetupPass {
         generation: 1,
@@ -97,7 +97,7 @@ fn running_and_reported_setup_passes_suppress_playback_hints() {
     };
     rig.feed(&mut monitor, EXTERNAL_FAILURE);
     assert_eq!(probes.load(Ordering::Relaxed), 1);
-    assert!(!rig.out.text().contains(SETUP_HINT));
+    assert!(!rig.output.text().contains(SETUP_HINT));
 
     pass.lock()
         .unwrap_or_else(|error| error.into_inner())
@@ -105,7 +105,7 @@ fn running_and_reported_setup_passes_suppress_playback_hints() {
     monitor.poll_once(rig.now());
     rig.feed(&mut monitor, EXTERNAL_FAILURE);
     assert_eq!(probes.load(Ordering::Relaxed), 1);
-    assert!(!rig.out.text().contains(SETUP_HINT));
+    assert!(!rig.output.text().contains(SETUP_HINT));
 
     *pass.lock().unwrap_or_else(|error| error.into_inner()) = SetupPass {
         generation: 2,
@@ -114,5 +114,5 @@ fn running_and_reported_setup_passes_suppress_playback_hints() {
     monitor.poll_once(rig.now());
     rig.feed(&mut monitor, EXTERNAL_FAILURE);
     assert_eq!(probes.load(Ordering::Relaxed), 2);
-    assert_eq!(rig.out.text().matches(SETUP_HINT).count(), 1);
+    assert_eq!(rig.output.text().matches(SETUP_HINT).count(), 1);
 }

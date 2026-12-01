@@ -367,7 +367,7 @@ pub struct WrapperEventNotify {
 }
 
 pub fn to_line<T: Serialize>(frame: &T) -> serde_json::Result<Vec<u8>> {
-    let mut out = serde_json::to_vec(frame)?;
-    out.push(b'\n');
-    Ok(out)
+    let mut output = serde_json::to_vec(frame)?;
+    output.push(b'\n');
+    Ok(output)
 }

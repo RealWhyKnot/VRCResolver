@@ -39,8 +39,8 @@ fn now() -> SystemTime {
 }
 
 fn capture_console() -> (Console, Capture) {
-    let out = Capture::default();
-    (out.console(), out)
+    let output = Capture::default();
+    (output.console(), output)
 }
 
 fn custom_cert(cn: &str, sans: &[&str], ca: bool, eku: ExtendedKeyUsagePurpose) -> Vec<u8> {
@@ -167,9 +167,9 @@ impl TlsHost for FakeHost {
     }
 
     fn protect(&self, data: &[u8]) -> io::Result<Vec<u8>> {
-        let mut out = b"sealed:".to_vec();
-        out.extend(data.iter().map(|byte| byte ^ 0x5A));
-        Ok(out)
+        let mut output = b"sealed:".to_vec();
+        output.extend(data.iter().map(|byte| byte ^ 0x5A));
+        Ok(output)
     }
 
     fn unprotect(&self, data: &[u8]) -> io::Result<Vec<u8>> {
@@ -210,10 +210,10 @@ impl TlsHost for FakeHost {
 }
 
 fn manager<'a>(host: &'a FakeHost, clock: &ManualClock) -> (RelayTls<'a>, Capture) {
-    let (console, out) = capture_console();
+    let (console, output) = capture_console();
     (
         RelayTls::new(host, &host.paths.state_dir, console, clock.now()),
-        out,
+        output,
     )
 }
 
@@ -246,9 +246,9 @@ async fn https_get(port: u16, sni: &str, root: &[u8], path: &str) -> String {
     )
     .await
     .unwrap_or_else(|error| panic!("{error}"));
-    let mut out = Vec::new();
-    let _ = tls.read_to_end(&mut out).await;
-    String::from_utf8_lossy(&out).into_owned()
+    let mut output = Vec::new();
+    let _ = tls.read_to_end(&mut output).await;
+    String::from_utf8_lossy(&output).into_owned()
 }
 
 #[cfg(windows)]

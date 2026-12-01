@@ -96,7 +96,10 @@ fn unclosable_watchdog_stops_before_touching_anything() {
     fake.pids = vec![11];
     fake.images = HashMap::from([(11, Some(installation.path.join("vrcresolver.exe")))]);
     fake.stop_ok = false;
-    assert_eq!(flow::run(&fake, &installation.exe, &roots()), EXIT_ERRORS);
+    assert_eq!(
+        flow::run(&fake, &installation.executable, &roots()),
+        EXIT_ERRORS
+    );
     assert_eq!(fake.events(), vec!["stop 11".to_owned()]);
     assert!(
         fake.errors()
@@ -105,7 +108,7 @@ fn unclosable_watchdog_stops_before_touching_anything() {
         fake.errors()
     );
     assert_eq!(
-        fake.out.borrow().last().map(String::as_str),
+        fake.output.borrow().last().map(String::as_str),
         Some("Uninstall stopped at close-watchdog -- see the message above.")
     );
 }
@@ -116,33 +119,39 @@ fn other_installs_are_left_running() {
     let mut fake = Fake::new();
     fake.pids = vec![5];
     fake.images = HashMap::from([(5, Some(PathBuf::from(r"Z:\elsewhere\vrcresolver.exe")))]);
-    assert_eq!(flow::run(&fake, &installation.exe, &roots()), EXIT_OK);
+    assert_eq!(
+        flow::run(&fake, &installation.executable, &roots()),
+        EXIT_OK
+    );
     assert!(
         !fake
             .events()
             .iter()
             .any(|text| text.starts_with("stop") || text == "settle")
     );
-    assert!(fake.out().contains("skipped_other_installs=1"));
+    assert!(fake.output().contains("skipped_other_installs=1"));
 }
 
 #[test]
-fn missing_watchdog_exe_skips_both_elevated_steps() {
+fn missing_watchdog_executable_skips_both_elevated_steps() {
     let installation = install(false);
     let mut fake = Fake::new();
     fake.hosts_entry = true;
-    assert_eq!(flow::run(&fake, &installation.exe, &roots()), EXIT_OK);
+    assert_eq!(
+        flow::run(&fake, &installation.executable, &roots()),
+        EXIT_OK
+    );
     assert!(
         !fake
             .events()
             .iter()
             .any(|text| text.starts_with("elevate") || text.starts_with("check"))
     );
-    let out = fake.out();
-    assert!(out.contains(
+    let output = fake.output();
+    assert!(output.contains(
         "[uninstall] remove-hosts skipped: watchdog exe missing (can't re-exec elevated)"
     ));
-    assert!(out.contains(
+    assert!(output.contains(
         "[uninstall] remove-relay-tls skipped: watchdog exe missing (can't re-exec elevated)"
     ));
 }

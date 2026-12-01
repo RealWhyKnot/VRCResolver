@@ -36,7 +36,7 @@ struct Rig {
     gate: Arc<HealthGate>,
     local: Arc<CountingStep>,
     reports: Reports,
-    out: Capture,
+    output: Capture,
     _dir: TempDir,
 }
 
@@ -64,14 +64,14 @@ fn one_failure_from_open() -> Arc<HealthGate> {
 
 fn rig(mesh: Arc<FakeMesh>, hosts: &[&str]) -> Rig {
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
-    let out = Capture::default();
+    let output = Capture::default();
     let hint = Arc::new(OgFallbackHint::default());
     let gate = one_failure_from_open();
     let local = Arc::new(CountingStep::default());
     let reports: Reports = Arc::default();
     let sink = Arc::clone(&reports);
     let step: Arc<dyn local::Step> = Arc::<CountingStep>::clone(&local);
-    let ipc = Ipc::builder(Arc::clone(&mesh), out.console(), Log::disabled())
+    let ipc = Ipc::builder(Arc::clone(&mesh), output.console(), Log::disabled())
         .cache(seeded_cache(&dir))
         .og_hint(Arc::clone(&hint))
         .health(Arc::clone(&gate))
@@ -90,7 +90,7 @@ fn rig(mesh: Arc<FakeMesh>, hosts: &[&str]) -> Rig {
         gate,
         local,
         reports,
-        out,
+        output,
         _dir: dir,
     }
 }
@@ -225,7 +225,7 @@ async fn listed_host_shows_one_calm_console_line() {
 
     ask(&rig.ipc, &resolve_line("c1", KSYNC_URL, "")).await;
 
-    let console = rig.out.text();
+    let console = rig.output.text();
     assert_eq!(
         console.matches(NATIVE_FALLBACK_SENTENCE).count(),
         1,
@@ -237,7 +237,7 @@ async fn listed_host_shows_one_calm_console_line() {
         !console.contains("VRChat will try it on its own"),
         "{console}"
     );
-    let logs = rig.out.logs();
+    let logs = rig.output.logs();
     assert!(!logs.contains("resolve failed"), "{logs}");
     assert!(
         logs.contains("native fallback (site blocks the server) id=c1"),
@@ -259,7 +259,10 @@ async fn server_native_fallback_host_reply_is_expected_and_not_retried() {
     assert_eq!(reason(&value), fallback::NATIVE_FALLBACK_HOST);
     assert_eq!(rig.mesh.resolves().len(), 1);
     assert_nothing_counted(&rig, KSYNC_URL);
-    assert_eq!(rig.out.text().matches(NATIVE_FALLBACK_SENTENCE).count(), 1);
+    assert_eq!(
+        rig.output.text().matches(NATIVE_FALLBACK_SENTENCE).count(),
+        1
+    );
 }
 
 #[tokio::test(start_paused = true)]

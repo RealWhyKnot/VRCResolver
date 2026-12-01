@@ -48,7 +48,7 @@ impl Capture {
 
 struct Harness {
     client: MeshClient,
-    out: Capture,
+    output: Capture,
     log_path: std::path::PathBuf,
     dir: TempDir,
 }
@@ -56,8 +56,8 @@ struct Harness {
 impl Harness {
     fn new() -> Harness {
         let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
-        let out = Capture::default();
-        let console = Console::new(Box::new(out.clone()), Style::plain(), String::new);
+        let output = Capture::default();
+        let console = Console::new(Box::new(output.clone()), Style::plain(), String::new);
         let log_path = dir.path().join("watchdog.log");
         console.tee_to(Log::to_file(&log_path));
         let config = Config::new(dir.path(), "test");
@@ -69,7 +69,7 @@ impl Harness {
         );
         Harness {
             client,
-            out,
+            output,
             log_path,
             dir,
         }
@@ -129,10 +129,10 @@ fn seed_cache(path: &Path) {
 }
 
 fn message_pack_frame(items: Vec<rmpv::Value>) -> Vec<u8> {
-    let mut out = Vec::new();
-    rmpv::encode::write_value(&mut out, &rmpv::Value::Array(items))
+    let mut output = Vec::new();
+    rmpv::encode::write_value(&mut output, &rmpv::Value::Array(items))
         .unwrap_or_else(|error| panic!("{error}"));
-    out
+    output
 }
 
 fn message_pack_string(text: &str) -> rmpv::Value {

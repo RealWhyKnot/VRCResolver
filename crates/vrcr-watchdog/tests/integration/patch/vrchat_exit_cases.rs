@@ -167,7 +167,7 @@ fn vrchat_exit_restores_tools_so_the_next_start_sees_a_clean_stop() {
     next.recover_from_unclean_shutdown();
     assert!(!rig.flag().exists());
     assert_eq!(read(&rig.target), og);
-    let output = rig.out.logs();
+    let output = rig.output.logs();
     assert!(!output.contains("Recovery:"), "{output}");
     assert!(!output.contains("[warn]"), "{output}");
 }
@@ -393,7 +393,7 @@ fn giving_up_on_a_restore_says_why_in_the_log() {
     let rig = Rig::new();
     let session = PatchSession::new(rig.manager(), &rig.state, rig.console());
     session.gave_up(vrchat::RETRIES);
-    let output = rig.out.logs();
+    let output = rig.output.logs();
     assert!(
         output.contains("its own yt-dlp.exe could not be put back after 10 tries"),
         "{output}"

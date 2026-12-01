@@ -221,7 +221,7 @@ pub mod version {
     }
 
     fn languages(block: &[u8]) -> Vec<String> {
-        let mut out = Vec::new();
+        let mut output = Vec::new();
         let wide_query = wide("\\VarFileInfo\\Translation");
         let mut ptr: *mut c_void = std::ptr::null_mut();
         let mut len: u32 = 0;
@@ -242,15 +242,15 @@ pub mod version {
             for [language_low, language_high, page_low, page_high] in raw.as_chunks::<4>().0 {
                 let language = u16::from_le_bytes([*language_low, *language_high]);
                 let code_page = u16::from_le_bytes([*page_low, *page_high]);
-                out.push(format!("{language:04X}{code_page:04X}"));
+                output.push(format!("{language:04X}{code_page:04X}"));
             }
         }
         for fallback in ["040904B0", "040904E4", "04090000"] {
-            if !out.iter().any(|line| line == fallback) {
-                out.push(fallback.to_owned());
+            if !output.iter().any(|line| line == fallback) {
+                output.push(fallback.to_owned());
             }
         }
-        out
+        output
     }
 
     pub fn query(path: &Path) -> Option<VersionInfo> {

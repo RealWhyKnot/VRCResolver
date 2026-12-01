@@ -54,13 +54,13 @@ async fn playback_contract_avpro_session_owns_attribution_and_recovery() {
     let emitted = Arc::new(EmittedUrls::default());
     let upstream = ReqwestUpstream::with_overrides(tls(), &[("us1.vrcresolver.com", origin.addr)])
         .expect("TCP upstream");
-    let (mut dependencies, stats, _) = dependencies(Arc::new(upstream), &fixture.out);
+    let (mut dependencies, stats, _) = dependencies(Arc::new(upstream), &fixture.output);
     dependencies.policy = mesh.first_party();
     let relay = RelayServer::start(RelayConfig::http(0), dependencies)
         .await
         .expect("relay");
     let ipc = Arc::new(
-        Ipc::builder(Arc::clone(&mesh), fixture.out.console(), Log::disabled())
+        Ipc::builder(Arc::clone(&mesh), fixture.output.console(), Log::disabled())
             .cache(Arc::clone(&cache))
             .og_hint(Arc::clone(&hint))
             .emitted(Arc::clone(&emitted))
@@ -109,7 +109,7 @@ async fn playback_contract_avpro_session_owns_attribution_and_recovery() {
     let mut monitor_dependencies = MonitorDependencies::new(
         Arc::<MeshClient>::clone(&mesh),
         mesh.first_party(),
-        fixture.out.console(),
+        fixture.output.console(),
         Log::disabled(),
     );
     monitor_dependencies.cache = Some(Arc::clone(&cache));
@@ -182,10 +182,10 @@ async fn playback_contract_first_party_unity_delivery_arms_native() {
     let emitted = Arc::new(EmittedUrls::default());
     let (_, stats, _) = dependencies(
         Arc::new(ReqwestUpstream::with_overrides(tls(), &[]).expect("upstream")),
-        &fixture.out,
+        &fixture.output,
     );
     let ipc = Arc::new(
-        Ipc::builder(Arc::clone(&mesh), fixture.out.console(), Log::disabled())
+        Ipc::builder(Arc::clone(&mesh), fixture.output.console(), Log::disabled())
             .og_hint(Arc::clone(&hint))
             .emitted(Arc::clone(&emitted))
             .first_party(mesh.first_party())
@@ -210,7 +210,7 @@ async fn playback_contract_first_party_unity_delivery_arms_native() {
     let mut monitor_dependencies = MonitorDependencies::new(
         Arc::<MeshClient>::clone(&mesh),
         mesh.first_party(),
-        fixture.out.console(),
+        fixture.output.console(),
         Log::disabled(),
     );
     monitor_dependencies.og_hint = Some(Arc::clone(&hint));

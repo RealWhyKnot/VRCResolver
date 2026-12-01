@@ -239,9 +239,9 @@ pub fn shared(upstream: impl Upstream + 'static) -> Arc<dyn Upstream> {
 }
 
 pub async fn collect(mut body: BodyStream) -> io::Result<Vec<u8>> {
-    let mut out = Vec::new();
+    let mut output = Vec::new();
     while let Some(chunk) = body.next().await {
-        out.extend_from_slice(&chunk?);
+        output.extend_from_slice(&chunk?);
     }
-    Ok(out)
+    Ok(output)
 }

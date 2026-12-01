@@ -10,7 +10,8 @@ use vrcr_shared::install_manifest::manifest_paths;
 pub use vrcr_shared::install_manifest::normalize_relative;
 
 use crate::{
-    LEGACY_WATCHDOG_EXE, MANIFEST_RELATIVE_PATH, STAGED_UPDATER_EXE, UPDATER_EXE, WATCHDOG_EXE,
+    LEGACY_WATCHDOG_EXECUTABLE, MANIFEST_RELATIVE_PATH, STAGED_UPDATER_EXECUTABLE,
+    UPDATER_EXECUTABLE, WATCHDOG_EXECUTABLE,
 };
 
 const MOVE_RETRIES: u32 = 3;
@@ -55,7 +56,7 @@ pub fn read_manifest_paths(root: &Path) -> BTreeMap<String, String> {
 }
 
 fn contains_watchdog(dir: &Path) -> bool {
-    dir.join(WATCHDOG_EXE).is_file() || dir.join(LEGACY_WATCHDOG_EXE).is_file()
+    dir.join(WATCHDOG_EXECUTABLE).is_file() || dir.join(LEGACY_WATCHDOG_EXECUTABLE).is_file()
 }
 
 pub fn resolve_payload_root(extract_root: &Path) -> Result<PathBuf, String> {
@@ -71,17 +72,17 @@ pub fn resolve_payload_root(extract_root: &Path) -> Result<PathBuf, String> {
     match candidates.as_slice() {
         [only] => Ok(only.clone()),
         _ => Err(format!(
-            "Release zip did not contain a recognizable payload root for {WATCHDOG_EXE}."
+            "Release zip did not contain a recognizable payload root for {WATCHDOG_EXECUTABLE}."
         )),
     }
 }
 
 pub fn ensure_staged_updater_copy(payload_root: &Path) -> Result<(), String> {
-    let updater = payload_root.join(UPDATER_EXE);
+    let updater = payload_root.join(UPDATER_EXECUTABLE);
     if !updater.is_file() {
         return Ok(());
     }
-    fs::copy(&updater, payload_root.join(STAGED_UPDATER_EXE))
+    fs::copy(&updater, payload_root.join(STAGED_UPDATER_EXECUTABLE))
         .map(drop)
         .map_err(|error| {
             format!("Failed to stage updater refresh copy in extracted payload: {error}")
@@ -89,7 +90,7 @@ pub fn ensure_staged_updater_copy(payload_root: &Path) -> Result<(), String> {
 }
 
 fn files_under(root: &Path) -> io::Result<Vec<PathBuf>> {
-    let mut out = Vec::new();
+    let mut output = Vec::new();
     let mut stack = vec![root.to_path_buf()];
     while let Some(dir) = stack.pop() {
         for entry in fs::read_dir(&dir)? {
@@ -98,12 +99,12 @@ fn files_under(root: &Path) -> io::Result<Vec<PathBuf>> {
             if entry.file_type()?.is_dir() {
                 stack.push(path);
             } else {
-                out.push(path);
+                output.push(path);
             }
         }
     }
-    out.sort();
-    Ok(out)
+    output.sort();
+    Ok(output)
 }
 
 fn suffixed(path: &Path, tag: &str) -> PathBuf {
@@ -141,7 +142,8 @@ fn replace_error(destination: &Path, error: &io::Error) -> String {
             destination.display()
         );
     }
-    if name_is(destination, WATCHDOG_EXE) || name_is(destination, LEGACY_WATCHDOG_EXE) {
+    if name_is(destination, WATCHDOG_EXECUTABLE) || name_is(destination, LEGACY_WATCHDOG_EXECUTABLE)
+    {
         return format!(
             "Failed to replace {} -- watchdog process may not have fully exited yet. Wait a few seconds and re-run the updater. ({error})",
             destination.display()
@@ -166,7 +168,7 @@ fn stage(from: &Path, to: &Path) -> Result<Vec<(PathBuf, PathBuf)>, String> {
                 fs::create_dir_all(parent)
                     .map_err(|error| format!("could not create {}: {error}", parent.display()))?;
             }
-            if name_is(&target, UPDATER_EXE) {
+            if name_is(&target, UPDATER_EXECUTABLE) {
                 continue;
             }
             let temp = suffixed(&target, "new");

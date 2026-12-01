@@ -263,7 +263,7 @@ const RELAY_PATH: &str = "/play/relay-7/index.m3u8";
 
 fn relay_stats(rig: &Rig) -> Arc<Stats> {
     let stats = Arc::new(Stats::new(rig.now()));
-    let console = rig.out.console();
+    let console = rig.output.console();
     let request = vrcr_shared::wire::ResolveRequest {
         id: "req-relay".to_owned(),
         url: SOURCE.to_owned(),
@@ -362,8 +362,8 @@ fn a_unity_player_error_routes_the_next_resolve_to_unity_then_native() {
     assert_eq!(failed[0].source_url.as_deref(), Some(UNITY_SOURCE));
     assert!(hint(&rig).prefers_unity(UNITY_SOURCE));
     assert!(!hint(&rig).should_prefer_og(UNITY_SOURCE));
-    assert!(rig.out.logs().contains("player=non_avpro"));
-    assert!(rig.out.logs().contains("next=unity"));
+    assert!(rig.output.logs().contains("player=non_avpro"));
+    assert!(rig.output.logs().contains("next=unity"));
 
     hint(&rig).unity_served(UNITY_SOURCE, "https://media.example/unity.mp4");
     rig.clock.advance(secs(20));
@@ -372,7 +372,7 @@ fn a_unity_player_error_routes_the_next_resolve_to_unity_then_native() {
         .record_resolve_request(UNITY_SOURCE, rig.now());
     rig.feed(&mut monitor, &unity_error(UNITY_SOURCE));
     assert!(hint(&rig).should_prefer_og(UNITY_SOURCE));
-    assert!(rig.out.logs().contains("next=native og_hint="));
+    assert!(rig.output.logs().contains("next=native og_hint="));
 }
 
 #[test]

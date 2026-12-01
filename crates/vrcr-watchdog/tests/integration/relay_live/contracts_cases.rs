@@ -92,14 +92,14 @@ async fn performance_window_counts_relay_traffic_only_when_enabled() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn https_without_a_certificate_refuses_to_start() {
-    let out = Capture::default();
-    let (dependencies, _, _) = dependencies(Arc::new(Script::default()), &out);
+    let output = Capture::default();
+    let (dependencies, _, _) = dependencies(Arc::new(Script::default()), &output);
     let mut config = RelayConfig::http(0);
     config.scheme = "https".to_owned();
     assert!(RelayServer::start(config, dependencies).await.is_err());
     assert!(
-        out.logs().contains("no certificate loaded"),
+        output.logs().contains("no certificate loaded"),
         "{}",
-        out.logs()
+        output.logs()
     );
 }

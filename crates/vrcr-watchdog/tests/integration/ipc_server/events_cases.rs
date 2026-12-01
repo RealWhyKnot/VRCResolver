@@ -10,8 +10,8 @@ async fn proxied_player_failures_share_wrapper_dedupe_and_reopening_resets_it() 
     const PROXY: &str = "https://us1.vrcresolver.com/api/proxy/stream/video.mp4";
     for wrapper_first in [true, false] {
         let dir = TempDir::new().expect("test directory");
-        let out = crate::common::mesh::Capture::default();
-        let console = out.console();
+        let output = crate::common::mesh::Capture::default();
+        let console = output.console();
         let stats = Arc::new(Stats::new(SystemTime::now()));
         let mesh = FakeMesh::always(Step::Reply {
             action: action::RESOLVED,
@@ -53,7 +53,7 @@ async fn proxied_player_failures_share_wrapper_dedupe_and_reopening_resets_it() 
             monitor.process_text("[AVProVideo] Error: Loading failed\n", SystemTime::now());
             exchange(&ipc, &notification).await;
             exchange(&ipc, &notification).await;
-            let text = out.text();
+            let text = output.text();
             assert_eq!(text.matches("Failed").count(), expected, "{text}");
             let sentence = if wrapper_first {
                 "VRChat's own yt-dlp couldn't load it either."
@@ -61,7 +61,7 @@ async fn proxied_player_failures_share_wrapper_dedupe_and_reopening_resets_it() 
                 "VRChat couldn't load the video."
             };
             assert_eq!(text.matches(sentence).count(), expected);
-            let log = out.logs();
+            let log = output.logs();
             assert_eq!(log.matches("[vrclog] load_failure ms=").count(), expected);
             assert_eq!(
                 log.matches("[wrapper][warn] !! og also failed").count(),
@@ -82,8 +82,8 @@ async fn wrapper_and_player_failure_print_only_the_first_row_and_keep_both_logs(
 
     for wrapper_first in [true, false] {
         let dir = TempDir::new().expect("test directory");
-        let out = crate::common::mesh::Capture::default();
-        let console = out.console();
+        let output = crate::common::mesh::Capture::default();
+        let console = output.console();
         let mesh = FakeMesh::always(fallback_step(fallback::ALL_CONFIGS_FAILED));
         let stats = Arc::new(Stats::new(SystemTime::now()));
         let ipc = Ipc::builder(Arc::clone(&mesh), console.clone(), Log::disabled())
@@ -110,7 +110,7 @@ async fn wrapper_and_player_failure_print_only_the_first_row_and_keep_both_logs(
             }
             monitor.process_text("[AVProVideo] Error: Loading failed\n", SystemTime::now());
             exchange(&ipc, &notification).await;
-            let text = out.text();
+            let text = output.text();
             assert_eq!(text.matches("Failed").count(), expected, "{text}");
             let first = if wrapper_first {
                 "VRChat's own yt-dlp couldn't load it either."
@@ -124,7 +124,7 @@ async fn wrapper_and_player_failure_print_only_the_first_row_and_keep_both_logs(
             };
             assert_eq!(text.matches(first).count(), expected);
             assert!(!text.contains(second));
-            let log = out.logs();
+            let log = output.logs();
             assert_eq!(log.matches("[vrclog] load_failure ms=").count(), expected);
             assert_eq!(
                 log.matches("[wrapper][warn] !! og also failed").count(),

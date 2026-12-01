@@ -113,15 +113,15 @@ async fn oversized_request_without_newline_is_rejected() {
             }
             sent += chunk.len();
         }
-        let mut out = Vec::new();
-        let _ = client.read_to_end(&mut out).await;
-        out
+        let mut output = Vec::new();
+        let _ = client.read_to_end(&mut output).await;
+        output
     });
     ipc.handle(&mut server).await;
     drop(server);
-    let out = writer.await.unwrap_or_default();
+    let output = writer.await.unwrap_or_default();
     let value: Value =
-        serde_json::from_slice(out.strip_suffix(b"\n").unwrap_or(&out)).unwrap_or_default();
+        serde_json::from_slice(output.strip_suffix(b"\n").unwrap_or(&output)).unwrap_or_default();
     assert_eq!(reason(&value), fallback::INTERNAL_ERROR);
 }
 

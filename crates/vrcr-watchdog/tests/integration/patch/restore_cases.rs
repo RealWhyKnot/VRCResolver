@@ -19,7 +19,7 @@ fn missing_wrapper_with_backup_restores_once_and_never_moves_target_again() {
     assert_eq!(rig.snapshot(), before);
     assert_eq!(read(&rig.target), vrc);
     assert_eq!(
-        rig.out
+        rig.output
             .logs()
             .matches("our yt-dlp wrapper is missing")
             .count(),
@@ -167,7 +167,7 @@ fn restore_helper_fails_when_the_target_is_fully_locked() {
     drop(lock);
     assert!(!ok);
     assert!(rig.backup.is_file());
-    assert!(rig.out.logs().contains("restore error: "));
+    assert!(rig.output.logs().contains("restore error: "));
 }
 
 #[test]

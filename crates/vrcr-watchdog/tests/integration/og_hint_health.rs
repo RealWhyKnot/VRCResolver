@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use crate::common::{ManualClock, T_2026_05_22, T_2026_09_29};
+use crate::common::{ManualClock, UNIX_2026_05_22, UNIX_2026_09_29};
 use vrcr_watchdog::og_hint::{self, OgFallbackHint};
 
 const FIRST_VIDEO: &str = "https://www.youtube.com/watch?v=abcdefghijk";
@@ -15,13 +15,13 @@ fn hint(clock: &ManualClock) -> OgFallbackHint {
 
 #[test]
 fn should_prefer_og_defaults_false_when_source_never_failed() {
-    let clock = ManualClock::utc(T_2026_05_22);
+    let clock = ManualClock::utc(UNIX_2026_05_22);
     assert!(!hint(&clock).should_prefer_og(FIRST_VIDEO));
 }
 
 #[test]
 fn first_failure_arms_a_five_minute_lease() {
-    let clock = ManualClock::utc(T_2026_05_22);
+    let clock = ManualClock::utc(UNIX_2026_05_22);
     let fallback_hint = hint(&clock);
     assert_eq!(
         fallback_hint.record_load_failure(FIRST_VIDEO),
@@ -37,7 +37,7 @@ fn first_failure_arms_a_five_minute_lease() {
 
 #[test]
 fn repeated_failures_escalate_to_fifteen_then_thirty_minutes() {
-    let clock = ManualClock::utc(T_2026_05_22);
+    let clock = ManualClock::utc(UNIX_2026_05_22);
     let fallback_hint = hint(&clock);
     assert_eq!(fallback_hint.record_load_failure(CDN4), Some(MINS(5)));
     clock.advance(MINS(6));
@@ -53,7 +53,7 @@ fn repeated_failures_escalate_to_fifteen_then_thirty_minutes() {
 
 #[test]
 fn signals_for_one_failed_play_count_as_a_single_strike() {
-    let clock = ManualClock::utc(T_2026_05_22);
+    let clock = ManualClock::utc(UNIX_2026_05_22);
     let fallback_hint = hint(&clock);
     fallback_hint.record_load_failure(CDN4);
     clock.advance(SECS(5));
@@ -65,7 +65,7 @@ fn signals_for_one_failed_play_count_as_a_single_strike() {
 
 #[test]
 fn strikes_are_forgotten_after_two_quiet_hours() {
-    let clock = ManualClock::utc(T_2026_05_22);
+    let clock = ManualClock::utc(UNIX_2026_05_22);
     let fallback_hint = hint(&clock);
     fallback_hint.record_load_failure(FIRST_VIDEO);
     clock.advance(MINS(10));
@@ -80,7 +80,7 @@ fn strikes_are_forgotten_after_two_quiet_hours() {
 
 #[test]
 fn record_load_failure_is_keyed_by_normalized_source_url() {
-    let clock = ManualClock::utc(T_2026_05_22);
+    let clock = ManualClock::utc(UNIX_2026_05_22);
     let fallback_hint = hint(&clock);
     fallback_hint.record_load_failure("https://youtu.be/abcdefghijk?si=tracking123");
     assert!(fallback_hint.should_prefer_og(FIRST_VIDEO));
@@ -100,7 +100,7 @@ fn record_load_failure_is_keyed_by_normalized_source_url() {
 
 #[test]
 fn meaningful_query_parameters_keep_sources_apart() {
-    let clock = ManualClock::utc(T_2026_05_22);
+    let clock = ManualClock::utc(UNIX_2026_05_22);
     let fallback_hint = hint(&clock);
     fallback_hint.record_load_failure("https://example.com/play?id=1&utm_medium=a");
     assert!(fallback_hint.should_prefer_og("https://example.com/play?id=1"));
@@ -109,7 +109,7 @@ fn meaningful_query_parameters_keep_sources_apart() {
 
 #[test]
 fn try_clear_removes_active_entry_and_resets_strikes() {
-    let clock = ManualClock::utc(T_2026_05_22);
+    let clock = ManualClock::utc(UNIX_2026_05_22);
     let fallback_hint = hint(&clock);
     fallback_hint.record_load_failure(FIRST_VIDEO);
     clock.advance(MINS(6));
@@ -125,7 +125,7 @@ fn try_clear_removes_active_entry_and_resets_strikes() {
 
 #[test]
 fn record_load_failure_with_empty_url_is_a_no_op() {
-    let clock = ManualClock::utc(T_2026_05_22);
+    let clock = ManualClock::utc(UNIX_2026_05_22);
     let fallback_hint = hint(&clock);
     assert_eq!(fallback_hint.record_load_failure(""), None);
     assert_eq!(fallback_hint.live_entry_count(), 0);
@@ -134,7 +134,7 @@ fn record_load_failure_with_empty_url_is_a_no_op() {
 
 #[test]
 fn og_block_is_scoped_to_one_normalized_url() {
-    let clock = ManualClock::utc(T_2026_09_29);
+    let clock = ManualClock::utc(UNIX_2026_09_29);
     let fallback_hint = hint(&clock);
     assert!(fallback_hint.record_og_blocked("https://youtu.be/abcdefghijk"));
     assert!(fallback_hint.is_og_blocked(FIRST_VIDEO));
@@ -145,7 +145,7 @@ fn og_block_is_scoped_to_one_normalized_url() {
 
 #[test]
 fn blocked_and_hinted_source_prefers_our_resolver() {
-    let clock = ManualClock::utc(T_2026_09_29);
+    let clock = ManualClock::utc(UNIX_2026_09_29);
     let fallback_hint = hint(&clock);
     fallback_hint.record_load_failure(FIRST_VIDEO);
     fallback_hint.record_load_failure(SECOND_VIDEO);
@@ -160,7 +160,7 @@ fn blocked_and_hinted_source_prefers_our_resolver() {
 
 #[test]
 fn hint_armed_after_an_og_block_still_defers_to_our_resolver() {
-    let clock = ManualClock::utc(T_2026_09_29);
+    let clock = ManualClock::utc(UNIX_2026_09_29);
     let fallback_hint = hint(&clock);
     fallback_hint.record_og_blocked(FIRST_VIDEO);
     assert_eq!(
@@ -173,7 +173,7 @@ fn hint_armed_after_an_og_block_still_defers_to_our_resolver() {
 
 #[test]
 fn record_og_blocked_reports_only_the_first_block_and_refreshes_expiry() {
-    let clock = ManualClock::utc(T_2026_09_29);
+    let clock = ManualClock::utc(UNIX_2026_09_29);
     let fallback_hint = hint(&clock);
     assert!(fallback_hint.record_og_blocked("https://youtu.be/abcdefghijk"));
     clock.advance(og_hint::OG_BLOCKED_TTL - SECS(60));
@@ -202,7 +202,7 @@ fn leases_follow_the_strike_count() {
 
 #[test]
 fn hint_map_stays_bounded() {
-    let clock = ManualClock::utc(T_2026_05_22);
+    let clock = ManualClock::utc(UNIX_2026_05_22);
     let fallback_hint = hint(&clock);
     for index in 0..(og_hint::MAX_ENTRIES + 50) {
         fallback_hint.record_load_failure(&format!("https://example.com/v{index}.mp4"));
@@ -217,7 +217,7 @@ fn hint_map_stays_bounded() {
 
 #[test]
 fn a_non_avpro_rejection_tries_unity_before_native() {
-    let clock = ManualClock::utc(T_2026_05_22);
+    let clock = ManualClock::utc(UNIX_2026_05_22);
     let fallback_hint = hint(&clock);
     assert!(!fallback_hint.prefers_unity(FIRST_VIDEO));
     assert_eq!(
@@ -242,7 +242,7 @@ fn a_non_avpro_rejection_tries_unity_before_native() {
 
 #[test]
 fn the_unity_route_expires() {
-    let clock = ManualClock::utc(T_2026_05_22);
+    let clock = ManualClock::utc(UNIX_2026_05_22);
     let fallback_hint = hint(&clock);
     assert_eq!(
         fallback_hint.record_non_avpro_rejection(FIRST_VIDEO),
@@ -260,7 +260,7 @@ fn the_unity_route_expires() {
 
 #[test]
 fn a_rejection_for_a_unity_served_source_goes_native_without_a_detour() {
-    let clock = ManualClock::utc(T_2026_05_22);
+    let clock = ManualClock::utc(UNIX_2026_05_22);
     let fallback_hint = hint(&clock);
     fallback_hint.unity_served(SECOND_VIDEO, "https://media.example/def.mp4");
     assert!(!fallback_hint.prefers_unity(SECOND_VIDEO));
@@ -272,7 +272,7 @@ fn a_rejection_for_a_unity_served_source_goes_native_without_a_detour() {
 
 #[test]
 fn a_mid_play_failure_keeps_the_gateway_failure_excuse() {
-    let clock = ManualClock::utc(T_2026_05_22);
+    let clock = ManualClock::utc(UNIX_2026_05_22);
     let fallback_hint = hint(&clock);
     assert_eq!(fallback_hint.record_gateway_failure(FIRST_VIDEO), None);
     assert_eq!(fallback_hint.record_mid_play_failure(FIRST_VIDEO), None);

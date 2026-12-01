@@ -104,12 +104,15 @@ impl Host for RealHost {
             .is_ok_and(|bytes| hosts::contains_bypass_entry(&String::from_utf8_lossy(&bytes)))
     }
 
-    fn elevate(&self, exe: &Path, arg: &str, timeout: Duration) -> Elevated {
-        win::run_elevated(exe, arg, timeout)
+    fn elevate(&self, executable: &Path, arg: &str, timeout: Duration) -> Elevated {
+        win::run_elevated(executable, arg, timeout)
     }
 
-    fn run_check(&self, exe: &Path, arg: &str) -> Option<i32> {
-        let mut child = hidden(&mut Command::new(exe)).arg(arg).spawn().ok()?;
+    fn run_check(&self, executable: &Path, arg: &str) -> Option<i32> {
+        let mut child = hidden(&mut Command::new(executable))
+            .arg(arg)
+            .spawn()
+            .ok()?;
         let deadline = Instant::now() + CHECK_TIMEOUT;
         loop {
             match child.try_wait() {
@@ -202,13 +205,13 @@ fn main() {
     });
     let log = Log::install(&paths.logs_dir(), "uninstaller");
     let _crash = Crash::install(paths.crashes_dir(), "uninstaller", VERSION);
-    let exe =
+    let executable =
         std::env::current_exe().unwrap_or_else(|_| PathBuf::from("vrcresolver.Uninstaller.exe"));
     let roots = state_roots(&paths);
     let host = RealHost {
         log,
         paths,
-        operations: SystemOperations::new(exe.clone()),
+        operations: SystemOperations::new(executable.clone()),
     };
-    std::process::exit(flow::run(&host, &exe, &roots));
+    std::process::exit(flow::run(&host, &executable, &roots));
 }

@@ -33,7 +33,7 @@ use vrcr_watchdog::stats::{
     Activity, PERFORMANCE_SAMPLE_CAP, PerformanceSnapshot, RelayKind, Series, Spread, Stats,
 };
 
-const START: u64 = crate::common::T_2026_09_29;
+const START: u64 = crate::common::UNIX_2026_09_29;
 const PLAYBACK: &str = "https://us1.vrcresolver.com/api/proxy/manifest.m3u8?q=abc";
 const SOURCE: &str = "https://virtualfilm.institute/watch?v=abc";
 
@@ -82,7 +82,7 @@ impl Sink {
 struct Rig {
     clock: ManualClock,
     sink: Arc<Sink>,
-    out: Capture,
+    output: Capture,
     dir: TempDir,
     cache: Option<Arc<ResolveCache>>,
     hint: Option<Arc<OgFallbackHint>>,
@@ -99,7 +99,7 @@ impl Rig {
         Rig {
             clock: ManualClock::utc(START),
             sink: Arc::new(Sink::default()),
-            out: Capture::default(),
+            output: Capture::default(),
             log: Log::to_file(&log_path),
             log_path,
             dir,
@@ -133,7 +133,7 @@ impl Rig {
         let mut monitor_dependencies = MonitorDependencies::new(
             Arc::<Sink>::clone(&self.sink),
             Arc::new(RwLock::new(FirstPartyPolicy::default())),
-            self.out.console(),
+            self.output.console(),
             self.log.clone(),
         );
         monitor_dependencies.cache = self.cache.clone();

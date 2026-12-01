@@ -76,9 +76,9 @@ impl Drop for Store {
 
 pub fn machine_store_certs(which: MachineStore) -> io::Result<Vec<Vec<u8>>> {
     let store = Store::open(which, false)?;
-    let mut out = Vec::new();
-    store.each(|_, der| out.push(der.to_vec()));
-    Ok(out)
+    let mut output = Vec::new();
+    store.each(|_, der| output.push(der.to_vec()));
+    Ok(output)
 }
 
 pub fn machine_store_add(which: MachineStore, der: &[u8]) -> io::Result<()> {
@@ -136,24 +136,24 @@ fn blob(data: &[u8]) -> io::Result<CRYPT_INTEGER_BLOB> {
     })
 }
 
-fn take(out: CRYPT_INTEGER_BLOB) -> Vec<u8> {
+fn take(output: CRYPT_INTEGER_BLOB) -> Vec<u8> {
     // SAFETY: Only successful DPAPI calls pass their allocated output buffer and byte count to take.
     let bytes = unsafe {
         std::slice::from_raw_parts(
-            out.pbData,
-            usize::try_from(out.cbData)
+            output.pbData,
+            usize::try_from(output.cbData)
                 .expect("Windows pointer width holds the DPAPI output length"),
         )
     }
     .to_vec();
     // SAFETY: The DPAPI output buffer was allocated with LocalAlloc and is freed once after copying.
-    unsafe { LocalFree(out.pbData.cast()) };
+    unsafe { LocalFree(output.pbData.cast()) };
     bytes
 }
 
 pub fn dpapi_protect(data: &[u8]) -> io::Result<Vec<u8>> {
     let input = blob(data)?;
-    let mut out = CRYPT_INTEGER_BLOB::default();
+    let mut output = CRYPT_INTEGER_BLOB::default();
     // SAFETY: input borrows live data, out is writable, and all optional pointers are null.
     let ok = unsafe {
         CryptProtectData(
@@ -163,18 +163,18 @@ pub fn dpapi_protect(data: &[u8]) -> io::Result<Vec<u8>> {
             std::ptr::null(),
             std::ptr::null(),
             CRYPTPROTECT_UI_FORBIDDEN,
-            &mut out,
+            &mut output,
         )
     };
     if ok == 0 {
         return Err(io::Error::last_os_error());
     }
-    Ok(take(out))
+    Ok(take(output))
 }
 
 pub fn dpapi_unprotect(data: &[u8]) -> io::Result<Vec<u8>> {
     let input = blob(data)?;
-    let mut out = CRYPT_INTEGER_BLOB::default();
+    let mut output = CRYPT_INTEGER_BLOB::default();
     // SAFETY: input borrows live data, out is writable, and all optional pointers are null.
     let ok = unsafe {
         CryptUnprotectData(
@@ -184,18 +184,18 @@ pub fn dpapi_unprotect(data: &[u8]) -> io::Result<Vec<u8>> {
             std::ptr::null(),
             std::ptr::null(),
             CRYPTPROTECT_UI_FORBIDDEN,
-            &mut out,
+            &mut output,
         )
     };
     if ok == 0 {
         return Err(io::Error::last_os_error());
     }
-    Ok(take(out))
+    Ok(take(output))
 }
 
-pub fn run_elevated(exe: &Path, args: &str, timeout: Duration) -> Elevated {
+pub fn run_elevated(executable: &Path, args: &str, timeout: Duration) -> Elevated {
     let verb = wide(OsStr::new("runas"));
-    let file = wide(exe.as_os_str());
+    let file = wide(executable.as_os_str());
     let params = wide(OsStr::new(args));
     // SAFETY: SHELLEXECUTEINFOW consists of integers and nullable pointers, all valid when zeroed.
     let mut info: SHELLEXECUTEINFOW = unsafe { std::mem::zeroed() };

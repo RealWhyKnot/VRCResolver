@@ -22,8 +22,8 @@ use vrcr_updater::release::{
 };
 use vrcr_updater::{PromptPolicy, RELEASE_BUDGET, prompt_policy, temp, wait_for_release};
 
-const SHA_A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-const SHA_B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+const FIRST_SHA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const SECOND_SHA: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
 fn temporary_directory() -> tempfile::TempDir {
     tempfile::tempdir().unwrap_or_else(|error| panic!("{error}"))
@@ -41,13 +41,13 @@ fn read(path: &Path) -> String {
 }
 
 fn names(dir: &Path) -> Vec<String> {
-    let mut out: Vec<String> = fs::read_dir(dir)
+    let mut output: Vec<String> = fs::read_dir(dir)
         .unwrap_or_else(|error| panic!("{error}"))
         .filter_map(Result::ok)
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
         .collect();
-    out.sort();
-    out
+    output.sort();
+    output
 }
 
 fn no_log() -> impl FnMut(String) {
@@ -65,7 +65,7 @@ fn zip_asset(name: &str) -> serde_json::Value {
 fn manifest(files: &[&str]) -> String {
     files
         .iter()
-        .map(|field| format!("{SHA_A}\t1\t{field}\n"))
+        .map(|field| format!("{FIRST_SHA}\t1\t{field}\n"))
         .collect()
 }
 
@@ -91,7 +91,7 @@ struct Fake {
     zip_bytes: Vec<u8>,
     answer: bool,
     prereleases: bool,
-    out: RefCell<Vec<String>>,
+    output: RefCell<Vec<String>>,
     errors: RefCell<Vec<String>>,
     logs: RefCell<Vec<String>>,
     stopped: Cell<bool>,
@@ -109,7 +109,7 @@ impl Fake {
             zip_bytes: Vec::new(),
             answer: true,
             prereleases: false,
-            out: RefCell::new(Vec::new()),
+            output: RefCell::new(Vec::new()),
             errors: RefCell::new(Vec::new()),
             logs: RefCell::new(Vec::new()),
             stopped: Cell::new(false),
@@ -154,7 +154,7 @@ impl Fake {
 
 impl Host for Fake {
     fn say(&self, line: &str) {
-        self.out.borrow_mut().push(line.to_owned());
+        self.output.borrow_mut().push(line.to_owned());
     }
 
     fn err(&self, line: &str) {
@@ -198,8 +198,8 @@ impl Host for Fake {
         self.stopped.set(true);
     }
 
-    fn launch_watchdog(&self, exe: &Path, dir: &Path) -> Result<(), String> {
-        *self.launched.borrow_mut() = Some((exe.to_path_buf(), dir.to_path_buf()));
+    fn launch_watchdog(&self, executable: &Path, dir: &Path) -> Result<(), String> {
+        *self.launched.borrow_mut() = Some((executable.to_path_buf(), dir.to_path_buf()));
         Ok(())
     }
 

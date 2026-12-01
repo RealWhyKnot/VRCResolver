@@ -53,9 +53,13 @@ async fn dropping_a_silent_connection_prints_one_console_warning() {
     let result = resolve(&rig.client, "r1", Duration::from_secs(10)).await;
 
     assert_eq!(result.action, action::RESOLVED);
-    let out = rig.out.logs();
-    assert_eq!(out.matches("disconnected (error)").count(), 1, "{out}");
-    assert!(!out.contains("no answer to a ping"), "{out}");
+    let output = rig.output.logs();
+    assert_eq!(
+        output.matches("disconnected (error)").count(),
+        1,
+        "{output}"
+    );
+    assert!(!output.contains("no answer to a ping"), "{output}");
     assert!(
         rig.log()
             .contains("no answer to a ping within 0.3s while a resolve waited")
@@ -157,13 +161,13 @@ async fn hung_upgrade_is_reported_with_its_phase_and_the_next_probe_starts_fresh
     )
     .await;
 
-    let out = rig.out.logs();
+    let output = rig.output.logs();
     assert!(
-        out.contains("connect to vrcresolver.com timed out after"),
-        "{out}"
+        output.contains("connect to vrcresolver.com timed out after"),
+        "{output}"
     );
-    assert!(out.contains("during upgrade"), "{out}");
-    assert!(!out.contains("/mesh"), "{out}");
+    assert!(output.contains("during upgrade"), "{output}");
+    assert!(!output.contains("/mesh"), "{output}");
     assert_eq!(server.attempts(), 2);
     let probe = rig.client.last_connect_probe();
     assert_eq!(probe.phase, Phase::Upgrade);

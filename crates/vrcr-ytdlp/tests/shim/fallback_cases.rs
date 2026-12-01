@@ -170,13 +170,13 @@ fn listening_relay(rig: &Rig) -> (std::net::TcpListener, u16) {
     (listener, port)
 }
 
-fn assert_relay_wrapped(out: &str, port: u16, direct: &str) {
+fn assert_relay_wrapped(output: &str, port: u16, direct: &str) {
     assert!(
-        out.starts_with(&format!("http://localhost.youtube.com:{port}/play/")),
-        "{out}"
+        output.starts_with(&format!("http://localhost.youtube.com:{port}/play/")),
+        "{output}"
     );
     assert_eq!(
-        vrcr_shared::trust_gateway::extract_target(out.trim()).as_deref(),
+        vrcr_shared::trust_gateway::extract_target(output.trim()).as_deref(),
         Some(direct)
     );
 }

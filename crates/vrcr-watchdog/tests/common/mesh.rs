@@ -485,7 +485,7 @@ impl Capture {
 
 pub(crate) struct TestClient {
     pub client: MeshClient,
-    pub out: Capture,
+    pub output: Capture,
     pub hosts: Arc<Mutex<Vec<String>>>,
     pub dir: TempDir,
 }
@@ -506,7 +506,7 @@ pub(crate) fn client_in(
     server: &Server,
     tweak: impl FnOnce(&mut Config),
 ) -> TestClient {
-    let out = Capture::default();
+    let output = Capture::default();
     let hosts = Arc::new(Mutex::new(Vec::new()));
     let mut config = Config::new(dir.path(), "test");
     let url = server.url();
@@ -516,7 +516,7 @@ pub(crate) fn client_in(
         url.clone()
     });
     tweak(&mut config);
-    let console = out.console();
+    let console = output.console();
     let client = MeshClient::new(
         config,
         console,
@@ -525,7 +525,7 @@ pub(crate) fn client_in(
     );
     TestClient {
         client,
-        out,
+        output,
         hosts,
         dir,
     }

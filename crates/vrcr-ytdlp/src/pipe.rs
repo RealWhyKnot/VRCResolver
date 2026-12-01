@@ -83,9 +83,9 @@ pub async fn connect(pipe_name: &str, timeout: Duration) -> Result<PipeStream, C
 }
 
 pub async fn read_line<R: AsyncRead + Unpin>(stream: &mut R) -> io::Result<Option<String>> {
-    let mut out = Vec::new();
+    let mut output = Vec::new();
     let mut buffer = [0u8; 4096];
-    while out.len() < MAX_RESPONSE_BYTES {
+    while output.len() < MAX_RESPONSE_BYTES {
         let count = stream.read(&mut buffer).await?;
         if count == 0 {
             break;
@@ -93,18 +93,18 @@ pub async fn read_line<R: AsyncRead + Unpin>(stream: &mut R) -> io::Result<Optio
         let newline = buffer[..count].iter().position(|byte| *byte == b'\n');
         let take = newline.unwrap_or(count);
         for &byte in &buffer[..take] {
-            if out.len() >= MAX_RESPONSE_BYTES {
+            if output.len() >= MAX_RESPONSE_BYTES {
                 break;
             }
             if byte != b'\r' {
-                out.push(byte);
+                output.push(byte);
             }
         }
         if newline.is_some() {
             break;
         }
     }
-    Ok((!out.is_empty()).then(|| String::from_utf8_lossy(&out).into_owned()))
+    Ok((!output.is_empty()).then(|| String::from_utf8_lossy(&output).into_owned()))
 }
 
 pub async fn send_frame<W: AsyncWrite + Unpin>(stream: &mut W, frame: &[u8]) -> io::Result<()> {

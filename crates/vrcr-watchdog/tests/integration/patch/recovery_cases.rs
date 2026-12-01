@@ -36,7 +36,7 @@ fn recover_restores_the_og_after_an_unclean_exit() {
     patch_manager.recover_from_unclean_shutdown();
     assert_eq!(rig.entries(), vec!["yt-dlp.exe".to_owned()]);
     assert_eq!(read(&rig.target), og);
-    let output = rig.out.logs();
+    let output = rig.output.logs();
     let recovery = output
         .lines()
         .find(|line| line.contains("Recovery:"))
@@ -69,8 +69,8 @@ fn recover_clears_a_read_only_orphan_wrapper() {
         .filter(|name| !name.starts_with("yt-dlp.exe.stale-"));
     assert!(left.next().is_none(), "{:?}", rig.entries());
     let scratch = rig.dir.path().to_string_lossy().to_lowercase();
-    assert!(!rig.out.logs().to_lowercase().contains(&scratch));
-    assert!(rig.out.logs().contains("[patch][warn] Recovery: previous run exited uncleanly and left our wrapper in Tools with no backup -- removing it. VRChat will re-download its yt-dlp on next session."));
+    assert!(!rig.output.logs().to_lowercase().contains(&scratch));
+    assert!(rig.output.logs().contains("[patch][warn] Recovery: previous run exited uncleanly and left our wrapper in Tools with no backup -- removing it. VRChat will re-download its yt-dlp on next session."));
 }
 
 #[test]

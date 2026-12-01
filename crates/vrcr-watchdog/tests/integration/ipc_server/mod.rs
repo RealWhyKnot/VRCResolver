@@ -200,21 +200,21 @@ async fn exchange(ipc: &Ipc<FakeMesh>, line: &str) -> String {
         .unwrap_or_else(|error| panic!("{error}"));
     ipc.handle(&mut server).await;
     drop(server);
-    let mut out = String::new();
+    let mut output = String::new();
     client
-        .read_to_string(&mut out)
+        .read_to_string(&mut output)
         .await
         .unwrap_or_else(|error| panic!("{error}"));
-    out
+    output
 }
 
 async fn ask(ipc: &Ipc<FakeMesh>, line: &str) -> Value {
-    let out = exchange(ipc, line).await;
-    let mut lines = out.lines();
+    let output = exchange(ipc, line).await;
+    let mut lines = output.lines();
     let first = lines
         .next()
         .unwrap_or_else(|| panic!("no reply for {line}"));
-    assert!(lines.next().is_none(), "more than one reply: {out}");
+    assert!(lines.next().is_none(), "more than one reply: {output}");
     serde_json::from_str(first).unwrap_or_else(|error| panic!("{error}: {first}"))
 }
 

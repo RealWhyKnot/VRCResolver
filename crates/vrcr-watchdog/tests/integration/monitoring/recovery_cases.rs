@@ -52,7 +52,7 @@ fn relay_failed(rig: &Rig, reason: &str) {
         cache(rig),
         Arc::clone(rig.hint.as_ref().unwrap_or_else(|| panic!("hint"))),
         Arc::new(EmittedUrls::new(rig.clock.now())),
-        rig.out.console(),
+        rig.output.console(),
     );
     handler(&RouteFailure {
         source_url: Some(SOURCE.to_owned()),
@@ -72,7 +72,7 @@ fn a_failure_well_into_a_confirmed_play_re_resolves_instead_of_going_native() {
     assert!(!hint(&rig).should_prefer_og(SOURCE));
     assert!(!rig.cached(PLAYBACK));
     assert!(!rig.gate_open());
-    let text = rig.out.logs();
+    let text = rig.output.logs();
     assert!(text.contains("stage=mid_play"), "{text}");
     assert!(!text.contains("og_hint=armed"), "{text}");
 }
@@ -109,7 +109,7 @@ fn an_open_time_failure_still_arms_native() {
     rig.clock.advance(secs(3));
     rig.feed(&mut monitor, "[AVProVideo] Error: Loading failed\n");
     assert!(hint(&rig).should_prefer_og(SOURCE));
-    assert!(rig.out.logs().contains("og_hint=armed"));
+    assert!(rig.output.logs().contains("og_hint=armed"));
 }
 
 #[test]
@@ -147,7 +147,7 @@ fn a_relay_gateway_error_retries_through_the_mesh() {
         relay_failed(&rig, reason);
         assert!(!hint(&rig).should_prefer_og(SOURCE), "{reason}");
         assert!(!rig.cached(PLAYBACK), "{reason}");
-        assert!(rig.out.logs().contains("og_hint=retry"), "{reason}");
+        assert!(rig.output.logs().contains("og_hint=retry"), "{reason}");
     }
 }
 
@@ -189,7 +189,7 @@ fn revoke(rig: &Rig, emitted: &Arc<EmittedUrls>, request: &str) {
         cache(rig),
         Arc::clone(rig.hint.as_ref().unwrap_or_else(|| panic!("hint"))),
         Arc::clone(emitted),
-        rig.out.console(),
+        rig.output.console(),
     );
     handler(&Revocation {
         request_id: request.to_owned(),
@@ -212,7 +212,7 @@ fn revoking_an_old_play_does_not_arm_native_while_a_newer_play_works() {
     rig.clock.advance(secs(30));
     revoke(&rig, &emitted, "req-old");
     assert!(!hint(&rig).should_prefer_og(SOURCE));
-    assert!(rig.out.logs().contains("played_since=true"));
+    assert!(rig.output.logs().contains("played_since=true"));
 }
 
 #[test]
@@ -257,7 +257,7 @@ fn one_video_failing_over_and_over_does_not_pause_the_resolver() {
     }
     assert_eq!(load_failures(&rig), 10);
     assert!(!rig.gate_open());
-    assert!(!rig.out.logs().contains("resolver paused"));
+    assert!(!rig.output.logs().contains("resolver paused"));
 }
 
 #[test]
@@ -278,7 +278,7 @@ fn three_different_videos_failing_still_pause_the_resolver() {
     }
     assert!(rig.gate_open());
     assert!(
-        rig.out
+        rig.output
             .logs()
             .contains("resolver paused -- 3 different videos failed to play")
     );

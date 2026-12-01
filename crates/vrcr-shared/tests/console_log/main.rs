@@ -65,11 +65,11 @@ impl Overlay for Counting {
         }
         Ok(())
     }
-    fn render(&mut self, out: &mut dyn Write) -> io::Result<()> {
+    fn render(&mut self, output: &mut dyn Write) -> io::Result<()> {
         if let Ok(mut guard) = self.0.lock() {
             guard.render += 1;
         }
-        write!(out, "> ")
+        write!(output, "> ")
     }
 }
 

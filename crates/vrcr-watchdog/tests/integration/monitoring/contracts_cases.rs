@@ -94,7 +94,7 @@ fn repeated_failures_on_our_urls_open_the_gate() {
     assert!(!rig.gate_open());
     log_monitor.mark_playback_failure("https://node1.whyknot.dev/api/proxy/manifest.m3u8?q=c");
     assert!(rig.gate_open());
-    assert!(rig.out.logs().contains(
+    assert!(rig.output.logs().contains(
         "resolver paused -- 3 different videos failed to play; VRChat's own resolver takes over while things recover"
     ));
 

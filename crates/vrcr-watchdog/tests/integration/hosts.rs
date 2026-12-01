@@ -16,8 +16,8 @@ use crate::common::mesh::{Capture, lock};
 const GIVE_UP: &str = "Run repair to try again.";
 
 fn capture_console() -> (Console, Capture) {
-    let out = Capture::default();
-    (out.console(), out)
+    let output = Capture::default();
+    (output.console(), output)
 }
 
 #[test]
@@ -73,7 +73,7 @@ fn hosts_file(dir: &TempDir, body: &str) -> std::path::PathBuf {
 fn add_child_appends_once_with_crlf() {
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let path = hosts_file(&dir, "# hosts\r\n127.0.0.1 localhost");
-    let (console, out) = capture_console();
+    let (console, output) = capture_console();
     assert_eq!(hosts::read_bypass_state(&path), Ok(false));
     assert_eq!(hosts::run_add(&path, &console), 0);
     assert_eq!(hosts::run_add(&path, &console), 0);
@@ -83,15 +83,15 @@ fn add_child_appends_once_with_crlf() {
         "# hosts\r\n127.0.0.1 localhost\r\n127.0.0.1 localhost.youtube.com # VRCResolver\r\n"
     );
     assert_eq!(hosts::read_bypass_state(&path), Ok(true));
-    assert_eq!(out.logs(), "");
+    assert_eq!(output.logs(), "");
 
     let missing = dir.path().join("etc").join("hosts");
     assert_eq!(hosts::read_bypass_state(&missing), Ok(false));
     assert_eq!(hosts::run_add(&missing, &console), 1);
     assert!(
-        out.logs().contains("[hosts]") && out.logs().contains("add failed: "),
+        output.logs().contains("[hosts]") && output.logs().contains("add failed: "),
         "{}",
-        out.logs()
+        output.logs()
     );
 }
 
@@ -100,7 +100,7 @@ fn remove_child_drops_every_entry_and_keeps_the_rest() {
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let original = "# header\r\n127.0.0.1 localhost.youtube.com # WKVRCProxy\r\n10.0.0.1 nas\r\n# 127.0.0.1 localhost.youtube.com\r\n127.0.0.1 x localhost.youtube.com\r\n";
     let path = hosts_file(&dir, original);
-    let (console, out) = capture_console();
+    let (console, output) = capture_console();
     assert_eq!(hosts::run_remove(&path, &console), 0);
     assert_eq!(
         fs::read_to_string(&path).unwrap_or_default(),
@@ -117,7 +117,7 @@ fn remove_child_drops_every_entry_and_keeps_the_rest() {
         before
     );
     assert_eq!(hosts::run_remove(&dir.path().join("absent"), &console), 0);
-    assert_eq!(out.logs(), "");
+    assert_eq!(output.logs(), "");
 
     let lf = hosts_file(&dir, "a\n127.0.0.1 localhost.youtube.com\nb\n");
     assert_eq!(hosts::run_remove(&lf, &console), 0);
@@ -141,7 +141,7 @@ struct Script {
 fn manager(state: EntryState, outcome: Elevated) -> (HostsManager, Script, Capture) {
     let active = Arc::new(AtomicBool::new(state.initially));
     let args = Arc::new(Mutex::new(Vec::new()));
-    let (console, out) = capture_console();
+    let (console, output) = capture_console();
     let read_flag = std::sync::Arc::clone(&active);
     let elevate_flag = std::sync::Arc::clone(&active);
     let seen = std::sync::Arc::clone(&args);
@@ -156,7 +156,7 @@ fn manager(state: EntryState, outcome: Elevated) -> (HostsManager, Script, Captu
         }),
         console,
     );
-    (hosts_manager, Script { active, args }, out)
+    (hosts_manager, Script { active, args }, output)
 }
 
 impl Script {
@@ -167,7 +167,7 @@ impl Script {
 
 #[test]
 fn declined_elevation_is_recorded_for_the_session() {
-    let (hosts_manager, script, out) = manager(
+    let (hosts_manager, script, output) = manager(
         EntryState {
             initially: false,
             adds_entry: false,
@@ -178,9 +178,9 @@ fn declined_elevation_is_recorded_for_the_session() {
     assert_eq!(script.args(), vec![ADD_ARG]);
     assert!(hosts_manager.declined_this_session());
     assert!(!hosts_manager.prompt_in_flight());
-    let text = out.logs();
+    let text = output.logs();
     assert!(text.contains("Permission declined. The hosts entry was left unchanged."));
-    assert!(out.text().contains("Type repair to be asked again."));
+    assert!(output.text().contains("Type repair to be asked again."));
     assert!(!text.contains("entry not present after elevation"));
 }
 
@@ -188,7 +188,7 @@ fn declined_elevation_is_recorded_for_the_session() {
 fn prompt_that_leaves_no_entry_is_a_decline() {
     for outcome in [Elevated::Exited(0), Elevated::TimedOut] {
         let timed_out = outcome == Elevated::TimedOut;
-        let (hosts_manager, _, out) = manager(
+        let (hosts_manager, _, output) = manager(
             EntryState {
                 initially: false,
                 adds_entry: false,
@@ -197,7 +197,7 @@ fn prompt_that_leaves_no_entry_is_a_decline() {
         );
         hosts_manager.ensure_entry();
         assert!(hosts_manager.declined_this_session());
-        let text = out.logs();
+        let text = output.logs();
         assert!(text.contains(
             "entry not present after elevation -- public-instance support may not work."
         ));
@@ -208,7 +208,7 @@ fn prompt_that_leaves_no_entry_is_a_decline() {
             timed_out
         );
     }
-    let (hosts_manager, _, out) = manager(
+    let (hosts_manager, _, output) = manager(
         EntryState {
             initially: false,
             adds_entry: false,
@@ -217,13 +217,13 @@ fn prompt_that_leaves_no_entry_is_a_decline() {
     );
     hosts_manager.ensure_entry();
     assert!(hosts_manager.declined_this_session());
-    assert!(out.logs().contains("elevation error: no shell"));
-    assert!(!out.logs().contains("entry not present"));
+    assert!(output.logs().contains("elevation error: no shell"));
+    assert!(!output.logs().contains("entry not present"));
 }
 
 #[test]
 fn prompt_that_adds_the_entry_is_not_a_decline() {
-    let (hosts_manager, script, out) = manager(
+    let (hosts_manager, script, output) = manager(
         EntryState {
             initially: false,
             adds_entry: true,
@@ -233,12 +233,16 @@ fn prompt_that_adds_the_entry_is_not_a_decline() {
     hosts_manager.ensure_entry();
     assert!(!hosts_manager.declined_this_session());
     assert!(script.active.load(Ordering::SeqCst));
-    assert!(out.logs().contains("added 127.0.0.1 localhost.youtube.com"));
+    assert!(
+        output
+            .logs()
+            .contains("added 127.0.0.1 localhost.youtube.com")
+    );
 }
 
 #[test]
 fn existing_entry_never_prompts() {
-    let (hosts_manager, script, out) = manager(
+    let (hosts_manager, script, output) = manager(
         EntryState {
             initially: true,
             adds_entry: true,
@@ -248,7 +252,7 @@ fn existing_entry_never_prompts() {
     hosts_manager.ensure_entry();
     assert_eq!(script.args(), <[std::string::String; 0]>::default());
     assert!(!hosts_manager.declined_this_session());
-    assert_eq!(out.logs(), "");
+    assert_eq!(output.logs(), "");
 }
 
 #[test]
@@ -364,7 +368,7 @@ impl HostsControl for Harness {
 }
 
 fn ticker(harness: &Arc<Harness>) -> (HostsTicker, Capture) {
-    let (console, out) = capture_console();
+    let (console, output) = capture_console();
     let clock = Arc::<Harness>::clone(harness);
     let now: vrcr_watchdog::clock::Now =
         Arc::new(move || SystemTime::UNIX_EPOCH + Duration::from_secs(*lock(&clock.now)));
@@ -375,7 +379,7 @@ fn ticker(harness: &Arc<Harness>) -> (HostsTicker, Capture) {
             console,
             Log::disabled(),
         ),
-        out,
+        output,
     )
 }
 
@@ -396,14 +400,14 @@ fn assert_single_ascii_give_up(text: &str) {
 #[test]
 fn ticker_does_not_reprompt_after_a_decline() {
     let harness = Arc::new(Harness::default());
-    let (hosts_ticker, out) = ticker(&harness);
+    let (hosts_ticker, output) = ticker(&harness);
     hosts_ticker.tick();
     harness.advance(3600);
     hosts_ticker.tick();
     harness.advance(3600);
     hosts_ticker.tick();
     assert_eq!(harness.calls(), 1);
-    let text = out.logs();
+    let text = output.logs();
     assert_single_ascii_give_up(&text);
     assert!(text.contains("tick: re-add failed (UAC declined or write blocked)"));
     assert!(!text.contains("next attempt in"));
@@ -413,13 +417,13 @@ fn ticker_does_not_reprompt_after_a_decline() {
 fn ticker_waits_while_the_startup_prompt_is_open() {
     let harness = Arc::new(Harness::default());
     Harness::set(&harness.in_flight, true);
-    let (hosts_ticker, out) = ticker(&harness);
+    let (hosts_ticker, output) = ticker(&harness);
     hosts_ticker.tick();
     harness.advance(60);
     hosts_ticker.tick();
     assert_eq!(harness.calls(), 0);
-    assert!(!out.logs().contains("failed"));
-    assert!(!out.logs().contains(GIVE_UP));
+    assert!(!output.logs().contains("failed"));
+    assert!(!output.logs().contains(GIVE_UP));
 
     Harness::set(&harness.in_flight, false);
     harness.set_on_ensure(Some(Box::new(|harness| {
@@ -430,9 +434,9 @@ fn ticker_waits_while_the_startup_prompt_is_open() {
     hosts_ticker.tick();
     assert_eq!(harness.calls(), 1);
     assert!(
-        out.logs().contains("tick: re-add succeeded in 1000 ms"),
+        output.logs().contains("tick: re-add succeeded in 1000 ms"),
         "{}",
-        out.logs()
+        output.logs()
     );
 }
 
@@ -440,9 +444,9 @@ fn ticker_waits_while_the_startup_prompt_is_open() {
 fn declined_startup_prompt_is_not_followed_by_another() {
     let harness = Arc::new(Harness::default());
     Harness::set(&harness.in_flight, true);
-    let (hosts_ticker, out) = ticker(&harness);
+    let (hosts_ticker, output) = ticker(&harness);
     hosts_ticker.tick();
-    assert!(!out.logs().contains(GIVE_UP));
+    assert!(!output.logs().contains(GIVE_UP));
     Harness::set(&harness.in_flight, false);
     Harness::set(&harness.declined, true);
     hosts_ticker.tick();
@@ -450,32 +454,32 @@ fn declined_startup_prompt_is_not_followed_by_another() {
     hosts_ticker.tick();
     hosts_ticker.tick();
     assert_eq!(harness.calls(), 0);
-    assert_single_ascii_give_up(&out.logs());
-    assert!(!out.logs().contains("re-adding"));
+    assert_single_ascii_give_up(&output.logs());
+    assert!(!output.logs().contains("re-adding"));
 }
 
 #[test]
 fn prompt_taken_over_by_another_caller_is_not_a_failed_attempt() {
     let harness = Arc::new(Harness::default());
-    let (hosts_ticker, out) = ticker(&harness);
+    let (hosts_ticker, output) = ticker(&harness);
     harness.set_on_ensure(Some(Box::new(|harness| {
         Harness::set(&harness.in_flight, true);
         Ok(())
     })));
     hosts_ticker.tick();
     assert_eq!(harness.calls(), 1);
-    assert!(!out.logs().contains(GIVE_UP));
+    assert!(!output.logs().contains(GIVE_UP));
     Harness::set(&harness.in_flight, false);
     harness.set_on_ensure(None);
     hosts_ticker.tick();
     assert_eq!(harness.calls(), 2);
-    assert!(out.logs().contains(GIVE_UP));
+    assert!(output.logs().contains(GIVE_UP));
 }
 
 #[test]
 fn successful_readd_is_not_repeated() {
     let harness = Arc::new(Harness::default());
-    let (hosts_ticker, out) = ticker(&harness);
+    let (hosts_ticker, output) = ticker(&harness);
     harness.set_on_ensure(Some(Box::new(|harness| {
         Harness::set(&harness.active, true);
         Harness::set(&harness.present, true);
@@ -485,7 +489,7 @@ fn successful_readd_is_not_repeated() {
     harness.advance(3600);
     hosts_ticker.tick();
     assert_eq!(harness.calls(), 1);
-    let text = out.logs();
+    let text = output.logs();
     assert!(text.contains("tick: localhost.youtube.com missing -- re-adding"));
     assert!(text.contains("re-add succeeded"));
     assert_eq!(text.matches("entry present").count(), 0);
@@ -497,7 +501,7 @@ fn readd_that_errors_counts_as_the_failed_attempt() {
     let harness = Arc::new(Harness::default());
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let log_path = dir.path().join("w.log");
-    let (console, out) = capture_console();
+    let (console, output) = capture_console();
     let log = Log::to_file(&log_path);
     let hosts_ticker = HostsTicker::new(
         Arc::<Harness>::clone(&harness),
@@ -510,9 +514,9 @@ fn readd_that_errors_counts_as_the_failed_attempt() {
     hosts_ticker.tick();
     log.close();
     assert_eq!(harness.calls(), 1);
-    assert_single_ascii_give_up(&out.logs());
-    assert!(out.logs().contains("tick: re-add failed (boom)"));
-    assert!(!out.logs().contains("re-add threw"));
+    assert_single_ascii_give_up(&output.logs());
+    assert!(output.logs().contains("tick: re-add failed (boom)"));
+    assert!(!output.logs().contains("re-add threw"));
     assert!(
         fs::read_to_string(&log_path)
             .unwrap_or_default()
@@ -524,7 +528,7 @@ fn readd_that_errors_counts_as_the_failed_attempt() {
 fn present_and_unreadable_states_log_only_on_change() {
     let harness = Arc::new(Harness::default());
     Harness::set(&harness.present, true);
-    let (hosts_ticker, out) = ticker(&harness);
+    let (hosts_ticker, output) = ticker(&harness);
     hosts_ticker.tick();
     hosts_ticker.tick();
     Harness::set(&harness.unreadable, true);
@@ -532,7 +536,7 @@ fn present_and_unreadable_states_log_only_on_change() {
     hosts_ticker.tick();
     Harness::set(&harness.unreadable, false);
     hosts_ticker.tick();
-    let text = out.logs();
+    let text = output.logs();
     assert_eq!(
         text.matches("tick: localhost.youtube.com entry present")
             .count(),
@@ -549,9 +553,9 @@ fn present_and_unreadable_states_log_only_on_change() {
 
     let fresh = Arc::new(Harness::default());
     Harness::set(&fresh.unreadable, true);
-    let (hosts_ticker, out) = ticker(&fresh);
+    let (hosts_ticker, output) = ticker(&fresh);
     hosts_ticker.tick();
-    assert_eq!(out.logs(), "");
+    assert_eq!(output.logs(), "");
 }
 
 #[test]

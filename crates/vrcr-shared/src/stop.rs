@@ -31,7 +31,7 @@ pub fn pids_named(processes: &[ProcessInfo], stems: &[&str], own_pid: u32) -> Ve
         .iter()
         .filter(|process_info| process_info.pid != own_pid)
         .filter(|process_info| {
-            let stem = win::process_stem(&process_info.exe);
+            let stem = win::process_stem(&process_info.executable);
             stems.iter().any(|text| stem.eq_ignore_ascii_case(text))
         })
         .map(|process_info| process_info.pid)

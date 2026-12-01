@@ -148,7 +148,7 @@ fn base64_decode_accepts_padded_input_and_rejects_garbage() {
     assert_eq!(base64_url::decode("   "), None);
 }
 
-const EXE: &str = r"C:\vrc\dist\tools";
+const EXECUTABLE_DIRECTORY: &str = r"C:\vrc\dist\tools";
 const VRC: &str = r"C:\Users\u\AppData\LocalLow\VRChat\VRChat\Tools";
 
 fn og(dir: &str) -> PathBuf {
@@ -164,17 +164,22 @@ fn select(
     exists: impl Fn(&Path) -> bool,
     ours: impl Fn(&Path) -> bool,
 ) -> Option<PathBuf> {
-    fallback_binary::select(Path::new(EXE), vrc.map(Path::new), exists, ours)
+    fallback_binary::select(
+        Path::new(EXECUTABLE_DIRECTORY),
+        vrc.map(Path::new),
+        exists,
+        ours,
+    )
 }
 
 #[test]
 fn fallback_prefers_og_next_to_the_wrapper() {
     let picked = select(
         Some(VRC),
-        |path| path == og(EXE) || path == og(VRC),
+        |path| path == og(EXECUTABLE_DIRECTORY) || path == og(VRC),
         |_| false,
     );
-    assert_eq!(picked, Some(og(EXE)));
+    assert_eq!(picked, Some(og(EXECUTABLE_DIRECTORY)));
 }
 
 #[test]
@@ -197,8 +202,8 @@ fn fallback_uses_vrc_vanilla_ytdlp_when_no_og_exists() {
 fn fallback_skips_candidates_that_are_our_wrapper() {
     let picked = select(
         Some(VRC),
-        |path| path == og(EXE) || path == ytdlp(VRC),
-        |path| path == og(EXE),
+        |path| path == og(EXECUTABLE_DIRECTORY) || path == ytdlp(VRC),
+        |path| path == og(EXECUTABLE_DIRECTORY),
     );
     assert_eq!(picked, Some(ytdlp(VRC)));
 }
@@ -212,8 +217,8 @@ fn fallback_returns_none_when_nothing_usable_exists() {
 #[test]
 fn fallback_handles_a_missing_vrc_tools_dir() {
     assert_eq!(
-        select(None, |path| path == og(EXE), |_| false),
-        Some(og(EXE))
+        select(None, |path| path == og(EXECUTABLE_DIRECTORY), |_| false),
+        Some(og(EXECUTABLE_DIRECTORY))
     );
     assert_eq!(select(None, |_| false, |_| false), None);
 }

@@ -140,13 +140,13 @@ async fn playback_contract_shim_mesh_and_relay_keep_recovery_on_the_failed_play(
     let emitted = Arc::new(EmittedUrls::default());
     let upstream = ReqwestUpstream::with_overrides(tls(), &[("us1.vrcresolver.com", origin.addr)])
         .expect("TCP upstream");
-    let (mut dependencies, stats, activity) = dependencies(Arc::new(upstream), &fixture.out);
+    let (mut dependencies, stats, activity) = dependencies(Arc::new(upstream), &fixture.output);
     dependencies.policy = mesh.first_party();
     dependencies.recovery.failed = Some(vrcr_watchdog::relay::retry::route_failure_handler(
         Arc::clone(&cache),
         Arc::clone(&hint),
         Arc::clone(&emitted),
-        fixture.out.console(),
+        fixture.output.console(),
     ));
     let relay = RelayServer::start(RelayConfig::http(0), dependencies)
         .await
@@ -157,7 +157,7 @@ async fn playback_contract_shim_mesh_and_relay_keep_recovery_on_the_failed_play(
     )
     .expect("published relay port");
     let ipc = Arc::new(
-        Ipc::builder(Arc::clone(&mesh), fixture.out.console(), Log::disabled())
+        Ipc::builder(Arc::clone(&mesh), fixture.output.console(), Log::disabled())
             .cache(Arc::clone(&cache))
             .og_hint(Arc::clone(&hint))
             .emitted(Arc::clone(&emitted))
@@ -229,7 +229,7 @@ async fn playback_contract_shim_mesh_and_relay_keep_recovery_on_the_failed_play(
     let mut monitor_dependencies = MonitorDependencies::new(
         Arc::<MeshClient>::clone(&mesh),
         mesh.first_party(),
-        fixture.out.console(),
+        fixture.output.console(),
         Log::disabled(),
     );
     monitor_dependencies.cache = Some(Arc::clone(&cache));

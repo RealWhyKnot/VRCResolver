@@ -8,7 +8,7 @@ pub const BUILD_VARS: [&str; 4] = [
     "VRCR_CHANNEL",
 ];
 
-pub struct Exe<'a> {
+pub struct Executable<'a> {
     pub description: &'a str,
     pub internal_name: &'a str,
     pub original_filename: &'a str,
@@ -18,17 +18,17 @@ pub fn numeric_version(version: &str) -> [u16; 4] {
     let head = version.trim().trim_start_matches(['v', 'V']);
     let head = head.split_once('-').map_or(head, |(host, _)| host);
     let parts: Vec<&str> = head.split('.').collect();
-    let mut out = [0u16; 4];
+    let mut output = [0u16; 4];
     if parts.is_empty() || parts.len() > 4 {
-        return out;
+        return output;
     }
-    for (slot, part) in out.iter_mut().zip(&parts) {
+    for (slot, part) in output.iter_mut().zip(&parts) {
         match part.parse::<u16>() {
             Ok(count) => *slot = count,
             Err(_) => return [0; 4],
         }
     }
-    out
+    output
 }
 
 pub fn file_version(version: &str) -> String {
@@ -71,7 +71,7 @@ pub fn export_rustc_version() {
     .expect("build-script output must remain writable");
 }
 
-pub fn stamp(exe: &Exe<'_>) {
+pub fn stamp(executable: &Executable<'_>) {
     writeln!(std::io::stdout(), "cargo::rerun-if-changed=app.manifest")
         .expect("build-script output must remain writable");
     for variable in BUILD_VARS {
@@ -88,9 +88,9 @@ pub fn stamp(exe: &Exe<'_>) {
     resource
         .set("CompanyName", "RealWhyKnot")
         .set("ProductName", "VRCResolver")
-        .set("FileDescription", exe.description)
-        .set("InternalName", exe.internal_name)
-        .set("OriginalFilename", exe.original_filename)
+        .set("FileDescription", executable.description)
+        .set("InternalName", executable.internal_name)
+        .set("OriginalFilename", executable.original_filename)
         .set("FileVersion", &numeric)
         .set("ProductVersion", &version)
         .set_version_info(winresource::VersionInfo::FILEVERSION, packed)

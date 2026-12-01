@@ -20,7 +20,7 @@ fn native_resolution_points_to_repair_only_when_the_wrapper_was_missing() {
         );
     };
     feed(&mut monitor, source, result);
-    assert!(!rig.out.text().contains(hint));
+    assert!(!rig.output.text().contains(hint));
 
     missing.store(true, Ordering::Relaxed);
     feed(
@@ -33,7 +33,7 @@ fn native_resolution_points_to_repair_only_when_the_wrapper_was_missing() {
         rig.now(),
     );
     feed(&mut monitor, source, result);
-    assert!(!rig.out.text().contains(hint));
+    assert!(!rig.output.text().contains(hint));
 
     rig.clock.advance(Duration::from_secs(61));
     feed(&mut monitor, source, result);
@@ -42,14 +42,14 @@ fn native_resolution_points_to_repair_only_when_the_wrapper_was_missing() {
         "https://source.example.test/watch?id=9",
         result,
     );
-    assert_eq!(rig.out.text().matches(hint).count(), 1);
+    assert_eq!(rig.output.text().matches(hint).count(), 1);
 
     missing.store(false, Ordering::Relaxed);
     monitor.poll_once(rig.now());
     missing.store(true, Ordering::Relaxed);
     rig.clock.advance(secs(61));
     feed(&mut monitor, source, result);
-    assert_eq!(rig.out.text().matches(hint).count(), 2);
+    assert_eq!(rig.output.text().matches(hint).count(), 2);
 }
 
 #[test]
@@ -63,7 +63,7 @@ fn alternating_logs_do_not_replay_old_lines() {
         counter.fetch_add(1, Ordering::SeqCst);
     }));
     let mut monitor = rig.monitor_with(dependencies);
-    let (stream_a_first, stream_a_second, stream_b) = (
+    let (first_url, later_url, other_url) = (
         "https://us1.vrcresolver.com/api/proxy/manifest.m3u8?q=a1",
         "https://us1.vrcresolver.com/api/proxy/manifest.m3u8?q=a2",
         "https://us1.vrcresolver.com/api/proxy/manifest.m3u8?q=b1",
@@ -74,39 +74,30 @@ fn alternating_logs_do_not_replay_old_lines() {
     };
     let count = || sessions.load(Ordering::SeqCst);
 
-    let log_a = logs.write(
+    let first_log = logs.write(
         "output_log_a.txt",
         "2026.10.11 10:00:00 Debug      -  boot\n",
     );
     step(&mut monitor);
     assert_eq!(count(), 0);
-    logs.append(&log_a, &format!("{}\n", opening(stream_a_first)));
+    logs.append(&first_log, &format!("{}\n", opening(first_url)));
     step(&mut monitor);
-    assert_eq!(
-        (monitor.last_opened_url(), count()),
-        (Some(stream_a_first), 0)
-    );
-    let log_b = logs.write("output_log_b.txt", &format!("{}\n", opening(stream_b)));
+    assert_eq!((monitor.last_opened_url(), count()), (Some(first_url), 0));
+    let other_log = logs.write("output_log_b.txt", &format!("{}\n", opening(other_url)));
     step(&mut monitor);
-    assert_eq!((monitor.last_opened_url(), count()), (Some(stream_b), 1));
-    logs.touch(&log_a);
+    assert_eq!((monitor.last_opened_url(), count()), (Some(other_url), 1));
+    logs.touch(&first_log);
     step(&mut monitor);
-    assert_eq!((monitor.last_opened_url(), count()), (Some(stream_b), 1));
-    logs.touch(&log_b);
+    assert_eq!((monitor.last_opened_url(), count()), (Some(other_url), 1));
+    logs.touch(&other_log);
     step(&mut monitor);
-    assert_eq!((monitor.last_opened_url(), count()), (Some(stream_b), 1));
-    logs.append(&log_a, &format!("{}\n", opening(stream_a_second)));
+    assert_eq!((monitor.last_opened_url(), count()), (Some(other_url), 1));
+    logs.append(&first_log, &format!("{}\n", opening(later_url)));
     step(&mut monitor);
-    assert_eq!(
-        (monitor.last_opened_url(), count()),
-        (Some(stream_a_second), 1)
-    );
-    logs.touch(&log_b);
+    assert_eq!((monitor.last_opened_url(), count()), (Some(later_url), 1));
+    logs.touch(&other_log);
     step(&mut monitor);
-    assert_eq!(
-        (monitor.last_opened_url(), count()),
-        (Some(stream_a_second), 1)
-    );
+    assert_eq!((monitor.last_opened_url(), count()), (Some(later_url), 1));
 }
 
 #[test]
@@ -124,9 +115,9 @@ fn load_failure_arms_the_og_hint_before_evicting_the_cache() {
         rig.sink.all(),
         vec![(PLAYBACK.to_owned(), feedback::LOAD_FAILURE, 2500, None)]
     );
-    let text = rig.out.logs();
+    let text = rig.output.logs();
     assert_eq!(
-        rig.out.text(),
+        rig.output.text(),
         format!(
             "  Failed     {:<28}VRChat couldn't load the video.\n",
             "us1.vrcresolver.com"
@@ -218,13 +209,13 @@ fn a_stalled_play_in_the_same_world_still_counts() {
         )]
     );
     assert_eq!(
-        rig.out.text(),
+        rig.output.text(),
         format!(
             "  Stalled    {:<28}The video stopped loading in VRChat.\n  Too many videos failed in a row. VRChat plays videos on its own until the server is back.\n",
             "us1.vrcresolver.com"
         )
     );
-    assert!(rig.out.logs().contains("silent_stall ms=300000 url="));
+    assert!(rig.output.logs().contains("silent_stall ms=300000 url="));
 }
 
 #[test]
@@ -397,7 +388,7 @@ fn a_wedged_relay_is_handed_to_the_bypass_instead_of_counting() {
                 .unwrap_or_else(|poisoned| poisoned.into_inner()),
             vec![51234]
         );
-        let text = rig.out.logs();
+        let text = rig.output.logs();
         assert!(text.contains(
             "relay_pool_wedged ms=12000 port=51234: VRChat never reached the local relay"
         ));
@@ -465,7 +456,7 @@ fn load_failures_are_only_blamed_when_sound_output_works() {
             0
         };
         assert_eq!(rig.probes.load(Ordering::SeqCst), probes, "{label}");
-        let text = rig.out.logs();
+        let text = rig.output.logs();
         if !blamed {
             assert!(text.contains("VRChat has no sound output: "), "{text}");
             assert!(
@@ -554,7 +545,7 @@ fn a_world_reopening_a_dead_link_reports_it_once_per_ten_seconds() {
         open_and_fail(&rig, &mut monitor, PLAYBACK);
     }
     assert_eq!(rig.sink.kinds(), [feedback::LOAD_FAILURE]);
-    assert_eq!(rig.out.logs().matches("load_failure ms=").count(), 25);
+    assert_eq!(rig.output.logs().matches("load_failure ms=").count(), 25);
 
     rig.clock.advance(secs(9));
     open_and_fail(&rig, &mut monitor, PLAYBACK);

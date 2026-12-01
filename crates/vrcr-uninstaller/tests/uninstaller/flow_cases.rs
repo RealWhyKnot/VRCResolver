@@ -10,7 +10,7 @@ fn clean_uninstall_runs_every_step_in_order() {
     fake.existing = RefCell::new(roots()[..2].iter().cloned().collect());
 
     assert_eq!(
-        flow::run(&fake, &installation.exe, &roots()),
+        flow::run(&fake, &installation.executable, &roots()),
         EXIT_OK,
         "{}",
         fake.errors()
@@ -32,7 +32,7 @@ fn clean_uninstall_runs_every_step_in_order() {
             command,
         ]
     );
-    let out = fake.out();
+    let output = fake.output();
     for step in [
         "close-watchdog",
         "restore-yt-dlp",
@@ -44,20 +44,20 @@ fn clean_uninstall_runs_every_step_in_order() {
         "schedule-self-delete",
     ] {
         assert!(
-            out.contains(&format!("[uninstall] {step} start\n")),
+            output.contains(&format!("[uninstall] {step} start\n")),
             "{step}"
         );
-        assert!(out.contains(&format!("[uninstall] {step} ok")), "{step}");
+        assert!(output.contains(&format!("[uninstall] {step} ok")), "{step}");
     }
-    assert!(out.contains("[uninstall] restore-yt-dlp Restored: moved yt-dlp-og.exe back"));
-    assert!(out.contains("[uninstall] wipe-state directories_wiped=2"));
-    assert!(out.contains("[uninstall] remove-files removed=1"));
-    assert!(out.starts_with(&format!(
+    assert!(output.contains("[uninstall] restore-yt-dlp Restored: moved yt-dlp-og.exe back"));
+    assert!(output.contains("[uninstall] wipe-state directories_wiped=2"));
+    assert!(output.contains("[uninstall] remove-files removed=1"));
+    assert!(output.starts_with(&format!(
         "[uninstall] start installDir={}",
         installation.path.display()
     )));
     assert_eq!(
-        fake.out.borrow().last().map(String::as_str),
+        fake.output.borrow().last().map(String::as_str),
         Some("VRCResolver uninstalled. The install folder will disappear in a moment.")
     );
 }
@@ -67,15 +67,18 @@ fn nothing_to_elevate_means_no_uac_prompt() {
     let installation = install(true);
     let mut fake = Fake::new();
     fake.check = Some(relay_tls::CHECK_CLEAN);
-    assert_eq!(flow::run(&fake, &installation.exe, &roots()), EXIT_OK);
+    assert_eq!(
+        flow::run(&fake, &installation.executable, &roots()),
+        EXIT_OK
+    );
     assert!(
         !fake.events().iter().any(|text| text.starts_with("elevate")),
         "{:?}",
         fake.events()
     );
-    let out = fake.out();
-    assert!(out.contains("[uninstall] remove-hosts skipped: entry already absent"));
-    assert!(out.contains(
+    let output = fake.output();
+    assert!(output.contains("[uninstall] remove-hosts skipped: entry already absent"));
+    assert!(output.contains(
         "[uninstall] remove-relay-tls skipped: no relay certificate or legacy binding left"
     ));
 }
@@ -85,7 +88,10 @@ fn a_failed_tls_check_still_elevates() {
     let installation = install(true);
     let mut fake = Fake::new();
     fake.check = None;
-    assert_eq!(flow::run(&fake, &installation.exe, &roots()), EXIT_OK);
+    assert_eq!(
+        flow::run(&fake, &installation.executable, &roots()),
+        EXIT_OK
+    );
     assert!(
         fake.events()
             .contains(&"elevate vrcresolver.exe --local-relay-tls-remove 30".to_owned())
@@ -98,21 +104,27 @@ fn declined_uac_is_not_an_error_but_a_failed_child_is() {
     let mut fake = Fake::new();
     fake.hosts_entry = true;
     fake.elevation = Elevated::Declined;
-    assert_eq!(flow::run(&fake, &installation.exe, &roots()), EXIT_OK);
-    let out = fake.out();
-    assert!(out.contains(
+    assert_eq!(
+        flow::run(&fake, &installation.executable, &roots()),
+        EXIT_OK
+    );
+    let output = fake.output();
+    assert!(output.contains(
         "UAC declined \u{2014} hosts entry left in place. Remove it manually if desired."
     ));
-    assert!(out.contains(
+    assert!(output.contains(
         "UAC declined -- localhost.youtube.com HTTPS certificate/bindings may be left in place."
     ));
 
     let installation = install(true);
     let mut fake = Fake::new();
     fake.elevation = Elevated::TimedOut;
-    assert_eq!(flow::run(&fake, &installation.exe, &roots()), EXIT_OK);
+    assert_eq!(
+        flow::run(&fake, &installation.executable, &roots()),
+        EXIT_OK
+    );
     assert!(
-        fake.out()
+        fake.output()
             .contains("[uninstall] remove-relay-tls elevation child still running after 30s")
     );
 
@@ -120,7 +132,10 @@ fn declined_uac_is_not_an_error_but_a_failed_child_is() {
     let mut fake = Fake::new();
     fake.hosts_entry = true;
     fake.elevation = Elevated::Exited(1);
-    assert_eq!(flow::run(&fake, &installation.exe, &roots()), EXIT_ERRORS);
+    assert_eq!(
+        flow::run(&fake, &installation.executable, &roots()),
+        EXIT_ERRORS
+    );
     assert!(
         fake.errors()
             .contains("[uninstall] remove-hosts ERROR elevated remove-hosts exited with code 1")
@@ -129,7 +144,7 @@ fn declined_uac_is_not_an_error_but_a_failed_child_is() {
         "[uninstall] remove-relay-tls ERROR elevated remove-relay-tls exited with code 1"
     ));
     assert_eq!(
-        fake.out.borrow().last().map(String::as_str),
+        fake.output.borrow().last().map(String::as_str),
         Some("Uninstall finished with 2 non-fatal error(s) \u{2014} see messages above.")
     );
 }
@@ -139,7 +154,10 @@ fn restore_outcomes_are_reported_like_the_csharp_uninstaller() {
     let installation = install(false);
     let mut fake = Fake::new();
     fake.restore = (RestoreOutcome::Failed, "access denied".to_owned());
-    assert_eq!(flow::run(&fake, &installation.exe, &roots()), EXIT_ERRORS);
+    assert_eq!(
+        flow::run(&fake, &installation.executable, &roots()),
+        EXIT_ERRORS
+    );
     assert!(fake.errors().contains(
         "[uninstall] WARNING: yt-dlp.exe was not restored (access denied) -- check Tools/yt-dlp.exe by hand"
     ));
@@ -156,16 +174,22 @@ fn restore_outcomes_are_reported_like_the_csharp_uninstaller() {
 
     let mut fake = Fake::new();
     fake.restore = (RestoreOutcome::RemovedOrphanWrapper, String::new());
-    assert_eq!(flow::run(&fake, &installation.exe, &roots()), EXIT_OK);
-    assert!(fake.out().contains(
+    assert_eq!(
+        flow::run(&fake, &installation.executable, &roots()),
+        EXIT_OK
+    );
+    assert!(fake.output().contains(
         "removed our Tools/yt-dlp.exe so VRChat redownloads its yt-dlp on next session."
     ));
 
     let mut fake = Fake::new();
     fake.tools = None;
-    assert_eq!(flow::run(&fake, &installation.exe, &roots()), EXIT_OK);
+    assert_eq!(
+        flow::run(&fake, &installation.executable, &roots()),
+        EXIT_OK
+    );
     assert!(
-        fake.out()
+        fake.output()
             .contains("[uninstall] restore-yt-dlp skipped: VRChat Tools dir not found")
     );
     assert!(!fake.events().iter().any(|text| text.starts_with("restore")));
@@ -179,7 +203,10 @@ fn wipe_and_wininet_failures_are_counted_but_do_not_stop_later_steps() {
     fake.locked = HashSet::from([PathBuf::from(r"C:\pd")]);
     fake.existing = RefCell::new(roots().into_iter().collect());
     fake.spawn_ok = false;
-    assert_eq!(flow::run(&fake, &installation.exe, &roots()), EXIT_ERRORS);
+    assert_eq!(
+        flow::run(&fake, &installation.executable, &roots()),
+        EXIT_ERRORS
+    );
     let errors = fake.errors();
     assert!(errors.contains("[uninstall] restore-wininet-limit ERROR registry denied"));
     assert!(errors.contains(r"[uninstall] could not wipe C:\pd: access denied"));
@@ -187,12 +214,12 @@ fn wipe_and_wininet_failures_are_counted_but_do_not_stop_later_steps() {
         errors.contains("[uninstall] schedule-self-delete ERROR could not start cmd.exe: denied")
     );
     assert!(
-        fake.out()
+        fake.output()
             .contains("[uninstall] wipe-state directories_wiped=2")
     );
-    assert!(fake.out().contains("[uninstall] wipe-state ok"));
+    assert!(fake.output().contains("[uninstall] wipe-state ok"));
     assert_eq!(
-        fake.out.borrow().last().map(String::as_str),
+        fake.output.borrow().last().map(String::as_str),
         Some("Uninstall finished with 2 non-fatal error(s) \u{2014} see messages above.")
     );
 }

@@ -50,7 +50,7 @@ struct Fake {
     existing: RefCell<HashSet<PathBuf>>,
     locked: HashSet<PathBuf>,
     spawn_ok: bool,
-    out: RefCell<Vec<String>>,
+    output: RefCell<Vec<String>>,
     errors: RefCell<Vec<String>>,
     events: RefCell<Vec<String>>,
 }
@@ -73,7 +73,7 @@ impl Fake {
             existing: RefCell::new(HashSet::new()),
             locked: HashSet::new(),
             spawn_ok: true,
-            out: RefCell::new(Vec::new()),
+            output: RefCell::new(Vec::new()),
             errors: RefCell::new(Vec::new()),
             events: RefCell::new(Vec::new()),
         }
@@ -83,8 +83,8 @@ impl Fake {
         self.events.borrow_mut().push(text);
     }
 
-    fn out(&self) -> String {
-        self.out.borrow().join("\n")
+    fn output(&self) -> String {
+        self.output.borrow().join("\n")
     }
 
     fn errors(&self) -> String {
@@ -98,7 +98,7 @@ impl Fake {
 
 impl Host for Fake {
     fn say(&self, line: &str) {
-        self.out.borrow_mut().push(line.to_owned());
+        self.output.borrow_mut().push(line.to_owned());
     }
 
     fn err(&self, line: &str) {
@@ -143,16 +143,16 @@ impl Host for Fake {
         self.hosts_entry
     }
 
-    fn elevate(&self, exe: &Path, arg: &str, timeout: Duration) -> Elevated {
+    fn elevate(&self, executable: &Path, arg: &str, timeout: Duration) -> Elevated {
         self.event(format!(
             "elevate {} {arg} {}",
-            exe.file_name().unwrap_or_default().to_string_lossy(),
+            executable.file_name().unwrap_or_default().to_string_lossy(),
             timeout.as_secs()
         ));
         self.elevation.clone()
     }
 
-    fn run_check(&self, _exe: &Path, arg: &str) -> Option<i32> {
+    fn run_check(&self, _executable: &Path, arg: &str) -> Option<i32> {
         self.event(format!("check {arg}"));
         self.check
     }
@@ -210,7 +210,7 @@ impl Host for Fake {
 struct Install {
     _dir: tempfile::TempDir,
     path: PathBuf,
-    exe: PathBuf,
+    executable: PathBuf,
 }
 
 fn put(path: &Path, text: &str) {
@@ -223,15 +223,15 @@ fn put(path: &Path, text: &str) {
 fn install(with_watchdog: bool) -> Install {
     let dir = temporary_directory();
     let path = dir.path().join("vrcresolver");
-    let exe = path.join("vrcresolver.Uninstaller.exe");
-    put(&exe, "uninstaller");
+    let executable = path.join("vrcresolver.Uninstaller.exe");
+    put(&executable, "uninstaller");
     if with_watchdog {
         put(&path.join("vrcresolver.exe"), "watchdog");
     }
     Install {
         _dir: dir,
         path,
-        exe,
+        executable,
     }
 }
 
@@ -254,7 +254,7 @@ fn full_install(extra_manifest_rows: &[&str]) -> Install {
 fn self_delete_command(installation: &Install) -> String {
     format!(
         r#"cmd /c (ping 127.0.0.1 -n 4 > nul) & (del /f /q "{}" & rmdir "{}") > "C:\Temp\vrcresolver-uninstall-rmdir-20261004070509.log" 2>&1 in C:\Temp"#,
-        installation.exe.display(),
+        installation.executable.display(),
         installation.path.display()
     )
 }

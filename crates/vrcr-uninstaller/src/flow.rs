@@ -7,7 +7,7 @@ use vrcr_shared::win::Elevated;
 use vrcr_shared::{hosts, relay_tls};
 
 use crate::{
-    CloseReport, HOSTS_TIMEOUT, TLS_TIMEOUT, WATCHDOG_EXE, close_watchdogs, comparable,
+    CloseReport, HOSTS_TIMEOUT, TLS_TIMEOUT, WATCHDOG_EXECUTABLE, close_watchdogs, comparable,
     install_files, install_subdirs, rmdir_log_name, self_delete_args,
 };
 
@@ -26,8 +26,8 @@ pub trait Host {
     fn sweep_tools(&self, dir: &Path);
     fn restore_tools(&self, dir: &Path) -> (RestoreOutcome, String);
     fn hosts_has_entry(&self) -> bool;
-    fn elevate(&self, exe: &Path, arg: &str, timeout: Duration) -> Elevated;
-    fn run_check(&self, exe: &Path, arg: &str) -> Option<i32>;
+    fn elevate(&self, executable: &Path, arg: &str, timeout: Duration) -> Elevated;
+    fn run_check(&self, executable: &Path, arg: &str) -> Option<i32>;
     fn restore_wininet(&self) -> Result<(), String>;
     fn close_log(&self);
     fn remove_dir(&self, dir: &Path) -> Result<bool, String>;
@@ -185,10 +185,14 @@ pub fn wipe_state(host: &dyn Host, roots: &[PathBuf]) -> Result<(), String> {
     Ok(())
 }
 
-pub fn remove_install_files(host: &dyn Host, install_dir: &Path, exe: &Path) -> Result<(), String> {
+pub fn remove_install_files(
+    host: &dyn Host,
+    install_dir: &Path,
+    executable: &Path,
+) -> Result<(), String> {
     let manifest = std::fs::read_to_string(install_dir.join(MANIFEST_RELATIVE_PATH)).ok();
     let files = install_files(manifest.as_deref());
-    let running = comparable(exe);
+    let running = comparable(executable);
     let mut removed = 0;
     let mut failed = 0;
     for relative in &files {
@@ -218,8 +222,8 @@ pub fn remove_install_files(host: &dyn Host, install_dir: &Path, exe: &Path) -> 
     Ok(())
 }
 
-fn other_files_left(install_dir: &Path, exe: &Path) -> bool {
-    let running = comparable(exe);
+fn other_files_left(install_dir: &Path, executable: &Path) -> bool {
+    let running = comparable(executable);
     std::fs::read_dir(install_dir).is_ok_and(|entries| {
         entries
             .filter_map(Result::ok)
@@ -227,10 +231,14 @@ fn other_files_left(install_dir: &Path, exe: &Path) -> bool {
     })
 }
 
-pub fn schedule_self_delete(host: &dyn Host, install_dir: &Path, exe: &Path) -> Result<(), String> {
+pub fn schedule_self_delete(
+    host: &dyn Host,
+    install_dir: &Path,
+    executable: &Path,
+) -> Result<(), String> {
     let temp = host.temp_dir();
     let log = temp.join(rmdir_log_name(&host.utc_stamp()));
-    let args = self_delete_args(install_dir, exe, &log)?;
+    let args = self_delete_args(install_dir, executable, &log)?;
     host.spawn_hidden_command(&args, &temp)?;
     host.say(&format!(
         "[uninstall] schedule-self-delete cmd-log={}",
@@ -239,9 +247,9 @@ pub fn schedule_self_delete(host: &dyn Host, install_dir: &Path, exe: &Path) -> 
     Ok(())
 }
 
-pub fn run(host: &dyn Host, exe: &Path, roots: &[PathBuf]) -> i32 {
-    let install_dir = exe.parent().unwrap_or_else(|| Path::new("."));
-    let watchdog = install_dir.join(WATCHDOG_EXE);
+pub fn run(host: &dyn Host, executable: &Path, roots: &[PathBuf]) -> i32 {
+    let install_dir = executable.parent().unwrap_or_else(|| Path::new("."));
+    let watchdog = install_dir.join(WATCHDOG_EXECUTABLE);
     host.say(&format!(
         "[uninstall] start installDir={}",
         install_dir.display()
@@ -266,13 +274,13 @@ pub fn run(host: &dyn Host, exe: &Path, roots: &[PathBuf]) -> i32 {
     errors += run_step(host, "restore-wininet-limit", || host.restore_wininet());
     errors += run_step(host, "wipe-state", || wipe_state(host, roots));
     errors += run_step(host, "remove-files", || {
-        remove_install_files(host, install_dir, exe)
+        remove_install_files(host, install_dir, executable)
     });
     errors += run_step(host, "schedule-self-delete", || {
-        schedule_self_delete(host, install_dir, exe)
+        schedule_self_delete(host, install_dir, executable)
     });
 
-    if errors == 0 && other_files_left(install_dir, exe) {
+    if errors == 0 && other_files_left(install_dir, executable) {
         host.say(&format!(
             "VRCResolver uninstalled. Files it didn't install were left in {}.",
             install_dir.display()

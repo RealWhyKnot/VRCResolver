@@ -13,11 +13,11 @@ fn generated_certificate_is_a_narrow_server_cert() {
         vec!["localhost.youtube.com", "localhost"]
     );
     assert_eq!(cert_facts.ips, vec![IpAddr::V4(Ipv4Addr::LOCALHOST)]);
-    let now_s = i64::try_from(NOW).unwrap_or_default();
-    assert!(cert_facts.not_before <= now_s - 86_400 + 86_400);
-    assert!(cert_facts.not_before > now_s - 3 * 86_400);
-    assert!(cert_facts.not_after > now_s + 5 * 365 * 86_400 - 86_400);
-    assert!(cert_facts.not_after <= now_s + (5 * 365 + 2) * 86_400);
+    let now_seconds = i64::try_from(NOW).unwrap_or_default();
+    assert!(cert_facts.not_before <= now_seconds - 86_400 + 86_400);
+    assert!(cert_facts.not_before > now_seconds - 3 * 86_400);
+    assert!(cert_facts.not_after > now_seconds + 5 * 365 * 86_400 - 86_400);
+    assert!(cert_facts.not_after <= now_seconds + (5 * 365 + 2) * 86_400);
     assert!(tls::validate_for_trust(&cert_material.cert_der, now()).is_ok());
     assert!(tls::server_config(&cert_material).is_ok());
     let other = tls::generate(now()).unwrap_or_else(|error| panic!("{error}"));
@@ -92,12 +92,12 @@ fn first_run_elevates_once_then_reuses_the_trusted_cert() {
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let host = FakeHost::new(Behaviour::RunChild, &dir);
     let clock = ManualClock::utc(NOW);
-    let (relay_tls, out) = manager(&host, &clock);
+    let (relay_tls, output) = manager(&host, &clock);
     assert!(relay_tls.ensure_ready(51234).is_some());
     let elevations = host.elevations();
     assert_eq!(elevations.len(), 1);
     assert!(elevations[0].starts_with(&format!("{BOOTSTRAP_ARG} 51234 ")));
-    let text = out.logs();
+    let text = output.logs();
     assert!(
         text.contains("HTTPS ready for localhost.youtube.com:51234"),
         "{text}"
@@ -125,7 +125,7 @@ fn disable_switch_skips_https_without_elevating_or_writing_a_cert() {
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let host = FakeHost::new(Behaviour::RunChild, &dir);
     let clock = ManualClock::utc(NOW);
-    let (relay_tls, out) = manager(&host, &clock);
+    let (relay_tls, output) = manager(&host, &clock);
     assert!(relay_tls.disabled(true).ensure_ready(51234).is_none());
     assert_eq!(host.elevations(), <[std::string::String; 0]>::default());
     assert_eq!(
@@ -133,7 +133,7 @@ fn disable_switch_skips_https_without_elevating_or_writing_a_cert() {
         <[std::vec::Vec<u8>; 0]>::default()
     );
     assert!(!host.paths.state_dir.join(CERT_FILE).exists());
-    assert!(out.logs().is_empty(), "{}", out.logs());
+    assert!(output.logs().is_empty(), "{}", output.logs());
 }
 
 #[test]
@@ -141,13 +141,14 @@ fn declined_uac_keeps_the_cert_for_the_next_attempt() {
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
     let clock = ManualClock::utc(NOW);
     let declined = FakeHost::new(Behaviour::Declined, &dir);
-    let (relay_tls, out) = manager(&declined, &clock);
+    let (relay_tls, output) = manager(&declined, &clock);
     assert!(relay_tls.ensure_ready(51234).is_none());
     assert!(
-        out.logs()
+        output
+            .logs()
             .contains("Permission declined. Secure video was left off.")
     );
-    assert!(!out.logs().contains("falling back"));
+    assert!(!output.logs().contains("falling back"));
     let first = fs::read(declined.paths.state_dir.join(CERT_FILE))
         .unwrap_or_else(|error| panic!("{error}"));
 
@@ -168,9 +169,9 @@ fn unreadable_root_store_warns_then_still_tries() {
     let mut host = FakeHost::new(Behaviour::ExitOkWithoutTrust, &dir);
     host.store_read_fails = true;
     let clock = ManualClock::utc(NOW);
-    let (relay_tls, out) = manager(&host, &clock);
+    let (relay_tls, output) = manager(&host, &clock);
     assert!(relay_tls.ensure_ready(51234).is_none());
-    let text = out.logs();
+    let text = output.logs();
     assert!(
         text.contains("HTTPS readiness check failed: store unavailable"),
         "{text}"
@@ -279,7 +280,7 @@ async fn relay_serves_https_with_the_generated_cert() {
     .clone();
     let upstream: Arc<dyn Upstream> =
         Arc::new(ReqwestUpstream::new(tls_client).unwrap_or_else(|error| panic!("{error}")));
-    let out = Capture::default();
+    let output = Capture::default();
     let dependencies = RelayDependencies {
         recovery: Default::default(),
         upstream,
@@ -289,7 +290,7 @@ async fn relay_serves_https_with_the_generated_cert() {
         stats: Arc::new(Stats::new(SystemTime::now())),
         manifests: Arc::default(),
         now: clock::system(),
-        console: out.console(),
+        console: output.console(),
         log: Log::disabled(),
     };
     let mut relay_config = RelayConfig::http(0);

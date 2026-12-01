@@ -56,7 +56,7 @@ async fn stalls_and_failures_hit_the_timeouts() {
         )
         .await
     );
-    let text = harness.out.logs();
+    let text = harness.output.logs();
     assert!(text.contains("reason=upstream_timeout"), "{text}");
     assert!(text.contains("reason=body_idle_timeout"), "{text}");
     assert!(
@@ -91,9 +91,9 @@ async fn stalled_client_is_aborted_while_the_next_request_is_served() {
 
     assert!(eventually(|| harness.script.open() == 0, Duration::from_secs(10)).await);
     assert!(
-        harness.out.logs().contains("reason=body_write_timeout"),
+        harness.output.logs().contains("reason=body_write_timeout"),
         "{}",
-        harness.out.logs()
+        harness.output.logs()
     );
     let reply = tokio::time::timeout(Duration::from_secs(10), stalled.read_reply(false))
         .await

@@ -7,7 +7,7 @@ fn up_to_date_install_exits_cleanly_without_prompting() {
     fake.latest("v2026.10.1.0", "");
     assert_eq!(fake.run(), EXIT_OK);
     assert_eq!(
-        *fake.out.borrow(),
+        *fake.output.borrow(),
         vec![
             "Current version: 2026.10.1.0".to_owned(),
             "You're on the latest version.".to_owned()
@@ -35,11 +35,11 @@ fn missing_watchdog_fails_with_the_install_dir_hint() {
 fn declined_prompt_skips_without_touching_the_install() {
     let world = world();
     let mut fake = Fake::new(&world.install, &world.temp);
-    fake.latest("v2026.10.2.0", &format!("SHA256: {SHA_A}"));
+    fake.latest("v2026.10.2.0", &format!("SHA256: {FIRST_SHA}"));
     fake.answer = false;
     assert_eq!(fake.run(), EXIT_OK);
     assert_eq!(
-        fake.out.borrow().last().map(String::as_str),
+        fake.output.borrow().last().map(String::as_str),
         Some("Skipped.")
     );
     assert_eq!(names(&world.temp), <[std::string::String; 0]>::default());
@@ -51,7 +51,7 @@ fn checksum_mismatch_refuses_and_deletes_the_download() {
     let world = world();
     let (bytes, _) = release_zip(&world.temp);
     let mut fake = Fake::new(&world.install, &world.temp);
-    fake.latest("v2026.10.2.0", &format!("SHA256: {SHA_A}"));
+    fake.latest("v2026.10.2.0", &format!("SHA256: {FIRST_SHA}"));
     fake.zip_bytes = bytes;
     assert_eq!(fake.run(), EXIT_SHA_MISMATCH);
     assert!(
@@ -94,7 +94,7 @@ fn full_update_installs_stages_the_updater_and_relaunches() {
     );
     assert!(names(&world.temp).is_empty(), "{:?}", names(&world.temp));
     assert_eq!(
-        fake.out.borrow().last().map(String::as_str),
+        fake.output.borrow().last().map(String::as_str),
         Some("Update installed. Relaunching watchdog...")
     );
     assert!(

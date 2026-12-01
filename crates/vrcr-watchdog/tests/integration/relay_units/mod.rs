@@ -43,8 +43,8 @@ fn policy() -> FirstPartyPolicy {
 }
 
 fn capture_console() -> (Console, Capture) {
-    let out = Capture::default();
-    (out.console(), out)
+    let output = Capture::default();
+    (output.console(), output)
 }
 
 fn read(dir: &TempDir, name: &str) -> String {
@@ -145,12 +145,12 @@ fn stream_localize(input: &[u8], size: usize, max: u64) -> (String, manifest::Lo
         .build()
         .unwrap_or_else(|error| panic!("{error}"));
     runtime.block_on(async {
-        let mut out: Vec<u8> = Vec::new();
-        let localize_result = localize_stream(&policy(), chunked(input, size), &mut out, max)
+        let mut output: Vec<u8> = Vec::new();
+        let localize_result = localize_stream(&policy(), chunked(input, size), &mut output, max)
             .await
             .unwrap_or_else(|error| panic!("{error}"));
         (
-            String::from_utf8(out).unwrap_or_else(|error| panic!("{error}")),
+            String::from_utf8(output).unwrap_or_else(|error| panic!("{error}")),
             localize_result,
         )
     })

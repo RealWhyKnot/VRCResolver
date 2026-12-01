@@ -132,14 +132,14 @@ pub fn render(report: &Report<'_>, at: SystemTime) -> String {
 }
 
 pub fn redact(text: &str, user_profile: Option<&str>, user_name: Option<&str>) -> String {
-    let mut out = text.to_owned();
+    let mut output = text.to_owned();
     if let Some(part) = user_profile.filter(|part| !part.is_empty()) {
-        out = replace_ignore_case(&out, part, "%USERPROFILE%");
+        output = replace_ignore_case(&output, part, "%USERPROFILE%");
     }
     if let Some(url) = user_name.filter(|url| url.chars().count() >= 3) {
-        out = replace_ignore_case(&out, url, "<user>");
+        output = replace_ignore_case(&output, url, "<user>");
     }
-    out
+    output
 }
 
 fn replace_ignore_case(haystack: &str, needle: &str, with: &str) -> String {
@@ -148,13 +148,13 @@ fn replace_ignore_case(haystack: &str, needle: &str, with: &str) -> String {
     if lower_needle.is_empty() {
         return haystack.to_owned();
     }
-    let mut out = String::with_capacity(haystack.len());
+    let mut output = String::with_capacity(haystack.len());
     let mut index = 0;
     while let Some(off) = lower_hay[index..].find(&lower_needle) {
-        out.push_str(&haystack[index..index + off]);
-        out.push_str(with);
+        output.push_str(&haystack[index..index + off]);
+        output.push_str(with);
         index += off + lower_needle.len();
     }
-    out.push_str(&haystack[index..]);
-    out
+    output.push_str(&haystack[index..]);
+    output
 }

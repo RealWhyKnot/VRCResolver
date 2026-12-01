@@ -353,17 +353,17 @@ impl Console {
             let mut previous = None;
             for (color, character) in line {
                 if self.style.color && previous != Some(color) {
-                    let _ = write!(state.out, "{}", color.sgr());
+                    let _ = write!(state.output, "{}", color.sgr());
                     previous = Some(color);
                 }
-                let _ = write!(state.out, "{character}");
+                let _ = write!(state.output, "{character}");
             }
             if self.style.color {
-                let _ = write!(state.out, "{RESET}");
+                let _ = write!(state.output, "{RESET}");
             }
-            let _ = writeln!(state.out);
+            let _ = writeln!(state.output);
         }
-        let _ = state.out.flush();
+        let _ = state.output.flush();
         render_overlay(&mut state);
         drop(state);
     }

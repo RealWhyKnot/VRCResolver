@@ -95,10 +95,10 @@ pub fn pad_right(text: &str, width: usize) -> String {
     if len >= width {
         return text.to_owned();
     }
-    let mut out = String::with_capacity(text.len() + width - len);
-    out.push_str(text);
-    out.extend(std::iter::repeat_n(' ', width - len));
-    out
+    let mut output = String::with_capacity(text.len() + width - len);
+    output.push_str(text);
+    output.extend(std::iter::repeat_n(' ', width - len));
+    output
 }
 
 pub fn trim_right(value: &str, max: usize) -> String {

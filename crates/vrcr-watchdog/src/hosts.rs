@@ -84,12 +84,12 @@ pub fn run_remove(path: &Path, console: &Console) -> i32 {
     if kept.len() == text.lines().count() {
         return 0;
     }
-    let mut out = String::with_capacity(text.len());
+    let mut output = String::with_capacity(text.len());
     for line in kept {
-        out.push_str(line);
-        out.push_str("\r\n");
+        output.push_str(line);
+        output.push_str("\r\n");
     }
-    match fs::write(path, out) {
+    match fs::write(path, output) {
         Ok(()) => 0,
         Err(error) => {
             console.event(vrcr_shared::console::Notice::HostsRemoveFailed);
@@ -130,7 +130,9 @@ impl HostsManager {
         let mut manager = HostsManager::new(
             Box::new(move || read_bypass_state(&path)),
             Box::new(|arg| match std::env::current_exe() {
-                Ok(exe) => vrcr_shared::win::run_elevated(&exe, arg, ELEVATION_TIMEOUT),
+                Ok(executable) => {
+                    vrcr_shared::win::run_elevated(&executable, arg, ELEVATION_TIMEOUT)
+                }
                 Err(error) => Elevated::Failed(format!("find watchdog executable: {error}")),
             }),
             console,

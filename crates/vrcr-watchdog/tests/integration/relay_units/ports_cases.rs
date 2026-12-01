@@ -14,7 +14,7 @@ fn port_manager_replaces_busy_previous_port() {
         busy_port.to_string(),
     )
     .unwrap_or_else(|error| panic!("{error}"));
-    let (console, out) = capture_console();
+    let (console, output) = capture_console();
     let ports = RelayPortManager::new(dir.path(), console);
     assert!(ports.initialize());
     assert_ne!(ports.current_port(), busy_port);
@@ -27,9 +27,9 @@ fn port_manager_replaces_busy_previous_port() {
         ports.current_port().to_string()
     );
     assert!(
-        out.logs().contains("(previous port was busy)"),
+        output.logs().contains("(previous port was busy)"),
         "{}",
-        out.logs()
+        output.logs()
     );
 }
 
@@ -46,12 +46,13 @@ fn port_manager_reuses_a_free_previous_port() {
     };
     fs::write(dir.path().join("relay_last_port.txt"), format!(" {free}\n"))
         .unwrap_or_else(|error| panic!("{error}"));
-    let (console, out) = capture_console();
+    let (console, output) = capture_console();
     let ports = RelayPortManager::new(dir.path(), console);
     assert!(ports.initialize());
     assert_eq!(ports.current_port(), free);
     assert!(
-        out.logs()
+        output
+            .logs()
             .contains(&format!("reserved local video port {free} (reused)"))
     );
 }
@@ -62,18 +63,18 @@ fn port_manager_ignores_privileged_or_garbage_previous_ports() {
         let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
         fs::write(dir.path().join("relay_last_port.txt"), junk)
             .unwrap_or_else(|error| panic!("{error}"));
-        let (console, out) = capture_console();
+        let (console, output) = capture_console();
         let ports = RelayPortManager::new(dir.path(), console);
         assert!(ports.initialize());
         assert!(ports.current_port() > 0);
-        assert!(!out.logs().contains("busy"), "{junk}: {}", out.logs());
+        assert!(!output.logs().contains("busy"), "{junk}: {}", output.logs());
     }
 }
 
 #[test]
 fn port_manager_fresh_port_rewrites_relay_files() {
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
-    let (console, out) = capture_console();
+    let (console, output) = capture_console();
     let ports = RelayPortManager::new(dir.path(), console);
     assert!(ports.initialize());
     let first = ports.current_port();
@@ -90,7 +91,7 @@ fn port_manager_fresh_port_rewrites_relay_files() {
         read(&dir, "relay_last_port.txt"),
         ports.current_port().to_string()
     );
-    assert!(out.logs().contains(&format!(
+    assert!(output.logs().contains(&format!(
         "(previous port {first} failed: test bind failure)"
     )));
     assert!(!dir.path().join("relay_port.txt.tmp").exists());
@@ -112,7 +113,7 @@ fn port_manager_scheme_file_falls_back_to_http() {
 #[test]
 fn bypass_hides_port_file_while_wedged_and_restores_on_new_session() {
     let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
-    let (console, out) = capture_console();
+    let (console, output) = capture_console();
     let ports = Arc::new(RelayPortManager::new(dir.path(), console.clone()));
     assert!(ports.initialize());
     ports.write_scheme_file("https");
@@ -125,7 +126,7 @@ fn bypass_hides_port_file_while_wedged_and_restores_on_new_session() {
     assert!(bypass.active());
     assert!(!port_file.exists());
     assert!(bypass.engage(ports.current_port()));
-    assert_eq!(out.logs().matches("can no longer reach").count(), 1);
+    assert_eq!(output.logs().matches("can no longer reach").count(), 1);
 
     bypass.release();
     assert!(!bypass.active());
@@ -134,10 +135,10 @@ fn bypass_hides_port_file_while_wedged_and_restores_on_new_session() {
         ports.current_port().to_string()
     );
     assert_eq!(read(&dir, "relay_scheme.txt"), "https");
-    assert!(out.logs().contains(&format!(
+    assert!(output.logs().contains(&format!(
         "new VRChat session; local video relay back on port {}",
         ports.current_port()
     )));
     bypass.release();
-    assert_eq!(out.logs().matches("new VRChat session").count(), 1);
+    assert_eq!(output.logs().matches("new VRChat session").count(), 1);
 }
