@@ -277,5 +277,6 @@ mod performance_cases;
 mod playback_cases;
 mod recovery_cases;
 mod setup_hint_cases;
+mod stall_telemetry_cases;
 mod startup_cases;
 mod untrusted_url_cases;

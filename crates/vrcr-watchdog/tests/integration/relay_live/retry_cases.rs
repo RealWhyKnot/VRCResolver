@@ -198,6 +198,7 @@ async fn retry_suppression_reports_exact_counts_in_existing_feedback_detail() {
                 delivered_height: None,
                 detail: feedback.detail.as_deref(),
                 context: Some(&context),
+                signals: None,
             },
         );
         messages

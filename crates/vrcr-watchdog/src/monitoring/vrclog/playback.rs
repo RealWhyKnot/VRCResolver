@@ -1,4 +1,7 @@
-use super::non_avpro::{GENERIC_PLAYER_ERROR, player_error_url, world_player_error};
+use super::non_avpro::{
+    GENERIC_PLAYER_ERROR, GENERIC_VIDEO_ERROR, player_error_url, unity_video_error,
+    world_player_error,
+};
 use super::startup::external_video_url;
 use super::unity_route::is_room_change;
 use super::*;
@@ -47,6 +50,11 @@ impl VrcLogMonitor {
         }
         let lower = line.to_ascii_lowercase();
         self.observe_untrusted_urls(line, &lower);
+        if self.player_error.is_none()
+            && let Some(error) = unity_video_error(line, &lower)
+        {
+            self.player_error = Some(error);
+        }
         if line.contains("[AVProVideo] Error:") {
             let error = crate::diagnostics::player_error(line);
             if line.contains("Loading failed") {
@@ -78,7 +86,11 @@ impl VrcLogMonitor {
             } else if kind == GENERIC_PLAYER_ERROR {
                 return;
             }
-            if self.player_error.is_none() {
+            if self
+                .player_error
+                .as_deref()
+                .is_none_or(|current| current.split(',').next() == Some(GENERIC_VIDEO_ERROR))
+            {
                 self.player_error = Some(kind.to_owned());
             }
             self.on_load_failed(now, false);
@@ -414,87 +426,6 @@ impl VrcLogMonitor {
                 ..playing
             });
         }
-    }
-
-    pub(super) fn on_silent_stall(&mut self, opened: &str, ms: i32, now: SystemTime) {
-        let reported = self.canonical(opened);
-        self.dependencies.console.video(
-            vrcr_shared::console::VideoStatus::Stalled,
-            &reported,
-            "The video stopped loading in VRChat.",
-        );
-        if self.handle_wedged_relay(opened, ms) {
-            self.clear_playback();
-            return;
-        }
-        let height = self.delivered_height(&reported, now);
-        self.send(opened, feedback::SILENT_STALL, ms, height);
-        if let Some(stats) = &self.dependencies.stats {
-            stats.playback.close(
-                self.active_playback_id.as_deref().unwrap_or(&reported),
-                "error",
-                now,
-                &self.dependencies.console,
-            );
-        }
-        self.clear_playback();
-        let recovery = self.mark_playback_failure(opened);
-        self.dependencies.console.log_warn(
-            Component::VrcLog,
-            &format!(
-                "silent_stall ms={ms} url={}{}",
-                redact_url(&reported),
-                recovery.suffix()
-            ),
-        );
-    }
-
-    pub fn handle_wedged_relay(&self, opened: &str, ms: i32) -> bool {
-        let Some(wedge) = &self.dependencies.relay_wedge else {
-            return false;
-        };
-        let Some(port) = wedge.activity.wedged_port(opened) else {
-            return false;
-        };
-        let handled = (wedge.on_wedged)(port);
-        self.dependencies.console.log_warn(
-            Component::VrcLog,
-            &format!(
-                "relay_pool_wedged ms={ms} port={port}: VRChat never reached the local relay{}",
-                if handled {
-                    ""
-                } else {
-                    "; counting as a failed play"
-                }
-            ),
-        );
-        handled
-    }
-
-    pub(super) fn send(&self, url: &str, kind: &'static str, ms: i32, height: Option<i32>) {
-        if local::is_play_url(url) {
-            return;
-        }
-        let origin = self.origin(url);
-        self.dependencies.mesh.send_playback_feedback(Feedback {
-            url: self.canonical(url),
-            kind,
-            ms_since_open: ms,
-            delivered_height: height,
-            detail: match kind {
-                feedback::LOAD_FAILURE => Some(
-                    self.player_error
-                        .clone()
-                        .unwrap_or_else(|| "loading_failed".to_owned()),
-                ),
-                feedback::SILENT_STALL => Some("silent_stall".to_owned()),
-                _ => None,
-            },
-            correlation_id: origin
-                .as_ref()
-                .and_then(|origin| origin.correlation_id.clone()),
-            source_url: origin.map(|origin| origin.source_url),
-        });
     }
 
     pub(super) fn start_playing(&mut self, url: &str, opened_at: SystemTime, now: SystemTime) {

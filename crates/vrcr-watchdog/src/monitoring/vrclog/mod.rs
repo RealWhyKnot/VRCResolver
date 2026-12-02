@@ -419,6 +419,7 @@ impl VrcLogMonitor {
 mod non_avpro;
 mod playback;
 mod recovery;
+mod stall;
 mod startup;
 mod tail;
 mod unity_route;

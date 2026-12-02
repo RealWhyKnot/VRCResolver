@@ -127,6 +127,7 @@ pub struct PlaybackFeedback<'a> {
     pub delivered_height: Option<i32>,
     pub detail: Option<&'a str>,
     pub context: Option<&'a crate::diagnostics::FailureContext>,
+    pub signals: Option<&'a crate::diagnostics::PlaybackSignals>,
 }
 
 pub fn playback_feedback_payload(input: PlaybackFeedback<'_>) -> String {
@@ -141,6 +142,7 @@ pub fn playback_feedback_payload(input: PlaybackFeedback<'_>) -> String {
         delivered_height,
         detail,
         context,
+        signals,
     } = input;
     let frame = PlaybackFeedbackFrame {
         action: action::PLAYBACK_FEEDBACK.to_owned(),
@@ -176,17 +178,46 @@ pub fn playback_feedback_payload(input: PlaybackFeedback<'_>) -> String {
             "playback_id".to_owned(),
             Value::String(crate::diagnostics::token(&context.playback_id)),
         );
-        let source = match context.source.as_str() {
-            "client" => "client",
-            "server" => "server",
+        let source = match (context.source.as_str(), context.relay_stage.as_str()) {
+            ("client", _) => "client",
+            ("server", _) => "server",
+            ("network", _) => "network",
+            (_, "inflight") => "relay",
+            (_, "no_request") => "player",
             _ => "unknown",
         };
         fields.insert(
             "failure_source".to_owned(),
             Value::String(source.to_owned()),
         );
-        let error = crate::diagnostics::player_error(detail.unwrap_or("player_error"));
-        fields.insert("player_error".to_owned(), Value::String(error.clone()));
+        let (player_error, error_code) =
+            crate::diagnostics::split_player_error(detail.unwrap_or("player_error"));
+        let error = error_code.as_ref().map_or_else(
+            || player_error.clone(),
+            |code| format!("{player_error},code={code}"),
+        );
+        fields.insert("player_error".to_owned(), Value::String(player_error));
+        if let Some(code) = error_code {
+            fields.insert("error_code".to_owned(), Value::String(code));
+        }
+        insert_relay_fields(fields, context);
+        if let Some(signals) = signals {
+            fields.insert(
+                "player".to_owned(),
+                Value::String(signals.player.to_owned()),
+            );
+            fields.insert(
+                "gateway_wrapped".to_owned(),
+                Value::Bool(signals.gateway_wrapped),
+            );
+            fields.insert(
+                "audio_missing".to_owned(),
+                Value::Bool(signals.audio_missing),
+            );
+            if let Some(reason) = signals.stall_reason {
+                fields.insert("stall_reason".to_owned(), Value::String(reason.to_owned()));
+            }
+        }
         fields.insert(
             "detail".to_owned(),
             Value::String(
@@ -215,6 +246,40 @@ pub fn playback_feedback_payload(input: PlaybackFeedback<'_>) -> String {
         );
     }
     serde_json::to_string(&value).unwrap_or_default()
+}
+
+fn insert_relay_fields(
+    fields: &mut serde_json::Map<String, Value>,
+    context: &crate::diagnostics::FailureContext,
+) {
+    let stage = if context.relay_stage.is_empty() {
+        crate::diagnostics::relay_stage(context)
+    } else {
+        context.relay_stage.as_str()
+    };
+    fields.insert(
+        "relay_stage".to_owned(),
+        Value::String(crate::diagnostics::token(stage)),
+    );
+    if let Some(failure) = &context.relay_failure {
+        fields.insert(
+            "relay_failure".to_owned(),
+            Value::String(crate::diagnostics::token(failure)),
+        );
+    }
+    fields.insert(
+        "relay_contacted".to_owned(),
+        Value::Bool(context.relay_contacted),
+    );
+    for (name, number) in [
+        ("upstream_status", u64::from(context.upstream_status)),
+        ("player_status", u64::from(context.player_status)),
+        ("relay_requests", context.relay_requests),
+        ("relay_inflight", context.relay_inflight),
+        ("bytes_sent", context.bytes_sent),
+    ] {
+        fields.insert(name.to_owned(), Value::from(number));
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]

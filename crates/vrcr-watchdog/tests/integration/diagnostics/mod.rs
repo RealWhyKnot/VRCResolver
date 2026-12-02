@@ -218,6 +218,7 @@ fn diagnostics_feedback_is_bounded_and_has_only_technical_fields() {
                 "[AVProVideo] Error: Loading failed ErrorCode: 0x80004005 private title username=secret",
             ),
             context: Some(&context),
+            signals: None,
         },
     );
     let value: serde_json::Value = serde_json::from_str(&json).expect("feedback");
@@ -225,7 +226,8 @@ fn diagnostics_feedback_is_bounded_and_has_only_technical_fields() {
     assert_eq!(value["stream_id"], "wk_fixture");
     assert_eq!(value["failure_source"], "server");
     assert_eq!(value["ms_since_open"], 12500);
-    assert_eq!(value["player_error"], "loading_failed,code=0x80004005");
+    assert_eq!(value["player_error"], "loading_failed");
+    assert_eq!(value["error_code"], "0x80004005");
     assert!(value["detail"].as_str().expect("detail").len() <= 64);
     assert_eq!(
         value["detail"],
@@ -432,7 +434,8 @@ fn diagnostics_failure_source_does_not_blame_the_server_for_a_network_timeout() 
     let (console, _) = output();
     for (status, failure, source) in [
         (503, None, "server"),
-        (0, Some("upstream_timeout"), "unknown"),
+        (0, Some("upstream_timeout"), "network"),
+        (0, Some("connect_error"), "network"),
         (200, Some("client_disconnect"), "client"),
     ] {
         let mut request = sample(status);
@@ -474,6 +477,7 @@ fn diagnostics_feedback_rejects_paths_and_unrecognised_failure_sources() {
             delivered_height: None,
             detail: None,
             context: Some(&context),
+            signals: None,
         },
     );
     let value: serde_json::Value = serde_json::from_str(&payload).expect("JSON");
@@ -507,3 +511,5 @@ fn diagnostics_deliberate_native_fallback_is_not_logged_as_a_failure() {
     assert!(text.contains("ended=resolve_fallback"));
     private_text_is_absent(&text);
 }
+
+mod relay_state_cases;

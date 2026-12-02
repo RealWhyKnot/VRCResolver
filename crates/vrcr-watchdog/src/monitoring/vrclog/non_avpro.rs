@@ -1,8 +1,10 @@
 use super::*;
+use vrcr_shared::wire::Player;
 
 const AVPRO_SOURCE_TTL: Duration = Duration::from_secs(10 * 60);
 const MAX_AVPRO_SOURCES: usize = 64;
 pub(super) const GENERIC_PLAYER_ERROR: &str = "world_player_error";
+pub(super) const GENERIC_VIDEO_ERROR: &str = "video_playback_error";
 
 static VIDEO_URL_SCHEME: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)(?:https?|rtsp|rtsps|rtspt|rtmp|rtmps)://")
@@ -225,6 +227,13 @@ impl VrcLogMonitor {
             detail: Some(kind.to_owned()),
             correlation_id,
             source_url: Some(source.clone()),
+            signals: Some(crate::diagnostics::PlaybackSignals {
+                player: Player::Unity.as_str(),
+                gateway_wrapped: gateway_session(url).is_some(),
+                relay_contacted: self.relay_contacted(url),
+                audio_missing: self.audio_missing,
+                stall_reason: None,
+            }),
         });
         let next = match next {
             Some(Rejection::TryUnity) => "unity".to_owned(),
@@ -242,6 +251,29 @@ impl VrcLogMonitor {
         );
         true
     }
+}
+
+pub(super) fn unity_video_error(line: &str, lower: &str) -> Option<String> {
+    let label = if lower.contains("windowsvideomedia error") {
+        "unity_media_error"
+    } else if lower.contains("videoplayer cannot play") {
+        "unity_cannot_play"
+    } else if lower.contains("[video playback] error") {
+        if has_access_denied(lower) {
+            "access_denied"
+        } else {
+            GENERIC_VIDEO_ERROR
+        }
+    } else {
+        return None;
+    };
+    Some(crate::diagnostics::labeled_error(label, line))
+}
+
+fn has_access_denied(lower: &str) -> bool {
+    lower
+        .split(|character: char| !character.is_ascii_alphanumeric())
+        .any(|word| word == "accessdenied")
 }
 
 pub(super) fn world_player_error(line: &str, lower: &str) -> Option<&'static str> {

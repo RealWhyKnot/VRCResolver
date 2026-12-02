@@ -1,5 +1,10 @@
 mod requests;
+mod signals;
 mod video_failures;
+
+pub use signals::{
+    PlaybackSignals, apply_signals, labeled_error, player_error, relay_stage, split_player_error,
+};
 
 pub mod resolve;
 pub mod startup;
@@ -79,6 +84,13 @@ pub struct FailureContext {
     pub recovery_attempts: u64,
     pub recovery_result: String,
     pub retry_reason: String,
+    pub relay_contacted: bool,
+    pub relay_stage: String,
+    pub relay_failure: Option<String>,
+    pub player_status: u16,
+    pub relay_requests: u64,
+    pub relay_inflight: u64,
+    pub bytes_sent: u64,
 }
 
 #[derive(Clone, Copy)]
@@ -99,35 +111,6 @@ pub fn token(value: &str) -> String {
     } else {
         "unknown".to_owned()
     }
-}
-
-pub fn player_error(value: &str) -> String {
-    let lower = value.to_ascii_lowercase();
-    let name = if lower.contains("loading failed") || lower.contains("loading_failed") {
-        "loading_failed"
-    } else if lower.contains("silent_stall") {
-        "silent_stall"
-    } else if lower.contains("decode") {
-        "decode_failed"
-    } else {
-        "player_error"
-    };
-    for marker in ["errorcode:", "errorcode=", "error code:", "code="] {
-        if let Some((_, tail)) = lower.split_once(marker) {
-            let code: String = tail
-                .trim_start()
-                .chars()
-                .take_while(|character| {
-                    character.is_ascii_hexdigit() || *character == 'x' || *character == '-'
-                })
-                .take(12)
-                .collect();
-            if !code.is_empty() {
-                return format!("{name},code={code}");
-            }
-        }
-    }
-    name.to_owned()
 }
 
 pub fn error_kind(value: &str) -> &'static str {
@@ -237,6 +220,7 @@ impl Play {
                 playback_id: id.clone(),
                 request_id: id.clone(),
                 source: "unknown".to_owned(),
+                relay_stage: "no_request".to_owned(),
                 ..Default::default()
             },
             id,
@@ -273,6 +257,14 @@ impl Play {
         if self.aliases.len() < 16 {
             self.aliases.insert(key);
         }
+    }
+
+    fn refresh_relay(&mut self) {
+        let context = &mut self.context;
+        context.relay_requests = self.manifests + self.segments + self.other;
+        context.relay_inflight = u64::try_from(self.active.len()).unwrap_or(u64::MAX);
+        context.bytes_sent = self.bytes;
+        context.relay_stage = relay_stage(context).to_owned();
     }
 
     fn relay_priority(&self, alias: &str) -> (bool, bool, SystemTime) {
@@ -455,21 +447,48 @@ impl PlaybackLog {
                         .clone()
                         .or_else(|| Some(play.id.clone())),
                     source_url: Some(play.source_url.clone()),
+                    signals: None,
                 })
             })
             .collect()
     }
 
     pub fn context(&self, url: &str) -> Option<FailureContext> {
-        let key = vrcr_shared::trust_gateway::session(url).map_or_else(
+        let mut keys = vec![vrcr_shared::trust_gateway::session(url).map_or_else(
             || url_key(url),
             |session| format!("play-{}", token(&session)),
-        );
+        )];
+        if let Ok(parsed) = Url::parse(url.trim()) {
+            if let Some(playback) = crate::relay::activity::play_id(parsed.path()) {
+                keys.push(format!("play-{}", token(playback)));
+            }
+            if let Some((_, playback)) =
+                parsed.query_pairs().find(|(name, _)| name == "playback_id")
+            {
+                keys.push(format!("play-{}", token(&playback)));
+            }
+        }
         let plays = self.lock();
-        let result = plays
-            .values()
-            .filter(|play| play.aliases.contains(&key))
-            .max_by_key(|play| play.relay_priority(&key))
+        let result = keys
+            .iter()
+            .find_map(|key| {
+                plays
+                    .values()
+                    .filter(|play| play.aliases.contains(key))
+                    .max_by_key(|play| play.relay_priority(key))
+            })
+            .or_else(|| {
+                plays
+                    .values()
+                    .filter(|play| {
+                        source_url::same_source(&play.source_url, url)
+                            || play
+                                .resolved_url
+                                .as_deref()
+                                .is_some_and(|resolved| source_url::same_source(resolved, url))
+                    })
+                    .max_by_key(|play| play.started)
+            })
             .map(|play| play.context.clone());
         drop(plays);
         result

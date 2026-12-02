@@ -49,6 +49,7 @@ fn playback_feedback_payload_drops_empty_optionals() {
     let at = std::time::UNIX_EPOCH + Duration::from_secs(1_790_704_800);
     let text = playback_feedback_payload(vrcr_watchdog::mesh::frames::PlaybackFeedback {
         context: None,
+        signals: None,
         url: "https://x",
         kind: feedback::PLAYING,
         ms_since_open: 1200,
@@ -70,6 +71,7 @@ fn playback_feedback_payload_drops_empty_optionals() {
     assert!(value.get("detail").is_none_or(Value::is_null));
     let text = playback_feedback_payload(vrcr_watchdog::mesh::frames::PlaybackFeedback {
         context: None,
+        signals: None,
         url: "https://x",
         kind: feedback::OG_FAILED,
         ms_since_open: 5,
