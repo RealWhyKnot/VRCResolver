@@ -18,6 +18,7 @@ Release entries are listed newest first. This changelog starts with the first pu
 ### Changed
 
 - **deps:** Bump minor-and-patch group (2 updates) (7ade2a0)
+- **deps:** Bump cookie from 0.18.2 to 0.18.3 (9001455)
 
 ---
 
