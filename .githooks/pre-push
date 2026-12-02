@@ -6,6 +6,29 @@ repo_root="$(git rev-parse --show-toplevel 2>/dev/null || true)"
 [[ -n ${repo_root} ]] || exit 0
 cd "${repo_root}"
 
+shared_hooks=''
+for candidate in /d/Github/Tools/workflows/hooks /mnt/d/Github/Tools/workflows/hooks; do
+  if [[ -d ${candidate} ]]; then
+    shared_hooks=${candidate}
+    break
+  fi
+done
+if [[ -z ${CI:-} && -n ${shared_hooks} ]]; then
+  drifted=()
+  for hook in commit-msg prepare-commit-msg; do
+    if [[ -f "${shared_hooks}/${hook}" ]] && ! cmp -s "${shared_hooks}/${hook}" ".githooks/${hook}"; then
+      drifted+=("${hook}")
+    fi
+  done
+  if ((${#drifted[@]} > 0)); then
+    for hook in "${drifted[@]}"; do
+      printf 'pre-push: .githooks/%s differs from the shared copy in %s.\n' "${hook}" "${shared_hooks}" >&2
+    done
+    printf 'pre-push: copy the shared hooks into .githooks, commit them, and push again.\n' >&2
+    exit 1
+  fi
+fi
+
 if ! command -v pwsh >/dev/null 2>&1; then
   echo "pre-push: pwsh isn't installed, so the checks can't run. Install PowerShell 7.4 or later." >&2
   exit 1
