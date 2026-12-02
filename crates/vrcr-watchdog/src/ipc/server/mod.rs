@@ -341,6 +341,7 @@ impl<M: Mesh> Ipc<M> {
                     .or_else(|| event_notify.request_id.clone())
                     .or_else(|| event_notify.rid.clone()),
                 source_url: Some(url.to_owned()),
+                signals: None,
             });
         }
     }
@@ -421,6 +422,7 @@ impl<M: Mesh> Ipc<M> {
                 detail: Some(og_failed_detail_for(event_notify.reason.as_deref()).to_owned()),
                 correlation_id: event_notify.rid.clone(),
                 source_url: Some(url.to_owned()),
+                signals: None,
             });
         }
     }

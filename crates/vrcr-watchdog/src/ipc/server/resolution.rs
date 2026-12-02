@@ -267,6 +267,7 @@ impl<M: Mesh> Ipc<M> {
                             .unwrap_or_else(|| id.clone()),
                     ),
                     source_url: Some(request.url.clone()),
+                    signals: None,
                 });
             }
         } else {

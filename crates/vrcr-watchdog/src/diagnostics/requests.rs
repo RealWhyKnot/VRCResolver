@@ -93,6 +93,8 @@ impl PlaybackLog {
         play.alias(alias);
         play.seen = now;
         play.active.insert(request_id.to_owned());
+        play.context.relay_contacted = true;
+        play.refresh_relay();
         drop(plays);
         emit(console, lines);
     }
@@ -176,17 +178,22 @@ impl PlaybackLog {
             play.context.stream_id = token(&sample.stream_id);
         }
         play.context.upstream_status = sample.status;
-        play.context.source =
-            if sample.status >= 400 {
-                "server"
-            } else if sample.failure.as_deref().is_some_and(|reason| {
-                reason.starts_with("client") || reason.starts_with("body_write")
-            }) {
+        play.context.player_status = sample.player_status;
+        play.context.relay_contacted = true;
+        play.context.relay_failure = sample.failure.as_deref().map(token);
+        play.context.source = if sample.status >= 400 {
+            "server"
+        } else if let Some(reason) = sample.failure.as_deref() {
+            if reason.starts_with("client") || reason.starts_with("body_write") {
                 "client"
             } else {
-                "unknown"
+                "network"
             }
-            .to_owned();
+        } else {
+            "unknown"
+        }
+        .to_owned();
+        play.refresh_relay();
         if let Some(shape) = &sample.playlist_shape {
             let identity = crate::relay::live::history::identity(&sample.target_url);
             if play.playlists.len() < 16 && play.playlists.insert(identity) {

@@ -430,11 +430,6 @@ impl Mesh for MeshClient {
         if v2_kind && !v2 {
             return;
         }
-        let detail = if v2 {
-            playback_feedback.detail.as_deref()
-        } else {
-            None
-        };
         let correlation_id = playback_feedback
             .correlation_id
             .clone()
@@ -444,15 +439,25 @@ impl Mesh for MeshClient {
             feedback::LOAD_FAILURE | feedback::SILENT_STALL
         )
         .then(|| {
-            inner
+            let mut context = inner
                 .stats
                 .playback
                 .context(&playback_feedback.url)
                 .unwrap_or_else(|| crate::diagnostics::FailureContext {
                     source: "unknown".to_owned(),
+                    relay_stage: "no_request".to_owned(),
                     ..Default::default()
-                })
+                });
+            if let Some(signals) = &playback_feedback.signals {
+                crate::diagnostics::apply_signals(&mut context, signals);
+            }
+            context
         });
+        let detail = if v2 || context.is_some() {
+            playback_feedback.detail.as_deref()
+        } else {
+            None
+        };
         let payload = frames::playback_feedback_payload(crate::mesh::frames::PlaybackFeedback {
             url: &playback_feedback.url,
             kind: playback_feedback.kind,
@@ -464,6 +469,7 @@ impl Mesh for MeshClient {
             delivered_height: playback_feedback.delivered_height,
             detail,
             context: context.as_ref(),
+            signals: playback_feedback.signals.as_ref(),
         });
         let inner = Arc::clone(inner);
         tokio::spawn(async move {

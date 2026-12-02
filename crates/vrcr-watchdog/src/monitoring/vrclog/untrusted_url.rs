@@ -9,6 +9,12 @@ pub(super) struct UntrustedUrlState {
     notice_shown: bool,
 }
 
+impl UntrustedUrlState {
+    pub(super) fn blocking(self) -> bool {
+        self.notice_shown && self.allowed != Some(true)
+    }
+}
+
 impl Tail {
     pub(super) fn from_log(path: &Path, offset: u64) -> Self {
         let mut tail = Self {

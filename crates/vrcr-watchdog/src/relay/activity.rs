@@ -102,6 +102,25 @@ impl RelayActivity {
         (!seen.plays.contains_key(id)).then_some(port)
     }
 
+    pub fn contacted(&self, opened_url: &str) -> bool {
+        let Ok(url) = Url::parse(opened_url) else {
+            return false;
+        };
+        if !url
+            .host_str()
+            .is_some_and(|host| host.eq_ignore_ascii_case(GATEWAY_HOST))
+        {
+            return false;
+        }
+        play_id(url.path()).is_some_and(|id| {
+            self.seen
+                .lock()
+                .unwrap_or_else(|error| error.into_inner())
+                .plays
+                .contains_key(id)
+        })
+    }
+
     pub fn tracked(&self) -> usize {
         self.seen
             .lock()

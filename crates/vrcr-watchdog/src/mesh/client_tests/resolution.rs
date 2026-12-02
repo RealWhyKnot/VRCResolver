@@ -211,6 +211,7 @@ async fn feedback_without_a_link_is_dropped() {
         detail: None,
         correlation_id: None,
         source_url: None,
+        signals: None,
     });
     assert!(!harness.client.is_connected());
     drop(harness.dir);

@@ -27,6 +27,7 @@ pub struct Feedback {
     pub detail: Option<String>,
     pub correlation_id: Option<String>,
     pub source_url: Option<String>,
+    pub signals: Option<crate::diagnostics::PlaybackSignals>,
 }
 
 pub trait Mesh: Send + Sync + 'static {

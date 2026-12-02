@@ -109,6 +109,37 @@ fn world_player_errors_count_as_load_failures() {
 }
 
 #[test]
+fn a_world_player_error_replaces_a_generic_video_playback_error() {
+    for (generic, world, detail) in [
+        (
+            "[Video Playback] ERROR: something broke",
+            "[ProTV] TVManager (Main TV)] Video Error: PlayerError",
+            "protv_player_error",
+        ),
+        (
+            "[Video Playback] ERROR: something broke",
+            "[VideoTXL:AVPro-2] Video error event: PlayerError",
+            "videotxl_player_error",
+        ),
+        (
+            "WindowsVideoMedia error 0xc00d36c4 while reading https://media.example/video.mp4",
+            "[ProTV] TVManager (Main TV)] Video Error: PlayerError",
+            "unity_media_error,code=0xc00d36c4",
+        ),
+    ] {
+        let rig = Rig::new();
+        let mut monitor = rig.monitor();
+        rig.feed(
+            &mut monitor,
+            &format!("[AVProVideo] Opening {PLAYBACK}\n{generic}\n{world}\n"),
+        );
+        let failed = failures(&rig);
+        assert_eq!(failed.len(), 1, "{world}");
+        assert_eq!(failed[0].detail.as_deref(), Some(detail), "{world}");
+    }
+}
+
+#[test]
 fn one_failure_reported_by_avpro_and_the_world_is_counted_once() {
     let rig = Rig::new();
     let mut monitor = rig.monitor();
