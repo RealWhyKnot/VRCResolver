@@ -168,3 +168,80 @@ fn switching_channels_clears_the_skip_but_resaving_keeps_it() {
     assert!(reopened.include_prereleases());
     assert_eq!(reopened.skipped_version(), None);
 }
+
+#[test]
+fn settings_without_reports_load_as_off_and_not_asked_without_rewriting() {
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
+    let path = dir.path().join("settings.json");
+    for previous in [
+        r#"{"schema_version":1,"maintenance":{"include_prereleases":true}}"#,
+        r#"{"schema_version":1,"maintenance":{"include_prereleases":true},"reports":null}"#,
+        r#"{"schema_version":1,"maintenance":{"include_prereleases":true},"reports":{}}"#,
+    ] {
+        fs::write(&path, previous).unwrap_or_else(|error| panic!("{error}"));
+        let (preferences, warnings) = store(&dir);
+        assert!(!preferences.reports_enabled(), "{previous}");
+        assert!(!preferences.reports_prompted(), "{previous}");
+        assert!(preferences.include_prereleases(), "{previous}");
+        assert_eq!(fs::read_to_string(&path).unwrap_or_default(), previous);
+        assert!(
+            warnings
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .is_empty()
+        );
+    }
+}
+
+#[test]
+fn a_missing_settings_file_starts_with_reports_off_and_not_asked() {
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
+    let (preferences, _) = store(&dir);
+    assert!(!preferences.reports_enabled());
+    assert!(!preferences.reports_prompted());
+    assert!(!dir.path().join("settings.json").exists());
+}
+
+#[test]
+fn the_reports_choice_round_trips_and_keeps_the_update_preferences() {
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
+    let path = dir.path().join("settings.json");
+    fs::write(
+        &path,
+        r#"{"schema_version":1,"maintenance":{"include_prereleases":true,"skipped_version":"2026.11.24.0"}}"#,
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
+    let (preferences, _) = store(&dir);
+    preferences
+        .record_reports_choice(true)
+        .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!(
+        fs::read_to_string(&path).unwrap_or_default(),
+        r#"{"schema_version":1,"maintenance":{"include_prereleases":true,"skipped_version":"2026.11.24.0"},"reports":{"enabled":true,"prompted":true}}"#
+    );
+    let (reopened, _) = store(&dir);
+    assert!(reopened.reports_enabled());
+    assert!(reopened.reports_prompted());
+    assert!(reopened.include_prereleases());
+    assert_eq!(reopened.skipped_version().as_deref(), Some("2026.11.24.0"));
+    reopened
+        .record_reports_choice(false)
+        .unwrap_or_else(|error| panic!("{error}"));
+    let (reopened, _) = store(&dir);
+    assert!(!reopened.reports_enabled());
+    assert!(reopened.reports_prompted());
+    assert_eq!(
+        fs::read_to_string(&path).unwrap_or_default(),
+        r#"{"schema_version":1,"maintenance":{"include_prereleases":true,"skipped_version":"2026.11.24.0"},"reports":{"enabled":false,"prompted":true}}"#
+    );
+}
+
+#[test]
+fn a_failed_reports_write_keeps_the_previous_choice() {
+    let dir = TempDir::new().unwrap_or_else(|error| panic!("{error}"));
+    let (preferences, _) = store(&dir);
+    fs::create_dir(dir.path().join("settings.json.new")).unwrap_or_else(|error| panic!("{error}"));
+    assert!(preferences.record_reports_choice(true).is_err());
+    assert!(!preferences.reports_enabled());
+    assert!(!preferences.reports_prompted());
+}

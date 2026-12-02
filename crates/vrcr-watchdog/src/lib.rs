@@ -12,6 +12,7 @@ pub mod mesh;
 pub mod monitoring;
 pub mod og_hint;
 pub mod relay;
+pub mod reports;
 pub mod resolve_cache;
 pub mod settings;
 pub mod stats;

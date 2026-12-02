@@ -32,6 +32,15 @@ impl VrcLogMonitor {
         if let Some((_, height)) = parse_observed_resolution(line)
             && let Some((url, at)) = self.active.clone()
         {
+            if AVPRO_PLAYBACK_RESOLUTION.is_match(line)
+                && std::mem::replace(&mut self.has_playback_path, true)
+            {
+                self.dependencies.log.line(&format!(
+                    "[vrclog] ignored another player's playback path height={height} active={}",
+                    redact_url(&url)
+                ));
+                return;
+            }
             self.stall = None;
             let canonical = self.canonical(&url);
             self.remember_delivered_height(&canonical, height, now);
@@ -217,6 +226,7 @@ impl VrcLogMonitor {
         self.player_error = None;
         self.last_opening = Some((opened.clone(), now));
         self.active = Some((opened.clone(), now));
+        self.has_playback_path = false;
         self.playing = None;
         self.confirmed_play = None;
         self.stall = Some(Stall {

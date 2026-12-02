@@ -31,6 +31,7 @@ use super::identity;
 use super::welcome_cache::{self, WelcomeCache};
 use crate::ipc::framing::correlation_id_suffix;
 use crate::ipc::{Feedback, Mesh, MeshResult, caller_opted_into_v2};
+use crate::reports::ReportsSwitch;
 use crate::stats::Stats;
 
 pub const PROXY_HOST: &str = "vrcresolver.com";
@@ -84,6 +85,7 @@ pub struct Config {
     pub stable_link_after: Duration,
     pub min_wake_spacing: Duration,
     pub next_backoff_ms: Backoff,
+    pub reports: ReportsSwitch,
 }
 
 impl Config {
@@ -105,6 +107,7 @@ impl Config {
             stable_link_after: Duration::from_secs(30),
             min_wake_spacing: Duration::from_secs(1),
             next_backoff_ms: Arc::new(draw_backoff_ms),
+            reports: ReportsSwitch::default(),
         }
     }
 }
@@ -411,6 +414,9 @@ impl Mesh for MeshClient {
 
     fn send_playback_feedback(&self, playback_feedback: Feedback) {
         let inner = &self.inner;
+        if !inner.config.reports.is_enabled() {
+            return;
+        }
         let Some(link) = lock(&inner.current).clone().filter(|link| link.is_open()) else {
             return;
         };

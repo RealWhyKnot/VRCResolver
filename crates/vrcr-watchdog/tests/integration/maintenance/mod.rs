@@ -171,3 +171,7 @@ mod updates_cases;
 mod update_dialog_cases;
 
 mod update_prompt_cases;
+
+mod reports_dialog_cases;
+
+mod reports_prompt_cases;

@@ -6,8 +6,9 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use vrcr_shared::console::{Component, Console};
-use vrcr_shared::legacy::env_with_fallback;
 use vrcr_shared::wire::{Player, ResolveRequest, fallback};
+
+use crate::reports::ReportsSwitch;
 
 pub const REPORT_URL: &str = "https://vrcresolver.com/api/report";
 pub const MAX_PER_SESSION: u32 = 20;
@@ -78,7 +79,7 @@ struct Budget {
 }
 
 pub struct Reporter {
-    enabled: bool,
+    reports: ReportsSwitch,
     app_version: String,
     console: Console,
     machine: Machine,
@@ -161,14 +162,14 @@ pub fn http_post(app_version: &str) -> Post {
 
 impl Reporter {
     pub fn new(
-        enabled: bool,
+        reports: ReportsSwitch,
         app_version: &str,
         console: Console,
         machine: Machine,
         post: Post,
     ) -> Reporter {
         Reporter {
-            enabled,
+            reports,
             app_version: app_version.to_owned(),
             console,
             machine,
@@ -178,16 +179,9 @@ impl Reporter {
         }
     }
 
-    pub fn from_env(app_version: &str, console: Console) -> Reporter {
-        let enabled = env_with_fallback("ANONYMOUS_REPORTING").as_deref() == Some("1");
-        if enabled {
-            console.log_write(
-                Component::Report,
-                "anonymous failure reporting ON (VRCRESOLVER_ANONYMOUS_REPORTING=1)",
-            );
-        }
+    pub fn from_env(app_version: &str, console: Console, reports: ReportsSwitch) -> Reporter {
         Reporter::new(
-            enabled,
+            reports,
             app_version,
             console,
             Machine::from_env(),
@@ -196,7 +190,7 @@ impl Reporter {
     }
 
     pub fn enabled(&self) -> bool {
-        self.enabled
+        self.reports.is_enabled()
     }
 
     pub fn report_fallback(
@@ -205,7 +199,7 @@ impl Reporter {
         reason: &str,
         error_summary: Option<&str>,
     ) {
-        if !self.enabled || request.url.is_empty() {
+        if !self.enabled() || request.url.is_empty() {
             return;
         }
         let Some(kind) = failure_kind(reason) else {
@@ -249,6 +243,9 @@ impl Reporter {
     }
 
     pub fn send(&self, payload: &ReportPayload) {
+        if !self.enabled() {
+            return;
+        }
         match (self.post)(payload) {
             Ok(code) if (200..300).contains(&code) => {}
             Ok(code) => {

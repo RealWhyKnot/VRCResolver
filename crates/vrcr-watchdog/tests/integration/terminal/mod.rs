@@ -8,6 +8,7 @@ use tempfile::TempDir;
 use vrcr_shared::console::Color;
 use vrcr_shared::windows::KeyEvent;
 use vrcr_watchdog::maintenance::update::CheckStart;
+use vrcr_watchdog::reports::ReportsSwitch;
 use vrcr_watchdog::settings::Store;
 use vrcr_watchdog::stats::{Activity, Bandwidth, Stats};
 use vrcr_watchdog::terminal::blocks::{self, Item};
@@ -70,6 +71,7 @@ struct Harness {
     repairs: Arc<AtomicUsize>,
     update_checks: Arc<AtomicUsize>,
     update_start: Arc<Mutex<CheckStart>>,
+    reports: ReportsSwitch,
 }
 
 fn harness_with(width: Option<usize>) -> Harness {
@@ -91,6 +93,7 @@ fn harness_styled(width: Option<usize>, style: vrcr_shared::console::Style) -> H
     let check_counter = Arc::clone(&update_checks);
     let update_start = Arc::new(Mutex::new(CheckStart::Started));
     let check_result = Arc::clone(&update_start);
+    let reports = ReportsSwitch::default();
     let history = HistoryStore::new(&dir.path().join("terminal"));
     let width_fn: fn() -> Option<usize> = if width.is_some() {
         || Some(100)
@@ -111,6 +114,7 @@ fn harness_styled(width: Option<usize>, style: vrcr_shared::console::Style) -> H
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
         }),
+        reports: reports.clone(),
         width: width_fn,
         animations_available: false,
         now: fixed_now,
@@ -125,6 +129,7 @@ fn harness_styled(width: Option<usize>, style: vrcr_shared::console::Style) -> H
         repairs,
         update_checks,
         update_start,
+        reports,
     }
 }
 

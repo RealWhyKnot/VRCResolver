@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use crate::common::{ManualClock, UNIX_2026_05_22, UNIX_2026_09_29};
+use vrcr_shared::wire::Player;
 use vrcr_watchdog::og_hint::{self, OgFallbackHint};
 
 const FIRST_VIDEO: &str = "https://www.youtube.com/watch?v=abcdefghijk";
@@ -282,4 +283,59 @@ fn a_mid_play_failure_keeps_the_gateway_failure_excuse() {
         fallback_hint.record_load_failure(FIRST_VIDEO),
         Some(MINS(5))
     );
+}
+
+fn reject_screen(fallback_hint: &OgFallbackHint, source: &str, format: &str, request_id: &str) {
+    fallback_hint.note_request(source, Player::AvPro, Some(format), request_id);
+    assert_eq!(
+        fallback_hint.record_non_avpro_rejection(source),
+        og_hint::Rejection::TryUnity
+    );
+}
+
+#[test]
+fn clearing_without_a_request_removes_every_unity_route_for_the_source() {
+    let clock = ManualClock::utc(UNIX_2026_05_22);
+    let fallback_hint = hint(&clock);
+    reject_screen(&fallback_hint, FIRST_VIDEO, "720", "first-720");
+    reject_screen(&fallback_hint, FIRST_VIDEO, "1080", "first-1080");
+    reject_screen(&fallback_hint, SECOND_VIDEO, "720", "second-720");
+    assert!(fallback_hint.clear_unity_route(FIRST_VIDEO, None));
+    assert!(!fallback_hint.prefers_unity(FIRST_VIDEO));
+    assert!(!fallback_hint.prefers_unity_for(FIRST_VIDEO, Some("720")));
+    assert!(!fallback_hint.prefers_unity_for(FIRST_VIDEO, Some("1080")));
+    assert!(fallback_hint.prefers_unity_for(SECOND_VIDEO, Some("720")));
+    assert!(!fallback_hint.clear_unity_route(FIRST_VIDEO, None));
+}
+
+#[test]
+fn clearing_for_a_request_removes_only_that_screens_route() {
+    let clock = ManualClock::utc(UNIX_2026_05_22);
+    let fallback_hint = hint(&clock);
+    reject_screen(&fallback_hint, FIRST_VIDEO, "720", "first-720");
+    reject_screen(&fallback_hint, FIRST_VIDEO, "1080", "first-1080");
+    assert!(fallback_hint.clear_unity_route(FIRST_VIDEO, Some("first-720")));
+    assert!(!fallback_hint.prefers_unity_for(FIRST_VIDEO, Some("720")));
+    assert!(fallback_hint.prefers_unity_for(FIRST_VIDEO, Some("1080")));
+    assert!(!fallback_hint.clear_unity_route(FIRST_VIDEO, Some("first-720")));
+    assert!(!fallback_hint.clear_unity_route(SECOND_VIDEO, Some("first-1080")));
+    assert!(fallback_hint.prefers_unity_for(FIRST_VIDEO, Some("1080")));
+}
+
+#[test]
+fn clearing_an_expired_route_reports_nothing_was_cleared() {
+    let clock = ManualClock::utc(UNIX_2026_05_22);
+    let fallback_hint = hint(&clock);
+    reject_screen(&fallback_hint, FIRST_VIDEO, "720", "first-720");
+    clock.advance(og_hint::UNITY_ROUTE_TTL + SECS(1));
+    assert!(!fallback_hint.clear_unity_route(FIRST_VIDEO, None));
+}
+
+#[test]
+fn clearing_with_an_unknown_request_id_keeps_other_formatted_screens_isolated() {
+    let clock = ManualClock::utc(UNIX_2026_05_22);
+    let fallback_hint = hint(&clock);
+    reject_screen(&fallback_hint, FIRST_VIDEO, "720", "first-720");
+    assert!(!fallback_hint.clear_unity_route(FIRST_VIDEO, Some("evicted-request")));
+    assert!(fallback_hint.prefers_unity_for(FIRST_VIDEO, Some("720")));
 }

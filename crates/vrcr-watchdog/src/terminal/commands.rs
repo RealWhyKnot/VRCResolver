@@ -2,6 +2,7 @@ use super::blocks::Item;
 use super::renderer::Renderer;
 use super::text::normalize_verb;
 use crate::maintenance::update::CheckStart;
+use crate::reports;
 
 pub const MAX_SUGGESTION_SCORE: usize = 3;
 
@@ -81,11 +82,17 @@ impl Registry {
             "Check for updates and choose whether to install.",
             update_command,
         );
+        registry.add(
+            "reports",
+            "See or change whether error reports are sent to help fix bugs.",
+            reports_command,
+        );
         registry.add("clear", "Clear the console.", |context, _| {
             context.renderer.clear_screen()
         });
         registry.set_completer("help", complete_help);
         registry.set_completer("update", complete_update);
+        registry.set_completer("reports", complete_reports);
         registry
     }
 
@@ -269,8 +276,14 @@ fn help(context: &Context<'_>, arguments: &str) {
             .inform("To uninstall, run vrcresolver.Uninstaller.exe from this folder.");
     } else if let Some(target) = context.commands.get(&wanted) {
         context.renderer.render_command_help(target);
-        if target.name == "update" {
-            context.renderer.render_update_help(&UPDATE_OPTIONS);
+        match target.name.as_str() {
+            "update" => context
+                .renderer
+                .render_command_options("update", &UPDATE_OPTIONS),
+            "reports" => context
+                .renderer
+                .render_command_options("reports", &REPORTS_OPTIONS),
+            _ => {}
         }
     } else {
         context
@@ -361,19 +374,60 @@ fn update_command(context: &Context<'_>, arguments: &str) {
 }
 
 fn complete_update(_registry: &Registry, input: CompletionInput<'_>) -> Completion {
+    complete_option("update", &UPDATE_OPTIONS, input)
+}
+
+const REPORTS_OPTIONS: [(&str, &str); 2] = [
+    ("on", "Send error reports to help fix bugs."),
+    ("off", "Stop sending error reports."),
+];
+
+fn reports_command(context: &Context<'_>, arguments: &str) {
+    let switch = context.renderer.reports();
+    let is_on = match arguments.trim().to_ascii_lowercase().as_str() {
+        "" => {
+            context.renderer.inform(switch.notice());
+            return;
+        }
+        "on" => true,
+        "off" => false,
+        _ => {
+            context
+                .renderer
+                .warn("Type reports, reports on, or reports off.");
+            return;
+        }
+    };
+    if switch
+        .record_choice(context.renderer.settings(), is_on)
+        .is_err()
+    {
+        context
+            .renderer
+            .error("Couldn't save your error reports choice. It applies until VRCResolver closes.");
+        return;
+    }
+    context.renderer.success(reports::notice(is_on));
+}
+
+fn complete_reports(_registry: &Registry, input: CompletionInput<'_>) -> Completion {
+    complete_option("reports", &REPORTS_OPTIONS, input)
+}
+
+fn complete_option(verb: &str, options: &[(&str, &str)], input: CompletionInput<'_>) -> Completion {
     let prefix = match (input.tokens, input.ends_with_space) {
         ([_], true) => "",
         ([_, prefix], false) => prefix,
         _ => return Completion::default(),
     };
-    let items: Vec<_> = UPDATE_OPTIONS
+    let items: Vec<_> = options
         .iter()
         .filter(|(name, _)| starts_with_ci(name, prefix))
         .map(|(name, description)| Item::new(*name, *description))
         .collect();
     if let [item] = items.as_slice() {
         let slash = if input.slash { "/" } else { "" };
-        return Completion::replace(format!("{slash}update {}", item.text));
+        return Completion::replace(format!("{slash}{verb} {}", item.text));
     }
     Completion::list(items)
 }

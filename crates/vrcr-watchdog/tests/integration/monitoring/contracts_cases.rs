@@ -24,6 +24,79 @@ fn resolution_is_stored_for_the_current_url_and_confirms() {
 }
 
 #[test]
+fn display_resolution_switches_do_not_change_the_delivered_height() {
+    let rig = Rig::new();
+    let mut log_monitor = rig.monitor();
+    rig.feed(
+        &mut log_monitor,
+        &format!("[AVProVideo] Opening {PLAYBACK}\n"),
+    );
+    rig.clock.advance(ms(800));
+    rig.feed(&mut log_monitor, "fwidth=640 fheight=360\n");
+    rig.clock.advance(ms(400));
+    rig.feed(
+        &mut log_monitor,
+        "Switched to 1920x1080\n[Display] Switched to resolution 2560x1440\n",
+    );
+    assert_eq!(
+        log_monitor.observed_delivered_height(PLAYBACK, rig.now()),
+        Some(360)
+    );
+    assert_eq!(
+        rig.sink.all(),
+        vec![(PLAYBACK.to_owned(), feedback::PLAYING, 800, Some(360))]
+    );
+    rig.clock.advance(ms(400));
+    rig.feed(
+        &mut log_monitor,
+        "[Video Playback] Switched to resolution 1280x720\n",
+    );
+    assert_eq!(
+        log_monitor.observed_delivered_height(PLAYBACK, rig.now()),
+        Some(720)
+    );
+}
+
+#[test]
+fn another_players_playback_path_does_not_change_the_delivered_height() {
+    let rig = Rig::new();
+    let mut log_monitor = rig.monitor();
+    rig.feed(
+        &mut log_monitor,
+        &format!("[AVProVideo] Opening {PLAYBACK}\n"),
+    );
+    rig.clock.advance(ms(600));
+    rig.feed(
+        &mut log_monitor,
+        "[AVProVideo] Using playback path: MF-MediaEngine-Hardware (640x360@30.00)\n",
+    );
+    rig.clock.advance(ms(400));
+    rig.feed(
+        &mut log_monitor,
+        "[AVProVideo] Using playback path: MF-MediaEngine-Hardware (1920x1080@0.00)\n",
+    );
+    assert_eq!(
+        log_monitor.observed_delivered_height(PLAYBACK, rig.now()),
+        Some(360)
+    );
+    assert_eq!(
+        rig.sink.all(),
+        vec![(PLAYBACK.to_owned(), feedback::PLAYING, 600, Some(360))]
+    );
+    rig.clock.advance(ms(400));
+    rig.feed(
+        &mut log_monitor,
+        &format!(
+            "[AVProVideo] Opening {PLAYBACK}\n[AVProVideo] Using playback path: MF-MediaEngine-Hardware (1920x1080@30.00)\n"
+        ),
+    );
+    assert_eq!(
+        log_monitor.observed_delivered_height(PLAYBACK, rig.now()),
+        Some(1080)
+    );
+}
+
+#[test]
 fn partial_lines_wait_for_the_rest() {
     let rig = Rig::new();
     let mut log_monitor = rig.monitor();
@@ -136,7 +209,7 @@ fn failure_feedback_carries_the_delivered_height() {
     let mut log_monitor = rig.monitor();
     rig.feed(
         &mut log_monitor,
-        &format!("[AVProVideo] Opening {PLAYBACK}\nSwitched to 1920x1080\n"),
+        &format!("[AVProVideo] Opening {PLAYBACK}\n[Video Playback] Switched to 1920x1080\n"),
     );
     rig.feed(
         &mut log_monitor,
@@ -177,7 +250,7 @@ fn delivered_heights_are_capped() {
         rig.clock.advance(ms(10));
         rig.feed(
             &mut log_monitor,
-            &format!("[AVProVideo] Opening https://us1.vrcresolver.com/api/proxy/v.m3u8?q={index}\nSwitched to 640x360\n"),
+            &format!("[AVProVideo] Opening https://us1.vrcresolver.com/api/proxy/v.m3u8?q={index}\n[Video Playback] Switched to 640x360\n"),
         );
     }
     let now = rig.now();

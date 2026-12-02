@@ -32,7 +32,9 @@ use crate::local::{self, Local, Origin, Step};
 use crate::maintenance::codec::{self, CodecCapabilities};
 use crate::maintenance::patch::{self, PatchConfig, PatchManager};
 use crate::maintenance::shutdown::{ShutdownCoordinator, ShutdownStep, cancel_all, panic_text};
-use crate::maintenance::{describe_parent_process, update, update_dialog};
+use crate::maintenance::{
+    describe_parent_process, reports_dialog, reports_prompt, update, update_dialog,
+};
 use crate::mesh::reporting::Reporter;
 use crate::mesh::{Config, MeshClient, connect};
 use crate::monitoring::heartbeat::{self, Heartbeat};
@@ -48,6 +50,7 @@ use crate::relay::upstream::{self, ReqwestUpstream, Upstream};
 use crate::relay::{
     HitchDetector, RelayActivity, RelayBypass, RelayConfig, RelayPortManager, RelayServer,
 };
+use crate::reports::ReportsSwitch;
 use crate::resolve_cache::ResolveCache;
 use crate::settings::Store;
 use crate::stats::Stats;
@@ -99,7 +102,12 @@ pub fn run(build: BuildInformation, arguments: &[String]) -> i32 {
     .with_width(windows::console_width);
     console.tee_to(log.clone());
 
-    let reporter = Arc::new(Reporter::from_env(&build.version, console.clone()));
+    let reports = ReportsSwitch::default();
+    let reporter = Arc::new(Reporter::from_env(
+        &build.version,
+        console.clone(),
+        reports.clone(),
+    ));
     let crash = Crash::install(paths.crashes_dir(), COMPONENT, &build.version);
 
     if let Some(mode) = child_mode(arguments) {
@@ -154,6 +162,7 @@ pub fn run(build: BuildInformation, arguments: &[String]) -> i32 {
             console,
             log,
             reporter,
+            reports,
             crash,
             parts: Arc::new(Parts::default()),
             life: Arc::clone(&life),
@@ -342,6 +351,7 @@ struct App {
     console: Console,
     log: Log,
     reporter: Arc<Reporter>,
+    reports: ReportsSwitch,
     crash: Crash,
     parts: Arc<Parts>,
     life: Arc<Lifecycle>,
@@ -474,6 +484,7 @@ impl App {
             mesh_connected: Arc::new(move || mesh.is_connected()),
             repair,
             update_check,
+            reports: self.reports.clone(),
             width: windows::console_width,
             animations_available: animations_allowed(
                 crate::terminal::interactive::OutputSupport {
@@ -511,6 +522,18 @@ impl App {
             prompt: Arc::new(move |release, current, closing| {
                 update_dialog::ask(release, current, closing, &console)
             }),
+        }
+    }
+
+    fn reports_prompter(&self, settings: &Arc<Store>) -> reports_prompt::ReportsPrompter {
+        let console = self.console.clone();
+        reports_prompt::ReportsPrompter {
+            settings: Arc::clone(settings),
+            switch: self.reports.clone(),
+            interactive: terminal_interactive(),
+            closing: self.life.closing.clone(),
+            console: self.console.clone(),
+            prompt: Arc::new(move |closing| reports_dialog::ask(closing, &console)),
         }
     }
 }

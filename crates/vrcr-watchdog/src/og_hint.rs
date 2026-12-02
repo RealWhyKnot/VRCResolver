@@ -386,18 +386,26 @@ impl OgFallbackHint {
         };
         let now = (self.now)();
         let mut state = self.state();
-        let format = request_id
-            .and_then(|id| state.request_routes.get(id))
-            .filter(|asked| asked.route.source == key)
-            .and_then(|asked| asked.route.format.clone());
-        let route = UnityRouteKey {
-            source: key,
-            format,
+        let cleared = if let Some(id) = request_id {
+            let format = state
+                .request_routes
+                .get(id)
+                .filter(|asked| asked.route.source == key)
+                .and_then(|asked| asked.route.format.clone());
+            let route = UnityRouteKey {
+                source: key,
+                format,
+            };
+            state
+                .unity_routes
+                .remove(&route)
+                .is_some_and(|until| until > now)
+        } else {
+            state
+                .unity_routes
+                .extract_if(|route, _| route.source == key)
+                .fold(false, |cleared, (_, until)| cleared || until > now)
         };
-        let cleared = state
-            .unity_routes
-            .remove(&route)
-            .is_some_and(|until| until > now);
         drop(state);
         cleared
     }
