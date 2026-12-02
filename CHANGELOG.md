@@ -15,6 +15,10 @@ Release entries are listed newest first. This changelog starts with the first pu
 
 - Report player errors and relay state on stalls (bdf3dc7)
 
+### Changed
+
+- **deps:** Bump minor-and-patch group (2 updates) (7ade2a0)
+
 ---
 
 ## [v2026.12.1.0](https://github.com/RealWhyKnot/VRCResolver/releases/tag/v2026.12.1.0) - 2026-12-01
