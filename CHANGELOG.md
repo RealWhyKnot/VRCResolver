@@ -14,6 +14,7 @@ Release entries are listed newest first. This changelog starts with the first pu
 ### Added
 
 - Report player errors and relay state on stalls (bdf3dc7)
+- Add opt-in error reports (d3ace8c)
 
 ### Changed
 
