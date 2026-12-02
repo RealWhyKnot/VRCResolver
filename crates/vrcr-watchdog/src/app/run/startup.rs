@@ -19,6 +19,11 @@ impl App {
             Box::new(move |message: &str| console.log_warn(Component::Terminal, message))
         }));
         let include_prereleases = settings.include_prereleases();
+        self.reports.seed(
+            &settings,
+            legacy::env_with_fallback("ANONYMOUS_REPORTING").as_deref(),
+            &self.console,
+        );
         self.banner(&state_root);
         if self.build.development {
             let json = serde_json::json!({ "maintenance": { "include_prereleases": include_prereleases } }).to_string();
@@ -53,7 +58,10 @@ impl App {
             stats.performance.enable();
         }
         let mesh = MeshClient::new(
-            Config::new(&state_root, &self.build.version),
+            Config {
+                reports: self.reports.clone(),
+                ..Config::new(&state_root, &self.build.version)
+            },
             self.console.clone(),
             self.log.clone(),
             std::sync::Arc::clone(&stats),
@@ -278,10 +286,6 @@ impl App {
         let update_runtime = runtime.handle().clone();
         let update_check: UpdateCheck =
             Arc::new(move || update::start_manual_check(&manual_prompter, &update_runtime));
-        drop(update::start_background_check(
-            include_prereleases,
-            prompter,
-        ));
         codecs.refresh();
         drop(codec::start_background_check(
             &state_root,
@@ -306,6 +310,7 @@ impl App {
             Arc::clone(&setup_state),
             patcher,
         );
+        let reports_prompter = self.reports_prompter(&settings);
         self.start_terminal(
             settings,
             Arc::clone(&stats),
@@ -423,6 +428,16 @@ impl App {
             }
             self.start_hosts_ticker(hosts);
             setup_state.finish(reported);
+            let closing = self.life.closing.clone();
+            runtime.spawn(async move {
+                reports_prompt::ask_and_announce(reports_prompter).await;
+                if !closing.is_cancelled() {
+                    drop(update::start_background_check(
+                        include_prereleases,
+                        prompter,
+                    ));
+                }
+            });
         }
         phases.mark("relay");
         if self.build.development {

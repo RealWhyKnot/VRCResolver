@@ -262,6 +262,15 @@ impl ResolveCache {
             _ => logutil::iso8601_utc(now + DEFAULT_EXPIRY_TTL),
         };
         let hash = key.hash();
+        if !is_live(Some(&expires_at), now) {
+            let mut guard = self.shared.loaded();
+            if guard.file.entries.remove(&hash).is_some() {
+                guard.dirty = true;
+                self.schedule(&mut guard);
+            }
+            drop(guard);
+            return None;
+        }
         let mut stored = response.clone();
         stored.expires_at = Some(expires_at.clone());
         let entry = Entry {

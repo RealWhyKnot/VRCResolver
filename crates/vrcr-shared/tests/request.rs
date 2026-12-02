@@ -81,7 +81,7 @@ fn infer_player_falls_back_to_the_cap_for_a_missing_or_unknown_argument() {
 }
 
 #[test]
-fn dash_f_value_matches_spaced_forms_only() {
+fn dash_f_value_matches_spaced_and_equals_forms() {
     assert_eq!(
         profile::dash_f_value(&arguments(&["-f", "best[height<=1080]", "https://x"])),
         Some("best[height<=1080]")
@@ -90,13 +90,37 @@ fn dash_f_value_matches_spaced_forms_only() {
         profile::dash_f_value(&arguments(&["--format", "best", "https://x"])),
         Some("best")
     );
+    assert_eq!(
+        profile::dash_f_value(&arguments(&["--format=best[height<=720]", "https://x"])),
+        Some("best[height<=720]")
+    );
+    assert_eq!(
+        profile::dash_f_value(&arguments(&["--no-playlist", "--format=a=b", "https://x"])),
+        Some("a=b")
+    );
+    assert_eq!(
+        profile::dash_f_value(&arguments(&["--format=", "-f", "worst", "https://x"])),
+        Some("worst")
+    );
+    assert_eq!(
+        profile::dash_f_value(&arguments(&["-f", "", "--format", "", "https://x"])),
+        None
+    );
+    assert_eq!(
+        profile::dash_f_value(&arguments(&["-f", "", "--format", "best", "https://x"])),
+        Some("best")
+    );
+    assert_eq!(
+        profile::dash_f_value(&arguments(&["--format=", "https://x"])),
+        None
+    );
     assert_eq!(profile::dash_f_value(&arguments(&["https://x"])), None);
     assert_eq!(
         profile::dash_f_value(&arguments(&["https://x", "-f"])),
         None
     );
     assert_eq!(
-        profile::dash_f_value(&arguments(&["--format=best", "https://x"])),
+        profile::dash_f_value(&arguments(&["--formats", "best", "https://x"])),
         None
     );
 }

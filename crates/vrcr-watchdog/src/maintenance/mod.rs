@@ -1,6 +1,8 @@
 pub mod codec;
 pub mod dialog_owner;
 pub mod patch;
+pub mod reports_dialog;
+pub mod reports_prompt;
 pub mod shutdown;
 pub mod update;
 pub mod update_dialog;

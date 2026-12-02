@@ -46,13 +46,18 @@ fn offset_rescan_and_resolution_tables() {
             "[OtherPlayer] Using playback path: MF (1280x720@30.00)",
             None,
         ),
-        ("Switched to 8x8", None),
-        ("Switched to 1920x9999", None),
-        ("Switched to 99999x1080", None),
+        ("[Video Playback] Switched to 8x8", None),
+        ("[Video Playback] Switched to 1920x9999", None),
+        ("[Video Playback] Switched to 99999x1080", None),
         ("fwidth=1280 only", None),
         ("fheight=720 fwidth=1280", None),
         ("   ", None),
         ("Unswitched to 1920x1080", None),
+        ("Switched to 1920x1080", None),
+        ("[Display] Switched to 1920x1080", None),
+        ("Window resolution Switched to 1920x1080", None),
+        ("[Behaviour] Camera Switched to resolution 2560x1440", None),
+        ("[AVProVideo] Switched to 854x480", Some((854, 480))),
     ];
     for (line, expected) in cases {
         assert_eq!(parse_observed_resolution(line), *expected, "{line}");

@@ -76,10 +76,16 @@ fn vrchat_player(format_argument: &str) -> Option<Player> {
 }
 
 pub fn dash_f_value(arguments: &[String]) -> Option<&str> {
-    arguments
-        .windows(2)
-        .find(|words| words[0] == "-f" || words[0] == "--format")
-        .map(|words| words[1].as_str())
+    arguments.iter().enumerate().find_map(|(index, word)| {
+        if word == "-f" || word == "--format" {
+            return arguments
+                .get(index + 1)
+                .map(String::as_str)
+                .filter(|value| !value.is_empty());
+        }
+        word.strip_prefix("--format=")
+            .filter(|value| !value.is_empty())
+    })
 }
 
 pub fn wrapper_request(

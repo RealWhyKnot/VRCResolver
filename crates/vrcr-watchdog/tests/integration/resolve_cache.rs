@@ -195,12 +195,55 @@ fn lookup_treats_an_entry_inside_the_safety_margin_as_a_miss_and_evicts_it() {
     cache.store(
         &cache_key,
         &resolved(Some(iso8601_utc(
-            fixture.clock.get() + Duration::from_secs(5),
+            fixture.clock.get() + Duration::from_secs(60),
         ))),
     );
     assert_eq!(cache.count(), 1);
+    fixture.clock.advance(Duration::from_secs(35));
     assert!(cache.lookup(&cache_key, "r").is_none());
     assert_eq!(cache.count(), 0);
+}
+
+#[test]
+fn store_skips_a_response_that_expires_inside_the_safety_margin() {
+    let fixture = Fixture::new();
+    let cache = fixture.cache();
+    let cache_key = key(NODE, YT, "unity", None, 360);
+    for seconds in [0, 5, 30] {
+        let expires_at = iso8601_utc(fixture.clock.get() + Duration::from_secs(seconds));
+        assert_eq!(cache.store(&cache_key, &resolved(Some(expires_at))), None);
+    }
+    assert_eq!(cache.count(), 0);
+    assert!(cache.lookup(&cache_key, "r").is_none());
+    cache.flush_now();
+    assert!(!fixture.path().exists());
+    let expires_at = iso8601_utc(fixture.clock.get() + Duration::from_secs(31));
+    assert_eq!(
+        cache.store(&cache_key, &resolved(Some(expires_at.clone()))),
+        Some(expires_at)
+    );
+    assert_eq!(cache.count(), 1);
+}
+
+#[test]
+fn a_near_expired_response_evicts_the_older_entry_for_that_key() {
+    let fixture = Fixture::new();
+    let cache = fixture.cache();
+    let cache_key = key(NODE, YT, "avpro", None, 1080);
+    let other_key = key(NODE, YT, "avpro", None, 720);
+    cache.store(&cache_key, &resolved(Some(fixture.in_hours(1))));
+    cache.store(&other_key, &resolved(Some(fixture.in_hours(1))));
+    cache.flush_now();
+    assert_eq!(cache.count(), 2);
+    let short_lived = iso8601_utc(fixture.clock.get() + Duration::from_secs(10));
+    assert_eq!(cache.store(&cache_key, &resolved(Some(short_lived))), None);
+    assert_eq!(cache.count(), 1);
+    assert!(cache.lookup(&cache_key, "r").is_none());
+    assert!(cache.lookup(&other_key, "r").is_some());
+    cache.flush_now();
+    let reopened = fixture.cache();
+    assert_eq!(reopened.count(), 1);
+    assert!(reopened.lookup(&cache_key, "r").is_none());
 }
 
 #[test]

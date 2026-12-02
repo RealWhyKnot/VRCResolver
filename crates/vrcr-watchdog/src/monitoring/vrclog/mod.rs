@@ -48,7 +48,9 @@ static AVPRO_OPENING: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?i)\[AVProVideo\] Opening\s+(\S+)").unwrap_or_else(|error| panic!("{error}"))
 });
 static SWITCHED_RESOLUTION: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"(?i)\bSwitched\s+to(?:\s+Resolution)?\s+([0-9]{2,5})x([0-9]{2,5})\b")
+    Regex::new(
+        r"(?i)\[(?:Video Playback|AVProVideo)\]\s+Switched\s+to(?:\s+Resolution)?\s+([0-9]{2,5})x([0-9]{2,5})\b",
+    )
         .unwrap_or_else(|error| panic!("{error}"))
 });
 static AVPRO_STATE_RESOLUTION: LazyLock<Regex> = LazyLock::new(|| {
@@ -211,6 +213,7 @@ pub struct VrcLogMonitor {
     last_scan: Option<SystemTime>,
     last_opening: Option<(String, SystemTime)>,
     active: Option<(String, SystemTime)>,
+    has_playback_path: bool,
     stall: Option<Stall>,
     playing: Option<Playing>,
     confirmed_play: Option<(String, SystemTime)>,
@@ -236,6 +239,7 @@ impl VrcLogMonitor {
             last_scan: None,
             last_opening: None,
             active: None,
+            has_playback_path: false,
             stall: None,
             playing: None,
             confirmed_play: None,

@@ -16,12 +16,25 @@ struct Maintenance {
     skipped_version: Option<String>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+struct Reports {
+    enabled: bool,
+    prompted: bool,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 struct Preferences {
     schema_version: i32,
     #[serde(deserialize_with = "null_default")]
     maintenance: Maintenance,
+    #[serde(deserialize_with = "null_default", skip_serializing_if = "is_unset")]
+    reports: Reports,
+}
+
+fn is_unset(reports: &Reports) -> bool {
+    *reports == Reports::default()
 }
 
 impl Default for Preferences {
@@ -29,6 +42,7 @@ impl Default for Preferences {
         Self {
             schema_version: 1,
             maintenance: Maintenance::default(),
+            reports: Reports::default(),
         }
     }
 }
@@ -43,7 +57,7 @@ where
 
 pub struct Store {
     path: PathBuf,
-    cached: Mutex<Option<Maintenance>>,
+    cached: Mutex<Option<Preferences>>,
     warn: Box<dyn Fn(&str) + Send + Sync>,
 }
 
@@ -57,20 +71,24 @@ impl Store {
     }
 
     pub fn include_prereleases(&self) -> bool {
-        self.loaded()
-            .get_or_insert_with(|| self.load())
-            .include_prereleases
+        self.read(|preferences| preferences.maintenance.include_prereleases)
     }
 
     pub fn skipped_version(&self) -> Option<String> {
-        self.loaded()
-            .get_or_insert_with(|| self.load())
-            .skipped_version
-            .clone()
+        self.read(|preferences| preferences.maintenance.skipped_version.clone())
+    }
+
+    pub fn reports_enabled(&self) -> bool {
+        self.read(|preferences| preferences.reports.enabled)
+    }
+
+    pub fn reports_prompted(&self) -> bool {
+        self.read(|preferences| preferences.reports.prompted)
     }
 
     pub fn set_include_prereleases(&self, include_prereleases: bool) -> std::io::Result<()> {
-        self.update(|maintenance| {
+        self.update(|preferences| {
+            let maintenance = &mut preferences.maintenance;
             if maintenance.include_prereleases != include_prereleases {
                 maintenance.skipped_version = None;
             }
@@ -83,16 +101,29 @@ impl Store {
             .map(str::trim)
             .filter(|version| !version.is_empty())
             .map(str::to_owned);
-        self.update(|maintenance| maintenance.skipped_version = version)
+        self.update(|preferences| preferences.maintenance.skipped_version = version)
     }
 
-    fn loaded(&self) -> MutexGuard<'_, Option<Maintenance>> {
+    pub fn record_reports_choice(&self, enabled: bool) -> std::io::Result<()> {
+        self.update(|preferences| {
+            preferences.reports = Reports {
+                enabled,
+                prompted: true,
+            };
+        })
+    }
+
+    fn read<T>(&self, field: impl FnOnce(&Preferences) -> T) -> T {
+        field(self.loaded().get_or_insert_with(|| self.load()))
+    }
+
+    fn loaded(&self) -> MutexGuard<'_, Option<Preferences>> {
         self.cached
             .lock()
             .unwrap_or_else(|error| error.into_inner())
     }
 
-    fn update(&self, change: impl FnOnce(&mut Maintenance)) -> std::io::Result<()> {
+    fn update(&self, change: impl FnOnce(&mut Preferences)) -> std::io::Result<()> {
         let mut cached = self.loaded();
         let mut next = cached.get_or_insert_with(|| self.load()).clone();
         change(&mut next);
@@ -102,27 +133,27 @@ impl Store {
         Ok(())
     }
 
-    fn load(&self) -> Maintenance {
+    fn load(&self) -> Preferences {
         let Ok(meta) = fs::metadata(&self.path) else {
-            return Maintenance::default();
+            return Preferences::default();
         };
         if meta.len() > MAX_SETTINGS_BYTES {
             self.quarantine("too-large");
-            return Maintenance::default();
+            return Preferences::default();
         }
         match fs::read(&self.path)
             .ok()
             .and_then(|bytes| serde_json::from_slice::<Option<Preferences>>(&bytes).ok())
         {
-            Some(preferences) => preferences.unwrap_or_default().maintenance,
+            Some(preferences) => preferences.unwrap_or_default(),
             None => {
                 self.quarantine("invalid");
-                Maintenance::default()
+                Preferences::default()
             }
         }
     }
 
-    fn save(&self, maintenance: &Maintenance) -> std::io::Result<()> {
+    fn save(&self, preferences: &Preferences) -> std::io::Result<()> {
         if let Some(dir) = self
             .path
             .parent()
@@ -132,13 +163,9 @@ impl Store {
         }
         let mut temporary_directory = self.path.as_os_str().to_owned();
         temporary_directory.push(".new");
-        let preferences = Preferences {
-            maintenance: maintenance.clone(),
-            ..Preferences::default()
-        };
         fs::write(
             &temporary_directory,
-            serde_json::to_vec(&preferences).map_err(std::io::Error::other)?,
+            serde_json::to_vec(preferences).map_err(std::io::Error::other)?,
         )?;
         fs::rename(temporary_directory, &self.path)
     }

@@ -39,6 +39,7 @@ use vrcr_watchdog::mesh::welcome_cache::{self, WelcomeCache};
 use vrcr_watchdog::mesh::{
     RECONNECT_CAPS_SECONDS, draw_backoff_ms, mesh_url_for_host, should_send_client_hello,
 };
+use vrcr_watchdog::reports::ReportsSwitch;
 
 use crate::common::mesh::Capture;
 
@@ -249,7 +250,13 @@ fn reporter(enabled: bool, post: Post) -> (Reporter, Capture) {
     let output = Capture::default();
     let console = output.console();
     (
-        Reporter::new(enabled, "1.2.3", console, machine(), post),
+        Reporter::new(
+            ReportsSwitch::new(enabled),
+            "1.2.3",
+            console,
+            machine(),
+            post,
+        ),
         output,
     )
 }

@@ -15,6 +15,7 @@ use super::status::{FrameGate, LineInput, PROMPT};
 use super::text::{Frame, Glyphs, Run, fast_refresh, glyphs, sparkline};
 use crate::display::{format_bytes, format_bytes_per_second};
 use crate::maintenance::update::CheckStart;
+use crate::reports::ReportsSwitch;
 use crate::settings::Store;
 use crate::stats::{Bandwidth, Stats};
 
@@ -33,6 +34,7 @@ pub struct Services {
     pub mesh_connected: Flag,
     pub repair: Action,
     pub update_check: UpdateCheck,
+    pub reports: ReportsSwitch,
     pub width: fn() -> Option<usize>,
     pub animations_available: bool,
     pub now: fn() -> SystemTime,
@@ -82,6 +84,10 @@ impl Renderer {
 
     pub fn settings(&self) -> &Store {
         &self.inner.services.settings
+    }
+
+    pub fn reports(&self) -> &ReportsSwitch {
+        &self.inner.services.reports
     }
 
     pub fn repair(&self) {
@@ -191,10 +197,10 @@ impl Renderer {
         ));
     }
 
-    pub fn render_update_help(&self, options: &[(&str, &str)]) {
+    pub fn render_command_options(&self, verb: &str, options: &[(&str, &str)]) {
         let names: Vec<_> = options
             .iter()
-            .map(|(name, _)| format!("update {name}"))
+            .map(|(name, _)| format!("{verb} {name}"))
             .collect();
         let commands: Vec<_> = names
             .iter()
@@ -202,7 +208,7 @@ impl Renderer {
             .map(|(name, (_, description))| PaletteCommand { name, description })
             .collect();
         self.write_frames(&blocks::command_palette(
-            "update options",
+            &format!("{verb} options"),
             &commands,
             self.usable_width(),
             self.glyphs(),

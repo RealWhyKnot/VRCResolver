@@ -137,7 +137,7 @@ fn sanitize_leaves_short_user_names_alone() {
         user_profile: None,
         machine_name: None,
     };
-    let reporter = Reporter::new(true, "1", console, short, post);
+    let reporter = Reporter::new(ReportsSwitch::new(true), "1", console, short, post);
     assert_eq!(reporter.sanitize("al was here", None), "al was here");
 }
 
@@ -246,4 +246,48 @@ fn disabled_reporter_never_posts() {
     reporter.report_fallback(&yt_request(), fallback::ALL_CONFIGS_FAILED, None);
     std::thread::sleep(Duration::from_millis(100));
     assert_eq!(calls.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn reports_follow_the_live_switch_without_a_restart() {
+    let (post, sent) = recording_post(200);
+    let switch = ReportsSwitch::default();
+    let output = Capture::default();
+    let reporter = Arc::new(Reporter::new(
+        switch.clone(),
+        "1.2.3",
+        output.console(),
+        machine(),
+        post,
+    ));
+    let payload = reporter
+        .build(&yt_request(), "Unknown", None)
+        .unwrap_or_else(|| panic!("no payload"));
+    reporter.send(&payload);
+    reporter.report_fallback(&yt_request(), fallback::ALL_CONFIGS_FAILED, None);
+    assert!(!reporter.enabled());
+    assert!(
+        sent.lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .is_empty()
+    );
+    switch.set_enabled(true);
+    assert!(reporter.enabled());
+    reporter.send(&payload);
+    assert_eq!(
+        sent.lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .len(),
+        1
+    );
+    reporter.report_fallback(&yt_request(), fallback::ALL_CONFIGS_FAILED, Some("live"));
+    wait_for(&sent, 2);
+    switch.set_enabled(false);
+    reporter.send(&payload);
+    let got = sent
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
+    assert_eq!(got.len(), 2);
+    assert_eq!(got[1].error_summary, "live");
 }

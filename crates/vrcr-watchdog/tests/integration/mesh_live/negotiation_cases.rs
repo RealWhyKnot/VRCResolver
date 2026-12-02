@@ -187,3 +187,68 @@ async fn playback_feedback_honours_the_advertised_features() {
     assert_eq!(value["client_id"].as_str(), Some(rig.client.client_id()));
     rig.client.stop().await;
 }
+
+#[tokio::test]
+async fn playback_feedback_is_sent_only_while_error_reports_are_on() {
+    let mut options = Options::new(policy(|_| Mode::Accept));
+    options.welcome = Arc::new(|_, _| {
+        format!(
+            r#"{{"action":"welcome","protocol_version":3,"node":"node1","features":["{}"]}}"#,
+            feature::PLAYBACK_FEEDBACK
+        )
+    });
+    let server = Server::start(options).await;
+    let switch = vrcr_watchdog::reports::ReportsSwitch::default();
+    let rig = client_for(&server, |config| config.reports = switch.clone());
+    rig.client.start();
+    wait_until(|| rig.client.is_connected(), 5_000, "mesh connected").await;
+    let _ = resolve(&rig.client, "r1", Duration::from_secs(10)).await;
+    let playback_feedback = |kind: &'static str, ms_since_open: i32| Feedback {
+        url: MEDIA.to_owned(),
+        kind,
+        ms_since_open,
+        delivered_height: Some(720),
+        detail: None,
+        correlation_id: None,
+        source_url: None,
+        signals: None,
+    };
+    let sent_feedback = || -> Vec<Value> {
+        server.record(|record| {
+            record
+                .texts
+                .iter()
+                .filter(|(_, value)| value["action"] == action::PLAYBACK_FEEDBACK)
+                .map(|(_, value)| value.clone())
+                .collect()
+        })
+    };
+
+    for kind in [
+        feedback::PLAYING,
+        feedback::LOAD_FAILURE,
+        feedback::SILENT_STALL,
+        feedback::OG_FAILED,
+        feedback::CACHE_PLAY,
+        feedback::RESOLVED_REJECTED,
+    ] {
+        rig.client
+            .send_playback_feedback(playback_feedback(kind, 1));
+    }
+    let _ = resolve(&rig.client, "r2", Duration::from_secs(10)).await;
+    assert_eq!(sent_feedback(), Vec::<Value>::new());
+
+    switch.set_enabled(true);
+    rig.client
+        .send_playback_feedback(playback_feedback(feedback::PLAYING, 2));
+    wait_until(|| !sent_feedback().is_empty(), 5_000, "feedback frame").await;
+
+    switch.set_enabled(false);
+    rig.client
+        .send_playback_feedback(playback_feedback(feedback::PLAYING, 3));
+    let _ = resolve(&rig.client, "r3", Duration::from_secs(10)).await;
+    let frames = sent_feedback();
+    assert_eq!(frames.len(), 1, "{frames:?}");
+    assert_eq!(frames[0]["ms_since_open"], 2);
+    rig.client.stop().await;
+}

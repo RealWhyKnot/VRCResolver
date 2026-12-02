@@ -16,7 +16,8 @@ fn registry_completes_commands_with_and_without_a_slash() {
     for (prefix, command) in [
         ("he", "help"),
         ("st", "status"),
-        ("re", "repair"),
+        ("repa", "repair"),
+        ("repo", "reports"),
         ("up", "update"),
         ("cl", "clear"),
     ] {
@@ -43,7 +44,10 @@ fn registry_completes_commands_with_and_without_a_slash() {
 #[test]
 fn registry_suggests_ghost_suffixes() {
     let registry = Registry::with_defaults();
-    assert_eq!(registry.suggest("/re"), "pair ");
+    assert_eq!(registry.suggest("/repa"), "ir ");
+    assert_eq!(registry.suggest("repo"), "rts ");
+    assert_eq!(registry.suggest("re"), "");
+    assert_eq!(registry.suggest("reports o"), "");
     assert_eq!(registry.suggest("HE"), "lp ");
     assert_eq!(registry.suggest("he"), "lp ");
     assert_eq!(registry.suggest("help "), "");
@@ -88,7 +92,11 @@ fn typing_help_echoes_and_lists_every_command() {
                 .next()
         })
         .collect();
-    assert_eq!(names, ["help", "status", "repair", "update", "clear"]);
+    assert_eq!(
+        names,
+        ["help", "status", "repair", "update", "reports", "clear"]
+    );
+    assert!(output.contains("See or change whether error reports are sent to help fix bugs."));
     assert!(output.contains("Ask Windows again for permission to play videos in public worlds."));
     assert!(output.contains("Press Tab to complete a command or type help <command> for details."));
     assert!(output.contains("To uninstall, run vrcresolver.Uninstaller.exe from this folder."));
@@ -340,4 +348,120 @@ fn switching_channel_while_busy_says_the_choice_was_saved() {
             .text()
             .ends_with("  Switched to beta releases. An update is already running.\n")
     );
+}
+
+fn reopened_settings(harness: &Harness) -> Store {
+    Store::new(harness._dir.path().join("settings.json"), Box::new(|_| {}))
+}
+
+#[test]
+fn reports_shows_the_current_state_and_how_to_change_it() {
+    let harness = harness();
+    harness.run("reports");
+    assert!(
+        harness
+            .output
+            .text()
+            .ends_with("  Error reports are off. Type reports on to help fix bugs.\n")
+    );
+    harness.reports.set_enabled(true);
+    harness.run("/reports");
+    assert!(
+        harness
+            .output
+            .text()
+            .ends_with("  Error reports are on. Type reports off to stop sending them.\n")
+    );
+    assert!(harness.reports.is_enabled());
+    assert!(!harness.settings.reports_prompted());
+    assert!(!harness._dir.path().join("settings.json").exists());
+}
+
+#[test]
+fn reports_on_and_off_save_the_choice_and_switch_reports_live() {
+    let harness = harness();
+    harness.run("reports on");
+    assert!(harness.reports.is_enabled());
+    assert!(
+        harness
+            .output
+            .text()
+            .ends_with("  Error reports are on. Type reports off to stop sending them.\n")
+    );
+    let saved = reopened_settings(&harness);
+    assert!(saved.reports_enabled());
+    assert!(saved.reports_prompted());
+    harness.run("REPORTS  Off ");
+    assert!(!harness.reports.is_enabled());
+    assert!(
+        harness
+            .output
+            .text()
+            .ends_with("  Error reports are off. Type reports on to help fix bugs.\n")
+    );
+    let saved = reopened_settings(&harness);
+    assert!(!saved.reports_enabled());
+    assert!(saved.reports_prompted());
+}
+
+#[test]
+fn reports_rejects_other_arguments_without_changing_anything() {
+    let harness = harness();
+    for arguments in ["reports maybe", "reports on off", "reports yes"] {
+        harness.run(arguments);
+        assert!(
+            harness
+                .output
+                .text()
+                .ends_with("  Type reports, reports on, or reports off.\n"),
+            "{arguments}"
+        );
+    }
+    assert!(!harness.reports.is_enabled());
+    assert!(!harness.settings.reports_prompted());
+    assert!(!harness._dir.path().join("settings.json").exists());
+}
+
+#[test]
+fn reports_that_cannot_be_saved_still_apply_until_close() {
+    let harness = harness();
+    fs::create_dir(harness._dir.path().join("settings.json.new"))
+        .unwrap_or_else(|error| panic!("{error}"));
+    harness.run("reports on");
+    assert!(harness.reports.is_enabled());
+    assert!(!harness.settings.reports_prompted());
+    assert!(harness.output.text().ends_with(
+        "  Couldn't save your error reports choice. It applies until VRCResolver closes.\n"
+    ));
+}
+
+#[test]
+fn reports_completes_on_and_off() {
+    let registry = Registry::with_defaults();
+    assert_eq!(registry.complete("reports of").replacement, "reports off");
+    assert_eq!(registry.complete("/reports ON").replacement, "/reports on");
+    let choices = registry.complete("reports ").suggestions;
+    assert_eq!(
+        choices,
+        [
+            Item::new("on", "Send error reports to help fix bugs."),
+            Item::new("off", "Stop sending error reports."),
+        ]
+    );
+    assert_eq!(registry.complete("reports o").suggestions, choices);
+    assert_eq!(registry.complete("reports on extra"), Default::default());
+    assert_eq!(registry.complete("reports x"), Default::default());
+}
+
+#[test]
+fn help_for_reports_lists_its_options() {
+    let harness = harness();
+    harness.run("help reports");
+    let output = harness.output.text();
+    assert!(output.contains("See or change whether error reports are sent to help fix bugs."));
+    assert!(output.lines().any(|line| line == "reports options"));
+    assert!(output.contains("reports on"));
+    assert!(output.contains("Send error reports to help fix bugs."));
+    assert!(output.contains("reports off"));
+    assert!(output.contains("Stop sending error reports."));
 }

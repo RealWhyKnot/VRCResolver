@@ -26,6 +26,7 @@ use vrcr_shared::console::{Console, Style};
 use vrcr_shared::log::Log;
 use vrcr_shared::wire::{SUBPROTOCOL_V3, action};
 use vrcr_watchdog::mesh::{Config, MeshClient};
+use vrcr_watchdog::reports::ReportsSwitch;
 use vrcr_watchdog::stats::Stats;
 
 pub(crate) const MEDIA: &str = "https://media.example/v.mp4";
@@ -509,6 +510,7 @@ pub(crate) fn client_in(
     let output = Capture::default();
     let hosts = Arc::new(Mutex::new(Vec::new()));
     let mut config = Config::new(dir.path(), "test");
+    config.reports = ReportsSwitch::new(true);
     let url = server.url();
     let seen = Arc::clone(&hosts);
     config.url_for_host = Arc::new(move |host: &str| {
