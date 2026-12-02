@@ -11,7 +11,9 @@ Release entries are listed newest first. This changelog starts with the first pu
 
 ## Unreleased
 
-_No notable changes since the last release._
+### Added
+
+- Report player errors and relay state on stalls (bdf3dc7)
 
 ---
 
