@@ -1,6 +1,6 @@
 # Privacy policy
 
-**Effective 16 November 2026.**
+**Effective 3 December 2026.**
 
 The live version is at [vrcresolver.com/privacy](https://vrcresolver.com/privacy). This copy is
 updated automatically when the live version changes.
@@ -35,27 +35,51 @@ In short:
 - **Approximate location.** Cloudflare, which runs in front of the Service, works out a country from
   your IP address for routing and abuse prevention.
 
-We don't use cookies, fingerprinting, or any other technique to build a profile of you, and we don't
-link requests across sessions.
+We don't use cookies, fingerprinting, or any other technique to build a profile of you. We don't
+link requests across sessions, except through the install ID in desktop error reports, which are off
+unless you turn them on (see section 2).
 
 ## 2. Data the desktop client sends
 
 <a id="s2"></a>
 
-The desktop client opens a WebSocket to the resolver and sends:
+The desktop client opens a WebSocket to the resolver and always sends:
 
 - the URL to resolve, the target player (`avpro` or `unity`), and a maximum height;
-- occasional playback feedback after a video plays or fails, which we use to spot patterns in
-  failures;
-- its version, which tells the server what protocol features it supports.
+- its version, which tells the server what protocol features it supports;
+- a welcome hash, so the server doesn't re-send configuration the client already has;
+- an install ID, which is a random UUID the client makes and stores in
+  `%LOCALAPPDATA%Low\vrcresolver\client_id.txt`. It isn't based on anything about you or your PC,
+  and it stays the same across runs until you uninstall the client or delete that file.
 
-A playback or failure report holds a domain, a failure type from a fixed list, and a player name. A
-failure report also holds the random IDs of the request and playback that failed (the ones described
-in section 1), whether the failure was on the client's side or the server's, the player's error
-code, the last HTTP status the server returned, and how many repeated requests the client held back.
-If any part of a report looks like a file path, a home directory or an IP address, the server
-rejects the whole report with an error. That also covers a future client version that starts sending
-that kind of data by mistake.
+The server ignores the install ID when the WebSocket connects and gives each connection a fresh
+random ID instead. It only logs your install ID when reports are on, next to your IP address and the
+link you played, and those logs are kept for the period in section 6.
+
+### Error and playback reports
+
+Error and playback reports are off by default. The client asks you once whether to turn them on, and
+you can change your answer any time with the `reports` command in the VRCResolver window (`reports
+on` or `reports off`). Setting `VRCRESOLVER_ANONYMOUS_REPORTING=1` turns them on for a single run.
+While they're off, the client sends no playback feedback and no failure reports.
+
+When reports are on, we use them to spot patterns in failures. The client sends two kinds:
+
+- **Playback feedback** goes over the WebSocket when a video plays, fails, plays from cache, or gets
+  rejected, and when a fallback fails. It includes the link you played (and the link you first
+  submitted, if that was different), whether it loaded or failed, a timestamp, how long it took, the
+  height delivered, the stream ID, and your install ID. It can also include relay counters and byte
+  counts, audio and stall details, the random IDs of the request and playback that failed (the ones
+  described in section 1), where the failure happened (client, server, network, relay, player, or
+  unknown), the player name, the player's error code, the last HTTP status the server returned, the
+  relay stage and status, and how many repeated requests the client held back.
+- **Fallback failure reports** go to `POST /api/report` with a `VRCResolver-Reporter` user agent
+  that includes the app version. They include the app version, a failure type from a fixed list, the
+  stream type, the domain, the player name, a short hash of the URL path and query string, a short
+  hash of the YouTube video ID, and a summary of the error with your username, PC name, local paths,
+  IPv4 addresses, the submitted link, and long tokens removed. If any part of one of these reports
+  looks like a file path, a home directory or an IPv4 address, the server rejects the whole report.
+  That also covers a future client version that starts sending that kind of data by mistake.
 
 The client keeps its own logs on your machine, in `%LOCALAPPDATA%Low\vrcresolver\logs\`, and doesn't
 send them to us. The uninstaller deletes them.
@@ -64,14 +88,19 @@ send them to us. The uninstaller deletes them.
 
 <a id="s3"></a>
 
-Your browser keeps these in local storage and doesn't send them to us:
+Your browser keeps these in local storage. Only the welcome hash is sent to us, so the server can
+skip configuration you already have:
 
 - your resolve history on the website, including titles and URLs;
 - player volume and playback rate;
 - a mesh welcome hash, used to avoid re-sending configuration the client already has.
 
-Clearing site data for vrcresolver.com removes all of it. For the desktop client, the uninstaller
-deletes `%LOCALAPPDATA%Low\vrcresolver\`.
+The desktop client keeps its install ID (`client_id.txt`), its settings (including whether reports
+are on), a welcome cache, its logs, and crash files in `%LOCALAPPDATA%Low\vrcresolver\`. Only the
+install ID and the welcome hash leave your PC, as section 2 describes.
+
+Clearing site data for vrcresolver.com removes everything your browser keeps. For the desktop
+client, the uninstaller deletes `%LOCALAPPDATA%Low\vrcresolver\`.
 
 ## 4. Cookies
 
