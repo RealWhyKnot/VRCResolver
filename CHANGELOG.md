@@ -23,6 +23,10 @@ Release entries are listed newest first. This changelog starts with the first pu
 - **deps:** Bump minor-and-patch group (2 updates) (7ade2a0)
 - **deps:** Bump cookie from 0.18.2 to 0.18.3 (9001455)
 
+### Fixed
+
+- Widen unity keyframe seek window (6c6547a)
+
 ---
 
 ## [v2026.12.1.0](https://github.com/RealWhyKnot/VRCResolver/releases/tag/v2026.12.1.0) - 2026-12-01
