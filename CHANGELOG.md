@@ -15,6 +15,8 @@ Release entries are listed newest first. This changelog starts with the first pu
 
 - Report player errors and relay state on stalls (bdf3dc7)
 - Add opt-in error reports (d3ace8c)
+- Add full-stack relay WMF gate (1612cd3)
+- Add player sim and fix relay pause (8fc8dd8)
 
 ### Changed
 
