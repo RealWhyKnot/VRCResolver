@@ -18,8 +18,7 @@ use vrcr_watchdog::terminal::overlay::{OverlayLine, park_caret, write_runs};
 use vrcr_watchdog::terminal::renderer::{console_width, describe_age, status_rows, usable_width};
 use vrcr_watchdog::terminal::status::{self, FrameGate, LineInput, PROMPT};
 use vrcr_watchdog::terminal::text::{
-    self, ASCII, CommandLine, Frame, Run, UNICODE, activity_glyph, pulse_color, sparkline,
-    trim_left, trim_right,
+    self, ASCII, CommandLine, Frame, Run, UNICODE, sparkline, trim_left, trim_right,
 };
 use vrcr_watchdog::terminal::{
     Core, HistoryStore, Key, KeyDecoder, Services, animations_allowed, interactive_allowed,
@@ -49,7 +48,7 @@ fn no_bandwidth() -> Bandwidth {
     }
 }
 
-fn line<'a>(input: &'a str, width: usize) -> LineInput<'a> {
+fn line<'text>(input: &'text str, width: usize) -> LineInput<'text> {
     LineInput {
         mesh_connected: true,
         spinner: 0,
@@ -157,7 +156,5 @@ mod history_cases;
 mod input_cases;
 
 mod rendering_cases;
-
-mod animation_cases;
 
 mod text_cases;

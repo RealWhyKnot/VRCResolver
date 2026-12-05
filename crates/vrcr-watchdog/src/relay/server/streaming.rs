@@ -231,7 +231,7 @@ async fn pump_body(
         }
         let sent = tokio::select! {
             () = inner.shutdown.cancelled() => { stopped = true; break; }
-            result = tokio::time::timeout(inner.idle_timeout, sender.send(chunk)) => result,
+            result = tokio::time::timeout(inner.downstream_timeout, sender.send(chunk)) => result,
         };
         match sent {
             Err(_) => {

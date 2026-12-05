@@ -1,7 +1,7 @@
 use super::*;
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn playback_proxy_sentences_repeat_only_after_recovery() {
+#[test]
+fn playback_proxy_reasons_map_to_expected_notices() {
     for (reason, sentence) in [
         ("unknown_stream", "The server no longer has this stream."),
         (
@@ -29,48 +29,63 @@ async fn playback_proxy_sentences_repeat_only_after_recovery() {
         ("invalid_range", ""),
         ("new_reason!/.?", "A request to the server failed."),
     ] {
-        let upstream = origin(403, None, Some(reason), b"");
         let output = Capture::default();
-        let (dependencies, _, _) = dependencies(Arc::<FailingOrigin>::clone(&upstream), &output);
-        let server = RelayServer::start(RelayConfig::http(0), dependencies)
-            .await
-            .expect("relay");
-        let mut client = Connection::open(server.port()).await;
-        let path = play("notice", "seg.ts", &upstream_url("notice", "seg.ts"));
-        for _ in 0..3 {
-            assert_eq!(client.get(&path).await.status, 403);
-        }
-        let notices = || {
-            output
-                .text()
-                .lines()
-                .filter(|line| line.contains("Problem"))
-                .map(str::to_owned)
-                .collect::<Vec<_>>()
-        };
+        let console = output.console();
+        let playback_error = vrcr_shared::console::PlaybackError::proxy(reason);
+        console.playback_error("us1.vrcresolver.com", &playback_error);
+        let notices: Vec<String> = output
+            .text()
+            .lines()
+            .filter(|line| line.contains("Problem"))
+            .map(str::to_owned)
+            .collect();
         if sentence.is_empty() {
-            assert_eq!(notices(), Vec::<String>::new());
+            assert_eq!(notices, Vec::<String>::new(), "{reason}");
         } else {
-            assert_eq!(notices().len(), 1, "{reason}");
-            assert!(notices()[0].contains(&format!("{:<28}{sentence}", "us1.vrcresolver.com")));
-            assert!(!notices()[0].contains("/api/"));
+            assert_eq!(notices.len(), 1, "{reason}");
+            assert!(notices[0].contains(&format!("{:<28}{sentence}", "us1.vrcresolver.com")));
+            assert!(!notices[0].contains("/api/"));
         }
-        upstream.status.store(200, Ordering::SeqCst);
-        assert_eq!(client.get(&path).await.status, 200);
-        assert!(eventually(|| server.in_flight() == 0, WITHIN).await);
-        upstream.status.store(403, Ordering::SeqCst);
-        assert_eq!(client.get(&path).await.status, 403);
-        if !sentence.is_empty() {
-            assert_eq!(notices().len(), 2, "{reason}");
-        }
-        let other = play("other", "seg.ts", &upstream_url("notice", "seg.ts"));
-        assert_eq!(client.get(&other).await.status, 403);
-        if !sentence.is_empty() {
-            assert_eq!(notices().len(), 3, "{reason}");
-        }
-        assert!(!output.text().contains("[hitch]"));
-        server.stop().await;
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn playback_proxy_sentences_repeat_only_after_recovery() {
+    let reason = "unknown_stream";
+    let sentence = "The server no longer has this stream.";
+    let upstream = origin(403, None, Some(reason), b"");
+    let output = Capture::default();
+    let (dependencies, _, _) = dependencies(Arc::<FailingOrigin>::clone(&upstream), &output);
+    let server = RelayServer::start(RelayConfig::http(0), dependencies)
+        .await
+        .expect("relay");
+    let mut client = Connection::open(server.port()).await;
+    let path = play("notice", "seg.ts", &upstream_url("notice", "seg.ts"));
+    for _ in 0..3 {
+        assert_eq!(client.get(&path).await.status, 403);
+    }
+    let notices = || {
+        output
+            .text()
+            .lines()
+            .filter(|line| line.contains("Problem"))
+            .map(str::to_owned)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(notices().len(), 1, "{reason}");
+    assert!(notices()[0].contains(&format!("{:<28}{sentence}", "us1.vrcresolver.com")));
+    assert!(!notices()[0].contains("/api/"));
+    upstream.status.store(200, Ordering::SeqCst);
+    assert_eq!(client.get(&path).await.status, 200);
+    assert!(eventually(|| server.in_flight() == 0, WITHIN).await);
+    upstream.status.store(403, Ordering::SeqCst);
+    assert_eq!(client.get(&path).await.status, 403);
+    assert_eq!(notices().len(), 2, "{reason}");
+    let other = play("other", "seg.ts", &upstream_url("notice", "seg.ts"));
+    assert_eq!(client.get(&other).await.status, 403);
+    assert_eq!(notices().len(), 3, "{reason}");
+    assert!(!output.text().contains("[hitch]"));
+    server.stop().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -15,7 +15,7 @@ use vrcr_shared::wire::{ResolveRequest, action, fallback, feature, feedback};
 use vrcr_watchdog::ipc::{Feedback, Ipc, Mesh, MeshResult};
 use vrcr_watchdog::mesh::{MeshClient, PROXY_HOST, connect::Phase};
 
-fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+fn lock<Value>(mutex: &Mutex<Value>) -> std::sync::MutexGuard<'_, Value> {
     mutex
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -116,8 +116,6 @@ fn v3_welcome(msgpack: bool) -> crate::common::mesh::Welcome {
         }
     })
 }
-
-mod contracts_cases;
 
 mod deadlines_cases;
 

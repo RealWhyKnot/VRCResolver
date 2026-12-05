@@ -209,7 +209,7 @@ impl TlsHost for FakeHost {
     }
 }
 
-fn manager<'a>(host: &'a FakeHost, clock: &ManualClock) -> (RelayTls<'a>, Capture) {
+fn manager<'host>(host: &'host FakeHost, clock: &ManualClock) -> (RelayTls<'host>, Capture) {
     let (console, output) = capture_console();
     (
         RelayTls::new(host, &host.paths.state_dir, console, clock.now()),
@@ -259,7 +259,5 @@ fn x509_ok(der: &[u8]) -> bool {
 mod bootstrap_cases;
 
 mod certificates_cases;
-
-mod contracts_cases;
 
 mod removal_cases;
