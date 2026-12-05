@@ -1,3 +1,5 @@
+use std::path::PathBuf;
+
 use serde::Serialize;
 
 #[derive(Debug, Clone, Serialize)]
@@ -90,6 +92,34 @@ pub struct LocalScenarioReport {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct LocalSuiteReport {
+    pub scenarios: Vec<LocalScenarioReport>,
+    pub passed: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ServerStackOptions {
+    pub server_url: Option<String>,
+    pub server_binary: Option<PathBuf>,
+    pub probe_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ServerHealthReport {
+    pub url: String,
+    pub spawned: bool,
+    pub status_code: Option<u16>,
+    pub elapsed_milliseconds: u64,
+    pub passed: bool,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ServerStackReport {
+    pub relay_port: u16,
+    pub fixture_port: u16,
+    pub relay_requests_total: u64,
+    pub relay_bytes_total: u64,
+    pub server_health: Option<ServerHealthReport>,
     pub scenarios: Vec<LocalScenarioReport>,
     pub passed: bool,
 }

@@ -1,12 +1,15 @@
 use std::io::{self, Write};
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use url::Url;
 use vrcr_player_sim::avpro;
 use vrcr_player_sim::local;
 use vrcr_player_sim::report::{
-    AvproOptions, AvproSimulationReport, LocalSuiteReport, UnityOptions, UnitySimulationReport,
+    AvproOptions, AvproSimulationReport, LocalSuiteReport, ServerStackOptions, ServerStackReport,
+    UnityOptions, UnitySimulationReport,
 };
+use vrcr_player_sim::server_stack;
 use vrcr_player_sim::unity;
 
 #[derive(Debug, PartialEq)]
@@ -17,6 +20,7 @@ enum Command {
     },
     Avpro(AvproOptions),
     Local,
+    ServerStack(ServerStackOptions),
 }
 
 #[tokio::main]
@@ -69,12 +73,25 @@ async fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        Command::ServerStack(options) => match server_stack::run_server_stack(&options).await {
+            Ok(report) => {
+                let succeeded = report.passed;
+                emit_server_stack_summary(&report);
+                exit_code(succeeded)
+            }
+            Err(error) => {
+                write_stderr(&format!("server-stack suite failed: {error}"));
+                ExitCode::FAILURE
+            }
+        },
     }
 }
 
 fn parse_arguments(arguments: &[String]) -> Result<Command, String> {
     let Some((subcommand, remaining)) = arguments.split_first() else {
-        return Err("missing subcommand (expected unity, avpro, or local)".to_owned());
+        return Err(
+            "missing subcommand (expected unity, avpro, local, or server-stack)".to_owned(),
+        );
     };
     match subcommand.as_str() {
         "unity" => parse_unity_arguments(remaining),
@@ -88,6 +105,7 @@ fn parse_arguments(arguments: &[String]) -> Result<Command, String> {
             }
             Ok(Command::Local)
         }
+        "server-stack" => parse_server_stack_arguments(remaining),
         other => Err(format!("unknown subcommand '{other}'")),
     }
 }
@@ -177,6 +195,57 @@ fn parse_avpro_arguments(arguments: &[String]) -> Result<Command, String> {
     }))
 }
 
+fn parse_server_stack_arguments(arguments: &[String]) -> Result<Command, String> {
+    let mut server_url: Option<String> = None;
+    let mut server_binary: Option<PathBuf> = None;
+    let mut probe_url: Option<String> = None;
+
+    let mut index = 0usize;
+    while index < arguments.len() {
+        match arguments[index].as_str() {
+            "--server-url" => {
+                let value = next_value(arguments, &mut index, "--server-url")?;
+                validate_server_base_url(&value)?;
+                server_url = Some(value);
+            }
+            "--server-bin" => {
+                let value = next_value(arguments, &mut index, "--server-bin")?;
+                if value.trim().is_empty() {
+                    return Err("--server-bin must be a non-empty path".to_owned());
+                }
+                server_binary = Some(PathBuf::from(value));
+            }
+            "--probe-url" => {
+                let value = next_value(arguments, &mut index, "--probe-url")?;
+                if !value.starts_with('/') {
+                    validate_http_url(&value)?;
+                }
+                probe_url = Some(value);
+            }
+            other => return Err(format!("unknown flag '{other}' for server-stack")),
+        }
+        index += 1;
+    }
+
+    if server_url.is_some() && server_binary.is_some() {
+        return Err("cannot specify both --server-url and --server-bin".to_owned());
+    }
+    if probe_url
+        .as_deref()
+        .is_some_and(|value| value.starts_with('/'))
+        && server_url.is_none()
+        && server_binary.is_none()
+    {
+        return Err("relative --probe-url requires --server-url or --server-bin".to_owned());
+    }
+
+    Ok(Command::ServerStack(ServerStackOptions {
+        server_url,
+        server_binary,
+        probe_url,
+    }))
+}
+
 fn next_value(arguments: &[String], index: &mut usize, flag: &str) -> Result<String, String> {
     *index += 1;
     arguments
@@ -194,6 +263,25 @@ fn validate_http_url(raw_url: &str) -> Result<(), String> {
             "unsupported URL scheme '{scheme}' (expected http or https)"
         )),
     }
+}
+
+fn validate_server_base_url(raw_url: &str) -> Result<(), String> {
+    let parsed =
+        Url::parse(raw_url).map_err(|error| format!("invalid URL '{raw_url}': {error}"))?;
+    match parsed.scheme() {
+        "http" | "https" => {}
+        scheme => {
+            return Err(format!(
+                "unsupported URL scheme '{scheme}' (expected http or https)"
+            ));
+        }
+    }
+    if parsed.query().is_some() || parsed.fragment().is_some() {
+        return Err(format!(
+            "--server-url '{raw_url}' must not include a query string or fragment"
+        ));
+    }
+    Ok(())
 }
 
 fn unity_command_succeeded(report: &UnitySimulationReport, expect_seek_fail: bool) -> bool {
@@ -277,6 +365,50 @@ fn emit_local_summary(report: &LocalSuiteReport) {
     write_stdout(&summary);
 }
 
+fn emit_server_stack_summary(report: &ServerStackReport) {
+    let json = serde_json::to_string_pretty(report)
+        .unwrap_or_else(|error| format!("{{\"serialization_error\":\"{error}\"}}"));
+    let verdict = if report.passed { "PASS" } else { "FAIL" };
+    let passed_count = report
+        .scenarios
+        .iter()
+        .filter(|scenario| scenario.passed)
+        .count();
+    let mut summary = format!(
+        "{json}\n\n[{verdict}] server-stack: {passed_count}/{} scenarios passed (relay_port={}, fixture_port={}, relay_requests={}, relay_bytes={})",
+        report.scenarios.len(),
+        report.relay_port,
+        report.fixture_port,
+        report.relay_requests_total,
+        report.relay_bytes_total
+    );
+    if let Some(health) = &report.server_health {
+        let status = if health.passed { "PASS" } else { "FAIL" };
+        let _ = std::fmt::Write::write_fmt(
+            &mut summary,
+            format_args!(
+                "\n  - [{status}] server_health (url={}, spawned={}, status={:?}, elapsed_ms={})",
+                health.url, health.spawned, health.status_code, health.elapsed_milliseconds
+            ),
+        );
+    }
+    for scenario in &report.scenarios {
+        let status = if scenario.passed { "PASS" } else { "FAIL" };
+        let _ = std::fmt::Write::write_fmt(
+            &mut summary,
+            format_args!(
+                "\n  - [{status}] {} (expected_pass={}, observed_pass={}, range_requests={}, partial_206={})",
+                scenario.name,
+                scenario.expected_pass,
+                scenario.observed_pass,
+                scenario.telemetry.range_requests,
+                scenario.telemetry.partial_content_responses
+            ),
+        );
+    }
+    write_stdout(&summary);
+}
+
 fn write_stdout(text: &str) {
     let mut stdout = io::stdout().lock();
     let _ = writeln!(stdout, "{text}");
@@ -296,7 +428,7 @@ fn exit_code(passed: bool) -> ExitCode {
 }
 
 fn usage() -> &'static str {
-    "Usage:\n  vrcr-player-sim unity --url <URL> [--min-height <N>] [--expected-duration <SEC>] [--expect-seek-fail]\n  vrcr-player-sim avpro --url <URL> [--min-height <N>] [--live] [--expect-audio]\n  vrcr-player-sim local"
+    "Usage:\n  vrcr-player-sim unity --url <URL> [--min-height <N>] [--expected-duration <SEC>] [--expect-seek-fail]\n  vrcr-player-sim avpro --url <URL> [--min-height <N>] [--live] [--expect-audio]\n  vrcr-player-sim local\n  vrcr-player-sim server-stack [--server-url <URL>] [--server-bin <PATH>] [--probe-url <URL>]"
 }
 
 #[cfg(test)]
@@ -356,6 +488,43 @@ mod tests {
             parse_arguments(&owned(&["local"])).unwrap_or_else(|error| panic!("{error}")),
             Command::Local
         );
+
+        assert_eq!(
+            parse_arguments(&owned(&["server-stack"])).unwrap_or_else(|error| panic!("{error}")),
+            Command::ServerStack(ServerStackOptions::default())
+        );
+
+        assert_eq!(
+            parse_arguments(&owned(&[
+                "server-stack",
+                "--server-url",
+                "http://127.0.0.1:8080",
+                "--probe-url",
+                "/api/proxy/video.mp4?q=test",
+            ]))
+            .unwrap_or_else(|error| panic!("{error}")),
+            Command::ServerStack(ServerStackOptions {
+                server_url: Some("http://127.0.0.1:8080".to_owned()),
+                server_binary: None,
+                probe_url: Some("/api/proxy/video.mp4?q=test".to_owned()),
+            })
+        );
+
+        assert_eq!(
+            parse_arguments(&owned(&[
+                "server-stack",
+                "--server-bin",
+                "C:/tools/vrcr-server.exe",
+                "--probe-url",
+                "https://us1.vrcresolver.com/api/proxy?q=live",
+            ]))
+            .unwrap_or_else(|error| panic!("{error}")),
+            Command::ServerStack(ServerStackOptions {
+                server_url: None,
+                server_binary: Some(PathBuf::from("C:/tools/vrcr-server.exe")),
+                probe_url: Some("https://us1.vrcresolver.com/api/proxy?q=live".to_owned()),
+            })
+        );
     }
 
     #[test]
@@ -366,5 +535,48 @@ mod tests {
         assert!(parse_arguments(&owned(&["unity", "--url", "file:///C:/a.mp4"])).is_err());
         assert!(parse_arguments(&owned(&["avpro", "--url", "not-a-url"])).is_err());
         assert!(parse_arguments(&owned(&["local", "--extra"])).is_err());
+        assert!(parse_arguments(&owned(&["server-stack", "--unknown"])).is_err());
+        assert!(parse_arguments(&owned(&["server-stack", "--server-url"])).is_err());
+        assert!(
+            parse_arguments(&owned(&["server-stack", "--server-url", "ftp://127.0.0.1"])).is_err()
+        );
+        assert!(
+            parse_arguments(&owned(&[
+                "server-stack",
+                "--server-url",
+                "http://127.0.0.1:8080?foo=bar"
+            ]))
+            .is_err()
+        );
+        assert!(
+            parse_arguments(&owned(&[
+                "server-stack",
+                "--server-url",
+                "http://127.0.0.1:8080#section"
+            ]))
+            .is_err()
+        );
+        assert!(parse_arguments(&owned(&["server-stack", "--server-bin", "   "])).is_err());
+        assert!(
+            parse_arguments(&owned(&[
+                "server-stack",
+                "--server-url",
+                "http://127.0.0.1:8080",
+                "--server-bin",
+                "C:/tools/vrcr-server.exe",
+            ]))
+            .is_err()
+        );
+        assert!(
+            parse_arguments(&owned(&[
+                "server-stack",
+                "--probe-url",
+                "/api/proxy/video.mp4"
+            ]))
+            .is_err()
+        );
+        assert!(
+            parse_arguments(&owned(&["server-stack", "--probe-url", "file:///C:/a.mp4"])).is_err()
+        );
     }
 }

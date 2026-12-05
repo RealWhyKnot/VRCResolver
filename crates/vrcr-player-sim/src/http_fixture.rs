@@ -66,6 +66,10 @@ impl FixtureServer {
         self.local_address.port()
     }
 
+    pub fn local_address(&self) -> SocketAddr {
+        self.local_address
+    }
+
     pub fn url(&self, mode: ServeMode, relative_path: &str) -> String {
         let prefix = match mode {
             ServeMode::Seekable => "seekable",
@@ -73,6 +77,15 @@ impl FixtureServer {
         };
         let trimmed = relative_path.trim_start_matches('/');
         format!("http://127.0.0.1:{}/{prefix}/{trimmed}", self.port())
+    }
+
+    pub fn proxy_url(&self, host: &str, mode: ServeMode, relative_path: &str) -> String {
+        let prefix = match mode {
+            ServeMode::Seekable => "seekable",
+            ServeMode::Unseekable => "unseekable",
+        };
+        let trimmed = relative_path.trim_start_matches('/');
+        format!("http://{host}:{}/api/proxy/{prefix}/{trimmed}", self.port())
     }
 
     pub fn reset_telemetry(&self) {
@@ -273,10 +286,11 @@ fn record_partial_content(state: &ServerState) {
 }
 
 fn parse_route(path: &str) -> Option<(ServeMode, &str)> {
-    if let Some(rest) = path.strip_prefix("/seekable/") {
+    let normalized = path.strip_prefix("/api/proxy").unwrap_or(path);
+    if let Some(rest) = normalized.strip_prefix("/seekable/") {
         return Some((ServeMode::Seekable, rest));
     }
-    if let Some(rest) = path.strip_prefix("/unseekable/") {
+    if let Some(rest) = normalized.strip_prefix("/unseekable/") {
         return Some((ServeMode::Unseekable, rest));
     }
     None
@@ -436,6 +450,14 @@ mod tests {
             !head_unseekable.contains("content-length:"),
             "{head_unseekable}"
         );
+
+        let proxy_partial = send_raw_request(
+            server.port(),
+            "GET /api/proxy/seekable/sample.mp4 HTTP/1.1\r\nHost: fixture.vrcresolver.com\r\nRange: bytes=0-3\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        assert!(proxy_partial.starts_with("HTTP/1.1 206"), "{proxy_partial}");
+        assert!(proxy_partial.ends_with("\r\n\r\n0123"), "{proxy_partial}");
 
         server.stop().await;
     }
