@@ -14,12 +14,16 @@ http-body-util.workspace = true
 hyper.workspace = true
 hyper-util.workspace = true
 num-traits.workspace = true
+reqwest.workspace = true
+rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread"] }
 tokio-util.workspace = true
 url.workspace = true
+vrcr-shared.workspace = true
+vrcr-watchdog = { path = "../vrcr-watchdog" }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.61", features = [

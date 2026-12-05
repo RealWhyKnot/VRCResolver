@@ -8,8 +8,8 @@ use crate::http_fixture::{FixtureServer, ServeMode};
 use crate::report::{AvproOptions, LocalScenarioReport, LocalSuiteReport, UnityOptions};
 use crate::unity;
 
-const FIXTURE_DURATION_SECONDS: f64 = 15.0;
-const FIXTURE_HEIGHT: u32 = 720;
+pub(crate) const FIXTURE_DURATION_SECONDS: f64 = 15.0;
+pub(crate) const FIXTURE_HEIGHT: u32 = 720;
 
 const MULTI_AUDIO_MASTER_PLAYLIST: &str = "\
 #EXTM3U
@@ -232,7 +232,7 @@ async fn run_avpro_multi_audio_hls_scenario(
     Ok(scenario)
 }
 
-fn log_scenario_result(scenario: &LocalScenarioReport, started: Instant) {
+pub(crate) fn log_scenario_result(scenario: &LocalScenarioReport, started: Instant) {
     log_progress(&format!(
         "finished scenario {} (passed={}, expected_pass={}, observed_pass={}, elapsed_ms={}, failures={})",
         scenario.name,
@@ -244,13 +244,13 @@ fn log_scenario_result(scenario: &LocalScenarioReport, started: Instant) {
     ));
 }
 
-fn log_progress(message: &str) {
+pub(crate) fn log_progress(message: &str) {
     let mut stderr = std::io::stderr().lock();
     let _ = writeln!(stderr, "[vrcr-player-sim] {message}");
     let _ = stderr.flush();
 }
 
-fn generate_fixtures(root: &Path) -> Result<(), String> {
+pub(crate) fn generate_fixtures(root: &Path) -> Result<(), String> {
     let seekable_mp4 = root.join("seekable.mp4");
     let unseekable_fmp4 = root.join("unseekable_fmp4.mp4");
     let hls_vod_directory = root.join("hls_vod");
@@ -397,7 +397,7 @@ fn generate_fixtures(root: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn run_ffmpeg(arguments: &[&str]) -> Result<(), String> {
+pub(crate) fn run_ffmpeg(arguments: &[&str]) -> Result<(), String> {
     let mut command = Command::new("ffmpeg");
     command.args(arguments);
     #[cfg(windows)]
@@ -420,7 +420,7 @@ fn run_ffmpeg(arguments: &[&str]) -> Result<(), String> {
     Ok(())
 }
 
-fn path_text(path: &Path) -> Result<String, String> {
+pub(crate) fn path_text(path: &Path) -> Result<String, String> {
     path.to_str()
         .map(str::to_owned)
         .ok_or_else(|| format!("fixture path is not valid UTF-8: {}", path.display()))
