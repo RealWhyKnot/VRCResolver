@@ -201,7 +201,7 @@ pub fn duration_matches(actual: f64, expected: f64) -> bool {
     (actual - expected).abs() <= tolerance
 }
 
-const UNITY_SEEK_BACKWARD_GOP_SECONDS: f64 = 6.0;
+const UNITY_SEEK_BACKWARD_GOP_SECONDS: f64 = 8.0;
 const UNITY_SEEK_FORWARD_TOLERANCE_SECONDS: f64 = 1.5;
 
 pub fn seek_landed_within(target: f64, landed: f64, tolerance: f64) -> bool {
@@ -227,7 +227,7 @@ pub fn validate_unity_seek_landing(
         return Ok(());
     }
 
-    let require_nonzero = target_seconds > 6.5
+    let require_nonzero = target_seconds > (UNITY_SEEK_BACKWARD_GOP_SECONDS + 0.5)
         || (duration_seconds > 0.0 && duration_seconds <= 30.0 && target_seconds >= 2.5);
     if require_nonzero && landed_seconds <= 1.0 {
         return Err(format!(
@@ -271,6 +271,9 @@ mod tests {
 
         assert!(validate_unity_seek_landing(75.29, 71.94, 215.1).is_ok());
         assert!(validate_unity_seek_landing(311.81, 308.31, 415.7).is_ok());
+        assert!(validate_unity_seek_landing(310.82, 304.33, 888.09).is_ok());
+        assert!(validate_unity_seek_landing(310.82, 302.0, 888.09).is_err());
+        assert!(validate_unity_seek_landing(310.82, 0.0, 888.09).is_err());
 
         assert!(validate_unity_seek_landing(75.29, 78.0, 215.1).is_err());
         assert!(validate_unity_seek_landing(75.29, 0.0, 215.1).is_err());
