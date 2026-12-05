@@ -46,6 +46,7 @@ use crate::stats::Stats;
 
 pub const MAX_IN_FLIGHT: usize = 128;
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
+pub const DEFAULT_DOWNSTREAM_TIMEOUT: Duration = Duration::from_secs(3600);
 
 type Body = BoxBody<Bytes, io::Error>;
 
@@ -92,6 +93,7 @@ struct Inner {
     scheme: String,
     header_deadline: Duration,
     idle_timeout: Duration,
+    downstream_timeout: Duration,
     manifest_deadline: Duration,
     verbose: bool,
     tls: Option<TlsAcceptor>,
@@ -152,6 +154,9 @@ impl RelayServer {
             scheme,
             header_deadline: timeout,
             idle_timeout: timeout,
+            downstream_timeout: config
+                .timeout
+                .map_or(DEFAULT_DOWNSTREAM_TIMEOUT, |limit| limit.saturating_mul(4)),
             manifest_deadline: timeout,
             verbose: config.verbose,
             tls,
@@ -261,9 +266,9 @@ async fn serve_connection(inner: Arc<Inner>, stream: TcpStream) {
     }
 }
 
-async fn drive<I>(inner: Arc<Inner>, io: I, abort: CancellationToken)
+async fn drive<Io>(inner: Arc<Inner>, io: Io, abort: CancellationToken)
 where
-    I: hyper::rt::Read + hyper::rt::Write + Unpin + Send + 'static,
+    Io: hyper::rt::Read + hyper::rt::Write + Unpin + Send + 'static,
 {
     let started = Instant::now();
     let connection_id = inner.next_id("http");

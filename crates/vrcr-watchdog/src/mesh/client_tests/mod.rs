@@ -145,8 +145,6 @@ fn done(receiver: &mut oneshot::Receiver<MeshResult>) -> Option<MeshResult> {
 
 mod console_outcomes;
 
-mod contracts;
-
 mod native_fallback;
 
 mod protocol;

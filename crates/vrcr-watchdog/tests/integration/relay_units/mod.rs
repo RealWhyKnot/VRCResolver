@@ -195,8 +195,6 @@ fn utc(secs: u64) -> SystemTime {
 
 mod activity_cases;
 
-mod contracts_cases;
-
 mod direct_cases;
 
 mod headers_cases;

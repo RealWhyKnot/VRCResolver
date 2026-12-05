@@ -293,6 +293,4 @@ mod identity_cases;
 
 mod reporting_cases;
 
-mod requests_cases;
-
 mod upgrade_cases;

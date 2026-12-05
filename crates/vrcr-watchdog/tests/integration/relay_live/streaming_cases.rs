@@ -343,3 +343,163 @@ async fn relay_streams_through_the_real_http_client() {
     assert!(eventually(|| stats.activity().upstream_relay_bytes == 100_000, WITHIN).await);
     server.stop().await;
 }
+
+const PAUSE_CHUNKS: usize = 256;
+const PAUSE_CHUNK_BYTES: usize = 65_536;
+const PAUSE_TOTAL_BYTES: usize = PAUSE_CHUNKS * PAUSE_CHUNK_BYTES;
+static PAUSE_CHUNK: [u8; PAUSE_CHUNK_BYTES] = [b'p'; PAUSE_CHUNK_BYTES];
+
+#[derive(Default)]
+struct PausedUpstream {
+    emitted: Arc<AtomicUsize>,
+    open: Arc<AtomicUsize>,
+}
+
+struct PausedBody {
+    remaining: usize,
+    emitted: Arc<AtomicUsize>,
+    _open: OpenGuard,
+}
+
+impl Stream for PausedBody {
+    type Item = io::Result<Bytes>;
+
+    fn poll_next(mut self: Pin<&mut Self>, _context: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        if self.remaining == 0 {
+            return Poll::Ready(None);
+        }
+        self.remaining -= 1;
+        self.emitted.fetch_add(1, Ordering::SeqCst);
+        Poll::Ready(Some(Ok(Bytes::from_static(&PAUSE_CHUNK))))
+    }
+}
+
+impl Upstream for PausedUpstream {
+    fn send(&self, _request: UpstreamRequest) -> Sending<'_> {
+        let emitted = Arc::clone(&self.emitted);
+        let open = Arc::clone(&self.open);
+        Box::pin(async move {
+            let mut headers = HeaderMap::new();
+            headers.insert("content-type", HeaderValue::from_static("video/mp4"));
+            headers.insert("content-length", HeaderValue::from(PAUSE_TOTAL_BYTES));
+            Ok(UpstreamResponse {
+                final_url: None,
+                direct: false,
+                status: StatusCode::OK,
+                headers,
+                body: Box::pin(PausedBody {
+                    remaining: PAUSE_CHUNKS,
+                    emitted,
+                    _open: OpenGuard::new(&open),
+                }),
+            })
+        })
+    }
+}
+
+async fn wait_for_backpressure(upstream: &PausedUpstream) {
+    let mut previous = 0usize;
+    let mut stable = 0usize;
+    for _ in 0..400 {
+        tokio::task::yield_now().await;
+        let current = upstream.emitted.load(Ordering::SeqCst);
+        if current > 0 && current == previous {
+            stable += 1;
+            if stable >= 5 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        } else {
+            previous = current;
+            stable = 0;
+            if current == 0 {
+                tokio::time::sleep(Duration::from_millis(2)).await;
+            }
+        }
+    }
+    let emitted = upstream.emitted.load(Ordering::SeqCst);
+    assert!(emitted > 0 && emitted < PAUSE_CHUNKS, "emitted={emitted}");
+    assert_eq!(upstream.open.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
+async fn downstream_pause_past_idle_timeout_resumes_and_drop_cancels_promptly() {
+    let upstream = Arc::new(PausedUpstream::default());
+    let output = Capture::default();
+    let (dependencies, _, _) = dependencies(Arc::<PausedUpstream>::clone(&upstream), &output);
+    let server = RelayServer::start(RelayConfig::http(0), dependencies)
+        .await
+        .unwrap_or_else(|error| panic!("{error}"));
+    let path = play("pause", "video.mp4", &upstream_url("pause", "video.mp4"));
+
+    let mut connection = Connection::open(server.port()).await;
+    connection.send("GET", &path, &[]).await;
+    let headers = connection.reply(true).await;
+    assert_eq!(headers.status, 200);
+    assert_eq!(
+        headers.header("content-length"),
+        Some(PAUSE_TOTAL_BYTES.to_string().as_str())
+    );
+
+    wait_for_backpressure(&upstream).await;
+
+    tokio::time::pause();
+    for _ in 0..45 {
+        tokio::time::advance(Duration::from_secs(1)).await;
+        tokio::task::yield_now().await;
+    }
+    assert_eq!(upstream.open.load(Ordering::SeqCst), 1);
+    assert_eq!(server.in_flight(), 1);
+    assert!(!output.logs().contains("body_write_timeout"));
+    tokio::time::resume();
+
+    assert!(connection.buffer.iter().all(|byte| *byte == b'p'));
+    let mut received = connection.buffer.len();
+    connection.buffer.clear();
+    let mut chunk = vec![0u8; PAUSE_CHUNK_BYTES];
+    while received < PAUSE_TOTAL_BYTES {
+        let count = tokio::time::timeout(WITHIN, connection.stream.read(&mut chunk))
+            .await
+            .unwrap_or_else(|_| {
+                panic!("read after pause timed out at {received}/{PAUSE_TOTAL_BYTES}")
+            })
+            .unwrap_or_else(|error| panic!("read after pause failed: {error}"));
+        assert!(
+            count > 0,
+            "stream closed early at {received}/{PAUSE_TOTAL_BYTES}"
+        );
+        assert!(chunk[..count].iter().all(|byte| *byte == b'p'));
+        received += count;
+    }
+    assert_eq!(received, PAUSE_TOTAL_BYTES);
+    assert!(
+        eventually(
+            || upstream.open.load(Ordering::SeqCst) == 0 && server.in_flight() == 0,
+            WITHIN
+        )
+        .await
+    );
+    assert!(!output.logs().contains("body_write_timeout"));
+
+    upstream.emitted.store(0, Ordering::SeqCst);
+    let mut dropped = Connection::open(server.port()).await;
+    dropped.send("GET", &path, &[]).await;
+    let dropped_headers = dropped.reply(true).await;
+    assert_eq!(dropped_headers.status, 200);
+    wait_for_backpressure(&upstream).await;
+    drop(dropped);
+
+    assert!(
+        eventually(
+            || upstream.open.load(Ordering::SeqCst) == 0 && server.in_flight() == 0,
+            WITHIN
+        )
+        .await
+    );
+    assert!(
+        output.logs().contains("reason=client_disconnect"),
+        "{}",
+        output.logs()
+    );
+    server.stop().await;
+}
