@@ -1,6 +1,7 @@
 use std::io;
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use rustls::ClientConfig;
 use rustls::pki_types::ServerName;
@@ -18,6 +19,7 @@ use vrcr_shared::wire::SUBPROTOCOL_V3;
 
 pub const MAX_MESSAGE_BYTES: usize = 4 * 1024 * 1024;
 const MAX_RESPONSE_HEAD_BYTES: usize = 16 * 1024;
+const PER_ADDRESS_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 
 pub trait Io: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> Io for T {}
@@ -111,6 +113,7 @@ fn ms_since(started: Instant) -> u64 {
 pub async fn open(
     url: &str,
     user_agent: &str,
+    deadline: Instant,
     tls: impl FnOnce() -> Result<Arc<ClientConfig>, String>,
     probe: &mut Probe,
 ) -> Result<Opened, ConnectError> {
@@ -146,7 +149,9 @@ pub async fn open(
 
     probe.phase = Phase::Tcp;
     let started = Instant::now();
-    let tcp = connect_any(&addrs).await.map_err(ConnectError::Tcp)?;
+    let tcp = connect_any(&addrs, deadline)
+        .await
+        .map_err(ConnectError::Tcp)?;
     let _ = tcp.set_nodelay(true);
     probe.tcp_ms = Some(ms_since(started));
 
@@ -187,10 +192,33 @@ pub async fn open(
     })
 }
 
-async fn connect_any(addrs: &[SocketAddr]) -> io::Result<TcpStream> {
+fn address_connect_limit(index: usize, total: usize, remaining: Duration) -> Duration {
+    if index + 1 < total {
+        PER_ADDRESS_CONNECT_TIMEOUT.min(remaining)
+    } else {
+        remaining
+    }
+}
+
+async fn connect_any(addrs: &[SocketAddr], deadline: Instant) -> io::Result<TcpStream> {
     let mut last = None;
-    for addr in addrs {
-        match TcpStream::connect(addr).await {
+    let total = addrs.len();
+    for (index, addr) in addrs.iter().enumerate() {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(last.unwrap_or_else(|| {
+                io::Error::new(io::ErrorKind::TimedOut, "connect deadline exceeded")
+            }));
+        }
+        let limit = address_connect_limit(index, total, remaining);
+        let attempt = match tokio::time::timeout(limit, TcpStream::connect(addr)).await {
+            Ok(result) => result,
+            Err(_) => Err(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "address connect timed out",
+            )),
+        };
+        match attempt {
             Ok(stream) => return Ok(stream),
             Err(error) => last = Some(error),
         }
@@ -295,5 +323,67 @@ pub fn check_upgrade_response(head: &str, key: &str) -> Result<Option<String>, S
         Some(part) => Err(format!(
             "server picked a subprotocol that was not offered: {part}"
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::net::Ipv4Addr;
+
+    use tokio::net::TcpListener;
+
+    use super::*;
+
+    #[test]
+    fn last_address_gets_full_remaining_connect_budget() {
+        assert_eq!(
+            address_connect_limit(0, 2, Duration::from_secs(8)),
+            PER_ADDRESS_CONNECT_TIMEOUT
+        );
+        assert_eq!(
+            address_connect_limit(1, 2, Duration::from_secs(5)),
+            Duration::from_secs(5)
+        );
+        assert_eq!(
+            address_connect_limit(0, 2, Duration::from_secs(2)),
+            Duration::from_secs(2)
+        );
+        assert_eq!(
+            address_connect_limit(0, 1, Duration::from_secs(8)),
+            Duration::from_secs(8)
+        );
+    }
+
+    #[tokio::test]
+    async fn connect_any_fails_over_from_unreachable_first_address_to_listening_second() {
+        let closed = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .await
+            .expect("closed listener");
+        let closed_addr = closed.local_addr().expect("closed addr");
+        drop(closed);
+
+        let listening = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .await
+            .expect("listening socket");
+        let listening_addr = listening.local_addr().expect("listening addr");
+        let accept = tokio::spawn(async move { listening.accept().await });
+
+        let stream = connect_any(
+            &[closed_addr, listening_addr],
+            Instant::now() + Duration::from_secs(8),
+        )
+        .await
+        .expect("should fail over to second address");
+        assert_eq!(stream.peer_addr().expect("peer addr"), listening_addr);
+        let _ = accept.await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn connect_any_returns_timeout_when_deadline_already_elapsed() {
+        let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, 9));
+        let error = connect_any(&[addr], Instant::now())
+            .await
+            .expect_err("expired deadline must time out");
+        assert_eq!(error.kind(), io::ErrorKind::TimedOut);
     }
 }

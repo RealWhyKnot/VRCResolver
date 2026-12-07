@@ -255,12 +255,17 @@ pub(super) async fn handle(
         retry::response(answer)
     } else {
         exchange.retry_attempt = Some(inner.retries.begin(&key, &playback));
+        let deadline = tokio::time::Instant::now() + inner.header_deadline;
         let sent = tokio::select! {
             () = inner.shutdown.cancelled() => { attempt.sample.failure = Some("shutdown".to_owned()); attempt.sample.player_status = 503; return status_only(StatusCode::SERVICE_UNAVAILABLE) },
-            response = tokio::time::timeout(inner.header_deadline, send_player_response(&inner, direct, outbound, &playback, &exchange, request_kind)) => response,
+            response = tokio::time::timeout_at(deadline, send_player_response(&inner, direct, outbound, &playback, &exchange, request_kind, deadline)) => response,
         };
         match sent {
-            Err(_) => {
+            Err(_)
+            | Ok(Err(UpstreamError {
+                kind: "upstream_timeout",
+                ..
+            })) => {
                 attempt.complete = true;
                 exchange.player_status = 504;
                 if upstream_class {
@@ -500,6 +505,7 @@ async fn send_player_response(
     playback: &str,
     exchange: &Exchange,
     request_kind: RelayKind,
+    deadline: tokio::time::Instant,
 ) -> Result<(UpstreamResponse, bool), UpstreamError> {
     let conditional_headers = outbound.headers.clone();
     let unconditional = (outbound.headers.contains_key(IF_NONE_MATCH)
@@ -510,7 +516,7 @@ async fn send_player_response(
         request.headers.remove(IF_MODIFIED_SINCE);
         request
     });
-    let response = send_preferring_direct(inner, direct, outbound, playback).await?;
+    let response = send_preferring_direct(inner, direct, outbound, playback, deadline).await?;
     let Some(unconditional) = unconditional.filter(|_| response.status == StatusCode::NOT_MODIFIED)
     else {
         return Ok((response, false));
@@ -528,7 +534,12 @@ async fn send_player_response(
     ) {
         return Ok((response, false));
     }
-    let mut refreshed = inner.dependencies.upstream.send(unconditional).await?;
+    let mut refreshed = super::resend::send(
+        inner.dependencies.upstream.as_ref(),
+        unconditional,
+        deadline,
+    )
+    .await?;
     if refreshed.status == StatusCode::NOT_MODIFIED {
         return Err(UpstreamError::new(
             "invalid_revalidation",
@@ -557,6 +568,7 @@ async fn send_preferring_direct(
     direct: Option<UpstreamRequest>,
     proxied: UpstreamRequest,
     playback: &str,
+    deadline: tokio::time::Instant,
 ) -> Result<UpstreamResponse, UpstreamError> {
     if let Some(request) = direct {
         match tokio::time::timeout(
@@ -569,5 +581,5 @@ async fn send_preferring_direct(
             _ => inner.slow.give_up(playback, &inner.dependencies.console),
         }
     }
-    inner.dependencies.upstream.send(proxied).await
+    super::resend::send(inner.dependencies.upstream.as_ref(), proxied, deadline).await
 }

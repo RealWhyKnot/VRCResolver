@@ -322,6 +322,7 @@ impl Shim {
         let mut stream = loop {
             match pipe::connect(&self.config.pipe_name, pipe::CONNECT_TIMEOUT).await {
                 Ok(pipe_client) => {
+                    self.pipe_unavailable = false;
                     let elapsed = ms(started.elapsed());
                     if retries == 0 {
                         self.log(&format!("pipe connect OK elapsed_ms={elapsed}"));
@@ -578,5 +579,7 @@ fn rejected_reason(url: &str, player: Player) -> Option<&'static str> {
 }
 
 mod fallback;
+#[cfg(test)]
+mod tests;
 
 pub use fallback::exec_og_without_runtime;

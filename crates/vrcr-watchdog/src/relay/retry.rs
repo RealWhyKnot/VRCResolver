@@ -64,7 +64,15 @@ pub fn route_failure_handler(
 }
 
 pub const TERMINAL_STATUSES: [u16; 7] = [401, 403, 404, 410, 502, 503, 504];
-pub const TRANSIENT_REASONS: [&str; 4] = ["http_502", "http_503", "http_504", "upstream_timeout"];
+pub const TRANSIENT_REASONS: [&str; 7] = [
+    "http_502",
+    "http_503",
+    "http_504",
+    "upstream_timeout",
+    "upstream_body_error",
+    "upstream_short_body",
+    "body_idle_timeout",
+];
 pub const MAX_FAILED_PLAYS: usize = 128;
 
 pub fn terminal_failure(sample: &crate::relay::hitch::TimingSample) -> Option<String> {

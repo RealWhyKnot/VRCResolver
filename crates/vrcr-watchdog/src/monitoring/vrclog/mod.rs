@@ -63,6 +63,10 @@ static AVPRO_PLAYBACK_RESOLUTION: LazyLock<Regex> = LazyLock::new(|| {
     )
     .unwrap_or_else(|error| panic!("{error}"))
 });
+static AVPRO_AUDIO_ONLY_PLAYBACK: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)\[AVProVideo\] Using playback path:[^\r\n(]*\(0x0@0(?:\.0+)?\)")
+        .unwrap_or_else(|error| panic!("{error}"))
+});
 static AUDIO_DEVICE_COUNT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"uSpeak: SetInputDevice [0-9]+ \(([0-9]+) total")
         .unwrap_or_else(|error| panic!("{error}"))
@@ -197,6 +201,25 @@ pub fn parse_observed_resolution(line: &str) -> Option<(i32, i32)> {
         }
     }
     None
+}
+
+pub fn is_audio_only_playback_path(line: &str) -> bool {
+    AVPRO_AUDIO_ONLY_PLAYBACK.is_match(line)
+}
+
+pub fn is_audio_only_url(url: &str) -> bool {
+    let Ok(parsed) = url::Url::parse(url.trim()) else {
+        return false;
+    };
+    Path::new(parsed.path())
+        .extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            matches!(
+                extension.to_ascii_lowercase().as_str(),
+                "mp3" | "m4a" | "aac" | "ogg" | "oga" | "opus" | "flac" | "wav" | "weba"
+            )
+        })
 }
 
 fn elapsed_ms(start: SystemTime, now: SystemTime) -> i32 {

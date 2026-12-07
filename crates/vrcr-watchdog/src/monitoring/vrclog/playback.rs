@@ -7,6 +7,29 @@ use super::unity_route::is_room_change;
 use super::*;
 use vrcr_shared::wire::Player;
 
+const VRCHAT_INTERNAL_ASSET_HOSTS: [&str; 4] = [
+    "files.vrchat.cloud",
+    "api.vrchat.cloud",
+    "assets.vrchat.com",
+    "d348imysud55la.cloudfront.net",
+];
+
+fn is_vrchat_internal_asset_url(url: &str) -> bool {
+    let Ok(parsed) = url::Url::parse(url.trim()) else {
+        return false;
+    };
+    let Some(host) = parsed.host_str() else {
+        return false;
+    };
+    let lower = host.trim_end_matches('.').to_ascii_lowercase();
+    VRCHAT_INTERNAL_ASSET_HOSTS.iter().any(|domain| {
+        lower == *domain
+            || lower
+                .strip_suffix(domain)
+                .is_some_and(|prefix| prefix.ends_with('.'))
+    })
+}
+
 impl VrcLogMonitor {
     pub(super) fn process_line(&mut self, line: &str, now: SystemTime) {
         if is_room_change(line) {
@@ -30,31 +53,22 @@ impl VrcLogMonitor {
             return;
         }
         if let Some((_, height)) = parse_observed_resolution(line)
-            && let Some((url, at)) = self.active.clone()
+            && let Some((url, opened_at)) = self.active.clone()
         {
-            if AVPRO_PLAYBACK_RESOLUTION.is_match(line)
-                && std::mem::replace(&mut self.has_playback_path, true)
-            {
-                self.dependencies.log.line(&format!(
-                    "[vrclog] ignored another player's playback path height={height} active={}",
-                    redact_url(&url)
-                ));
-                return;
-            }
-            self.stall = None;
-            let canonical = self.canonical(&url);
-            self.remember_delivered_height(&canonical, height, now);
-            self.confirm_playback(&url);
-            self.confirm_route(&url);
-            if self
-                .confirmed_play
-                .as_ref()
-                .is_none_or(|(known, _)| *known != canonical)
-            {
-                self.confirmed_play = Some((canonical.clone(), now));
-            }
-            self.start_playing(&canonical, at, now);
-            self.send(&url, feedback::PLAYING, elapsed_ms(at, now), Some(height));
+            self.on_playback_observed(
+                &url,
+                opened_at,
+                Some(height),
+                AVPRO_PLAYBACK_RESOLUTION.is_match(line),
+                now,
+            );
+            return;
+        }
+        if is_audio_only_playback_path(line)
+            && let Some((url, opened_at)) = self.active.clone()
+            && (is_audio_only_url(&url) || is_audio_only_url(&self.canonical(&url)))
+        {
+            self.on_playback_observed(&url, opened_at, None, true, now);
             return;
         }
         let lower = line.to_ascii_lowercase();
@@ -104,6 +118,46 @@ impl VrcLogMonitor {
             }
             self.on_load_failed(now, false);
         }
+    }
+
+    fn on_playback_observed(
+        &mut self,
+        url: &str,
+        opened_at: SystemTime,
+        height: Option<i32>,
+        from_playback_path: bool,
+        now: SystemTime,
+    ) {
+        if from_playback_path && std::mem::replace(&mut self.has_playback_path, true) {
+            if let Some(height) = height {
+                self.dependencies.log.line(&format!(
+                    "[vrclog] ignored another player's playback path height={height} active={}",
+                    redact_url(url)
+                ));
+            } else {
+                self.dependencies.log.line(&format!(
+                    "[vrclog] ignored another player's playback path audio_only active={}",
+                    redact_url(url)
+                ));
+            }
+            return;
+        }
+        self.stall = None;
+        let canonical = self.canonical(url);
+        if let Some(height) = height {
+            self.remember_delivered_height(&canonical, height, now);
+        }
+        self.confirm_playback(url);
+        self.confirm_route(url);
+        if self
+            .confirmed_play
+            .as_ref()
+            .is_none_or(|(known, _)| *known != canonical)
+        {
+            self.confirmed_play = Some((canonical.clone(), now));
+        }
+        self.start_playing(&canonical, opened_at, now);
+        self.send(url, feedback::PLAYING, elapsed_ms(opened_at, now), height);
     }
 
     fn on_native_resolution(&mut self, source: &str, result: &str, now: SystemTime) {
@@ -197,6 +251,9 @@ impl VrcLogMonitor {
     }
 
     pub(super) fn on_opening(&mut self, opened: String, now: SystemTime) {
+        if !self.is_attributed(&opened) && is_vrchat_internal_asset_url(&opened) {
+            return;
+        }
         self.remember_avpro_source(&opened, now);
         let canonical = self.canonical(&opened);
         if let Some(stats) = &self.dependencies.stats {
@@ -496,10 +553,11 @@ impl VrcLogMonitor {
         self.playing = None;
         self.confirmed_play = None;
         self.last_opening = None;
+        let playback_id = self.active_playback_id.take();
         if let Some(url) = watched {
             if let Some(stats) = &self.dependencies.stats {
                 stats.playback.close(
-                    self.active_playback_id.take().as_deref().unwrap_or(&url),
+                    playback_id.as_deref().unwrap_or(&url),
                     "player_closed",
                     now,
                     &self.dependencies.console,
