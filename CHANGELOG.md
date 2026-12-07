@@ -26,6 +26,7 @@ Release entries are listed newest first. This changelog starts with the first pu
 ### Fixed
 
 - Widen unity keyframe seek window (6c6547a)
+- Watchdog, relay and mesh stability (53381a3)
 
 ---
 
