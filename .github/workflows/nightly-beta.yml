@@ -24,6 +24,5 @@ jobs:
         ./.github/scripts/Test-GenerateReleaseNotes.ps1
       no-changes-message: No proxy changes since the latest release tag.
       ignore-paths: |
-        crates/*/tests/**
         data/wrapper_hashes.txt
       ci-workflow: ci.yml

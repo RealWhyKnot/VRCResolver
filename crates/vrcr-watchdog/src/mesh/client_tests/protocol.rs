@@ -313,7 +313,7 @@ async fn broken_binary_frames_warn_once_per_kind_a_minute() {
 async fn every_action_the_watchdog_receives_is_handled() {
     let contract: Value = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/tests/fixtures/mesh-contract.json"
+        "/src/mesh/client_tests/mesh-contract.json"
     )))
     .unwrap_or_else(|error| panic!("{error}"));
     let samples = contract["json_samples"]
