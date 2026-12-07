@@ -14,10 +14,24 @@ for candidate in /d/Github/Tools/workflows/hooks /mnt/d/Github/Tools/workflows/h
   fi
 done
 if [[ -z ${CI:-} && -n ${shared_hooks} ]]; then
+  shared_workflows="${shared_hooks%/hooks}"
   drifted=()
   for hook in commit-msg prepare-commit-msg; do
-    if [[ -f "${shared_hooks}/${hook}" ]] && ! cmp -s "${shared_hooks}/${hook}" ".githooks/${hook}"; then
-      drifted+=("${hook}")
+    expected_blob="$(
+      env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE \
+        git -C "${shared_workflows}" rev-parse --verify "v1:hooks/${hook}" 2>/dev/null || true
+    )"
+    if [[ -n ${expected_blob} ]]; then
+      actual_blob="$(git hash-object ".githooks/${hook}")"
+      if [[ ${actual_blob} != "${expected_blob}" ]]; then
+        drifted+=("${hook}")
+      fi
+    elif [[ -f "${shared_hooks}/${hook}" ]]; then
+      printf 'pre-push: v1:hooks/%s unavailable in %s; falling back to working tree.\n' \
+        "${hook}" "${shared_workflows}" >&2
+      if ! cmp -s "${shared_hooks}/${hook}" ".githooks/${hook}"; then
+        drifted+=("${hook}")
+      fi
     fi
   done
   if ((${#drifted[@]} > 0)); then
