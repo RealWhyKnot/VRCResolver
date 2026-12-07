@@ -143,6 +143,8 @@ fn done(receiver: &mut oneshot::Receiver<MeshResult>) -> Option<MeshResult> {
     receiver.try_recv().ok()
 }
 
+mod connection;
+
 mod console_outcomes;
 
 mod native_fallback;

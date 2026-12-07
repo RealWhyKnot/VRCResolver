@@ -15,7 +15,8 @@ use vrcr_shared::url_guard;
 
 pub const MAX_REDIRECTS: usize = 5;
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
-pub const POOL_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
+pub const POOL_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
+pub const TCP_KEEPALIVE: Duration = Duration::from_secs(30);
 
 pub type BodyStream = Pin<Box<dyn Stream<Item = io::Result<Bytes>> + Send>>;
 pub type Sending<'a> =
@@ -118,6 +119,7 @@ impl ReqwestUpstream {
             .no_proxy()
             .connect_timeout(CONNECT_TIMEOUT)
             .pool_idle_timeout(POOL_IDLE_TIMEOUT)
+            .tcp_keepalive(Some(TCP_KEEPALIVE))
             .tcp_nodelay(true);
         for (host, addr) in overrides {
             builder = builder.resolve(host, *addr);

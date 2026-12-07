@@ -175,13 +175,23 @@ pub(super) fn respond_stream(
         drop(guard);
         return output;
     }
-    let (sender, body) = channel_body(&abort);
+    let body_abort = abort.child_token();
+    let (sender, body) = channel_body(&body_abort);
     *output.body_mut() = body;
     let task_inner = std::sync::Arc::clone(inner);
     inner.tasks.spawn(async move {
         let _guard = guard;
         let length = BodyLength { declared, expected };
-        pump_body(task_inner, exchange, response.body, length, sender, abort).await;
+        pump_body(
+            task_inner,
+            exchange,
+            response.body,
+            length,
+            sender,
+            body_abort,
+            abort,
+        )
+        .await;
     });
     output
 }
@@ -197,6 +207,7 @@ async fn pump_body(
     mut upstream: BodyStream,
     length: BodyLength,
     sender: mpsc::Sender<Bytes>,
+    body_abort: CancellationToken,
     abort: CancellationToken,
 ) {
     let mut bytes_sent: u64 = 0;
@@ -269,7 +280,15 @@ async fn pump_body(
     inner.record_exchange(&exchange, &exchange.sample(bytes_sent, failure.as_deref()));
     drop(upstream);
     if failure.is_some() || stopped {
-        abort.cancel();
+        body_abort.cancel();
+        if stopped
+            || matches!(
+                failure.as_deref(),
+                Some("body_write_timeout" | "client_disconnect")
+            )
+        {
+            abort.cancel();
+        }
     }
 }
 

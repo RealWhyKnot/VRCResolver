@@ -84,7 +84,7 @@ impl VrcLogMonitor {
         };
         let Some((path, len)) = latest else { return };
         if self.current.as_ref() != Some(&path) {
-            self.switch_to(path.clone(), len);
+            self.switch_to(path.clone(), len, now);
         }
         let offset = self.tails.get(&path).map_or(0, |tail| tail.offset);
         if len > offset {
@@ -109,7 +109,7 @@ impl VrcLogMonitor {
         }
     }
 
-    fn switch_to(&mut self, path: PathBuf, len: u64) {
+    fn switch_to(&mut self, path: PathBuf, len: u64, now: SystemTime) {
         let first_file = self.current.is_none();
         if let Some(old) = self.current.take()
             && let Some(tail) = self.tails.get_mut(&old)
@@ -126,11 +126,14 @@ impl VrcLogMonitor {
         self.untrusted_urls = tail.untrusted_urls;
         self.current = Some(path);
         self.audio_missing = false;
-        if !seen_before
-            && !first_file
-            && let Some(on_new_session) = &self.dependencies.on_new_session
-        {
-            on_new_session();
+        if !seen_before && !first_file {
+            self.stop_watching("new_session", now);
+            self.has_playback_path = false;
+            self.player_error = None;
+            self.forget_player_routes();
+            if let Some(on_new_session) = &self.dependencies.on_new_session {
+                on_new_session();
+            }
         }
     }
 

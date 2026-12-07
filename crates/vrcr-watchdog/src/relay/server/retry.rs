@@ -65,7 +65,36 @@ pub(super) fn terminal() -> UpstreamResponse {
     })
 }
 
+const MIN_SERVED_BYTES: u64 = 64 * 1024;
+const MIN_SERVED_DURATION_MS: i64 = 5_000;
+
 impl Inner {
+    pub(super) fn connection_failure(&self, id: &str, started: Instant, reason: &str) {
+        let now = Instant::now();
+        let message = format!(
+            "connection failed id={id} reason={reason} elapsed_ms={}",
+            ms(started.elapsed())
+        );
+        let mut last = self
+            .last_connection_warn
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let warn = last.is_none_or(|at| now.duration_since(at) >= CONNECTION_FAILURE_WARN_INTERVAL);
+        if warn {
+            *last = Some(now);
+        }
+        drop(last);
+        if warn {
+            self.dependencies
+                .console
+                .log_warn(Component::Relay, &message);
+        } else if self.verbose {
+            self.dependencies
+                .log
+                .line(&format!("[relay][debug] {message}"));
+        }
+    }
+
     pub(super) fn report_retries(&self, force: bool) {
         if let Some(report) = &self.dependencies.recovery.report {
             for feedback in self
@@ -100,6 +129,34 @@ impl Inner {
     pub(super) fn route_succeeded(&self, sample: &TimingSample, kind: RelayKind, now: SystemTime) {
         if kind == RelayKind::Segment {
             remember_play(&self.served_plays, &play_key(sample), now);
+        }
+    }
+
+    pub(super) fn route_delivered(
+        &self,
+        sample: &TimingSample,
+        attempt: Option<&crate::relay::retry::RetryAttempt>,
+        kind: RelayKind,
+        now: SystemTime,
+    ) {
+        if kind == RelayKind::Segment
+            && sample.method.eq_ignore_ascii_case("GET")
+            && matches!(sample.player_status, 200 | 206)
+            && !matches!(
+                sample.failure.as_deref(),
+                Some("client_disconnect" | "shutdown")
+            )
+            && sample.bytes_sent >= MIN_SERVED_BYTES
+            && sample.total_ms >= MIN_SERVED_DURATION_MS
+        {
+            let mark = || {
+                remember_play(&self.served_plays, &play_key(sample), now);
+            };
+            if let Some(attempt) = attempt {
+                attempt.while_current(mark);
+            } else {
+                mark();
+            }
         }
     }
 
@@ -167,4 +224,138 @@ fn remember_play(plays: &Mutex<HashMap<String, SystemTime>>, play: &str, now: Sy
     }
     plays.insert(play.to_owned(), now);
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::relay::upstream::{Sending, UpstreamError};
+
+    struct NoopUpstream;
+
+    impl Upstream for NoopUpstream {
+        fn send(&self, _: UpstreamRequest) -> Sending<'_> {
+            Box::pin(async { Err(UpstreamError::new("unused", "unused")) })
+        }
+    }
+
+    fn inner() -> Inner {
+        Inner {
+            port: 0,
+            scheme: "http".to_owned(),
+            header_deadline: DEFAULT_TIMEOUT,
+            idle_timeout: DEFAULT_TIMEOUT,
+            downstream_timeout: DEFAULT_DOWNSTREAM_TIMEOUT,
+            manifest_deadline: DEFAULT_TIMEOUT,
+            verbose: false,
+            tls: None,
+            dependencies: RelayDependencies {
+                recovery: crate::relay::retry::Hooks::default(),
+                upstream: Arc::new(NoopUpstream),
+                policy: Arc::new(RwLock::new(FirstPartyPolicy::default())),
+                activity: Arc::new(RelayActivity::new()),
+                hitch: Arc::new(HitchDetector::new()),
+                stats: Arc::new(Stats::new(SystemTime::UNIX_EPOCH)),
+                manifests: Arc::default(),
+                now: crate::clock::system(),
+                console: Console::new(
+                    Box::new(io::sink()),
+                    vrcr_shared::console::Style::plain(),
+                    String::new,
+                ),
+                log: Log::disabled(),
+            },
+            targets: TargetResolver::new(),
+            live_playlists: crate::relay::live::history::History::default(),
+            validators: validators::MediaValidators::default(),
+            retries: Arc::new(crate::relay::retry::RetryMemory::default()),
+            slow: crate::relay::direct::SlowStreams::default(),
+            failed_plays: Mutex::new(HashMap::new()),
+            served_plays: Mutex::new(HashMap::new()),
+            last_connection_warn: Mutex::new(None),
+            in_flight: AtomicUsize::new(0),
+            request_counter: AtomicU64::new(0),
+            request_prefix: "test".to_owned(),
+            shutdown: CancellationToken::new(),
+            tasks: TaskTracker::new(),
+        }
+    }
+
+    fn sample(play: &str, bytes_sent: u64, total_ms: i64, failure: Option<&str>) -> TimingSample {
+        TimingSample {
+            suppressed: false,
+            recovery: false,
+            retry_reason: None,
+            request_id: "req-1".to_owned(),
+            stream_id: String::new(),
+            player_status: 200,
+            playlist_shape: None,
+            method: "GET".to_owned(),
+            local_path: format!("/play/{play}/video.mp4"),
+            target_url: "https://cdn.example/video.mp4".to_owned(),
+            status: 200,
+            header_ms: 10,
+            total_ms,
+            bytes_sent,
+            media: None,
+            lazy_state: None,
+            lazy_wait_ms: -1,
+            lazy_generator: None,
+            failure: failure.map(str::to_owned),
+            cf_ray: None,
+        }
+    }
+
+    #[test]
+    fn route_delivered_requires_currency_bytes_and_duration() {
+        let now = SystemTime::UNIX_EPOCH;
+        let state = inner();
+
+        let fast_partial = sample("fast", 96 * 1024, 30, Some("upstream_body_error"));
+        state.route_delivered(&fast_partial, None, RelayKind::Segment, now);
+        assert!(!has_play(&state.served_plays, "fast"));
+        assert_eq!(
+            state.route_failure(&fast_partial, RelayKind::Segment, false),
+            Some("upstream_body_error".to_owned())
+        );
+
+        let slow_tiny = sample("tiny", 1024, 6_000, Some("upstream_body_error"));
+        state.route_delivered(&slow_tiny, None, RelayKind::Segment, now);
+        assert!(!has_play(&state.served_plays, "tiny"));
+
+        let disconnected = sample(
+            "disc",
+            MIN_SERVED_BYTES,
+            MIN_SERVED_DURATION_MS,
+            Some("client_disconnect"),
+        );
+        state.route_delivered(&disconnected, None, RelayKind::Segment, now);
+        assert!(!has_play(&state.served_plays, "disc"));
+
+        let stale = state.retries.begin("k1", "stale");
+        let newer = state.retries.begin("k1", "stale");
+        newer.succeeded(|| {});
+        let stale_sample = sample(
+            "stale",
+            MIN_SERVED_BYTES,
+            MIN_SERVED_DURATION_MS,
+            Some("upstream_body_error"),
+        );
+        state.route_delivered(&stale_sample, Some(&stale), RelayKind::Segment, now);
+        assert!(!has_play(&state.served_plays, "stale"));
+
+        let current = state.retries.begin("k2", "sustained");
+        let sustained = sample(
+            "sustained",
+            MIN_SERVED_BYTES,
+            MIN_SERVED_DURATION_MS,
+            Some("upstream_body_error"),
+        );
+        state.route_delivered(&sustained, Some(&current), RelayKind::Segment, now);
+        assert!(has_play(&state.served_plays, "sustained"));
+        assert_eq!(
+            state.route_failure(&sustained, RelayKind::Segment, false),
+            None
+        );
+    }
 }

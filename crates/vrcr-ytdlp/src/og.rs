@@ -78,18 +78,73 @@ pub async fn run(
     result
 }
 
-async fn read_output(reader: Option<impl AsyncRead + Unpin>, limit: u64) -> io::Result<Vec<u8>> {
-    let mut output = Vec::new();
-    if let Some(reader) = reader {
-        reader.take(limit + 1).read_to_end(&mut output).await?;
-        if u64::try_from(output.len()).unwrap_or(u64::MAX) > limit {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "yt-dlp output exceeds the size limit",
-            ));
+#[derive(Clone, Copy)]
+enum LimitMode {
+    Reject,
+    Truncate,
+}
+
+async fn read_into(
+    reader: Option<impl AsyncRead + Unpin>,
+    limit: u64,
+    buffer: &std::sync::Mutex<Vec<u8>>,
+    mode: LimitMode,
+) -> io::Result<()> {
+    let Some(mut reader) = reader else {
+        return Ok(());
+    };
+    let mut chunk = [0u8; 8192];
+    let mut total: u64 = 0;
+    loop {
+        let count = match mode {
+            LimitMode::Truncate => reader.read(&mut chunk).await?,
+            LimitMode::Reject => {
+                let remaining = (limit + 1).saturating_sub(total);
+                let step = usize::try_from(remaining)
+                    .unwrap_or(chunk.len())
+                    .min(chunk.len());
+                reader.read(&mut chunk[..step]).await?
+            }
+        };
+        if count == 0 {
+            return Ok(());
+        }
+        match mode {
+            LimitMode::Truncate => {
+                let allowed = usize::try_from(limit.saturating_sub(total)).unwrap_or(usize::MAX);
+                let keep = count.min(allowed);
+                if keep > 0 {
+                    buffer
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .extend_from_slice(&chunk[..keep]);
+                }
+                total = total.saturating_add(u64::try_from(count).unwrap_or(u64::MAX));
+            }
+            LimitMode::Reject => {
+                total = total.saturating_add(u64::try_from(count).unwrap_or(u64::MAX));
+                if total > limit {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "yt-dlp output exceeds the size limit",
+                    ));
+                }
+                buffer
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .extend_from_slice(&chunk[..count]);
+            }
         }
     }
-    Ok(output)
+}
+
+#[cfg(test)]
+async fn read_output(reader: Option<impl AsyncRead + Unpin>, limit: u64) -> io::Result<Vec<u8>> {
+    let buffer = std::sync::Mutex::new(Vec::new());
+    read_into(reader, limit, &buffer, LimitMode::Reject).await?;
+    Ok(buffer
+        .into_inner()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()))
 }
 
 async fn collect_output(
@@ -98,39 +153,63 @@ async fn collect_output(
     wait: impl Future<Output = io::Result<ExitStatus>>,
     budget: Duration,
 ) -> io::Result<OgRun> {
-    let readers = async {
-        tokio::try_join!(
-            read_output(stdout, MAX_STDOUT_BYTES),
-            read_output(stderr, MAX_STDERR_BYTES)
-        )
-    };
-    let wait = tokio::time::timeout(budget, wait);
-    tokio::pin!(readers, wait);
-    let mut captured = None;
-    let status = tokio::select! {
-        status = &mut wait => status,
-        output = &mut readers => {
-            captured = Some(output?);
-            wait.await
+    let stdout_buffer = std::sync::Mutex::new(Vec::new());
+    let stderr_buffer = std::sync::Mutex::new(Vec::new());
+    let (exit_status, drained) = {
+        let readers = async {
+            tokio::try_join!(
+                read_into(stdout, MAX_STDOUT_BYTES, &stdout_buffer, LimitMode::Reject),
+                read_into(
+                    stderr,
+                    MAX_STDERR_BYTES,
+                    &stderr_buffer,
+                    LimitMode::Truncate
+                ),
+            )
+        };
+        let wait = tokio::time::timeout(budget, wait);
+        tokio::pin!(readers, wait);
+        let mut drained = false;
+        let status = tokio::select! {
+            status = &mut wait => status,
+            output = &mut readers => {
+                output?;
+                drained = true;
+                wait.await
+            }
+        };
+        match status {
+            Ok(status) => {
+                let status = status?;
+                if !drained
+                    && let Ok(output) = tokio::time::timeout(DRAIN_AFTER_EXIT, readers).await
+                {
+                    output?;
+                    drained = true;
+                }
+                (Some(status), drained)
+            }
+            Err(_) => (None, drained),
         }
     };
-    match status {
-        Ok(status) => {
-            let status = status?;
-            let (stdout, stderr) = match captured {
-                Some(output) => output,
-                None => tokio::time::timeout(DRAIN_AFTER_EXIT, readers)
-                    .await
-                    .unwrap_or_else(|_| Ok((Vec::new(), Vec::new())))?,
-            };
+    match exit_status {
+        Some(status) => {
+            let mut stdout = stdout_buffer
+                .into_inner()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if !drained && !stdout.ends_with(b"\n") {
+                stdout.clear();
+            }
             Ok(OgRun {
                 exit: status.code().unwrap_or(-1),
                 timed_out: false,
                 stdout,
-                stderr,
+                stderr: stderr_buffer
+                    .into_inner()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner()),
             })
         }
-        Err(_) => Ok(OgRun {
+        None => Ok(OgRun {
             exit: TIMEOUT_EXIT_CODE,
             timed_out: true,
             stdout: Vec::new(),
@@ -258,5 +337,98 @@ mod tests {
             }
         }
         assert_eq!(closed.load(Ordering::SeqCst), 2);
+    }
+
+    struct PartialThenHeld {
+        payload: Vec<u8>,
+        offset: usize,
+        closed: Arc<AtomicUsize>,
+    }
+
+    impl AsyncRead for PartialThenHeld {
+        fn poll_read(
+            mut self: Pin<&mut Self>,
+            _: &mut Context<'_>,
+            buffer: &mut ReadBuf<'_>,
+        ) -> Poll<io::Result<()>> {
+            if self.offset < self.payload.len() {
+                let remaining = &self.payload[self.offset..];
+                let count = remaining.len().min(buffer.remaining());
+                buffer.put_slice(&remaining[..count]);
+                self.offset += count;
+                return Poll::Ready(Ok(()));
+            }
+            Poll::Pending
+        }
+    }
+
+    impl Drop for PartialThenHeld {
+        fn drop(&mut self) {
+            self.closed.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn drain_timeout_preserves_already_read_stdout_and_stderr() {
+        let closed = Arc::new(AtomicUsize::new(0));
+        let output = collect_output(
+            Some(PartialThenHeld {
+                payload: b"https://cdn.example/video.mp4\n".to_vec(),
+                offset: 0,
+                closed: Arc::clone(&closed),
+            }),
+            Some(PartialThenHeld {
+                payload: b"warning: noisy stderr\n".to_vec(),
+                offset: 0,
+                closed: Arc::clone(&closed),
+            }),
+            ready(Ok(success())),
+            Duration::from_secs(30),
+        )
+        .await
+        .expect("the child exited successfully");
+        assert_eq!(output.exit, 0);
+        assert!(!output.timed_out);
+        assert_eq!(output.stdout, b"https://cdn.example/video.mp4\n");
+        assert_eq!(output.stderr, b"warning: noisy stderr\n");
+        assert_eq!(closed.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn drain_timeout_discards_incomplete_stdout_line() {
+        let closed = Arc::new(AtomicUsize::new(0));
+        let output = collect_output(
+            Some(PartialThenHeld {
+                payload: b"https://cdn.example/vid".to_vec(),
+                offset: 0,
+                closed: Arc::clone(&closed),
+            }),
+            Some(HeldReader(Arc::clone(&closed))),
+            ready(Ok(success())),
+            Duration::from_secs(30),
+        )
+        .await
+        .expect("the child exited successfully");
+        assert_eq!(output.exit, 0);
+        assert!(!output.timed_out);
+        assert_eq!(output.stdout, b"");
+        assert_eq!(closed.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn oversized_stderr_is_truncated_without_losing_stdout() {
+        let limit = usize::try_from(MAX_STDERR_BYTES).expect("stderr limit fits usize");
+        let noisy = vec![b'e'; limit + 4096];
+        let output = collect_output(
+            Some(&b"https://cdn.example/video.mp4\n"[..]),
+            Some(noisy.as_slice()),
+            ready(Ok(success())),
+            Duration::from_secs(30),
+        )
+        .await
+        .expect("oversized stderr must not lose stdout");
+        assert_eq!(output.exit, 0);
+        assert_eq!(output.stdout, b"https://cdn.example/video.mp4\n");
+        assert_eq!(output.stderr.len(), limit);
     }
 }

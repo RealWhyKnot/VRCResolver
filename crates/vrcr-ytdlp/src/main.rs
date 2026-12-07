@@ -33,6 +33,32 @@ fn main() -> ExitCode {
     exit_code(code)
 }
 
+fn exit_status_byte(code: i32) -> u8 {
+    if code == 0 {
+        return 0;
+    }
+    let byte = u8::try_from(code & 0xFF).unwrap_or(1);
+    if byte == 0 { 1 } else { byte }
+}
+
 fn exit_code(code: i32) -> ExitCode {
-    ExitCode::from(u8::try_from(code & 0xFF).unwrap_or(1))
+    ExitCode::from(exit_status_byte(code))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::exit_status_byte;
+
+    #[test]
+    fn non_zero_exit_codes_with_zero_low_byte_never_map_to_success() {
+        assert_eq!(exit_status_byte(0), 0);
+        assert_eq!(exit_status_byte(1), 1);
+        assert_eq!(exit_status_byte(42), 42);
+        assert_eq!(exit_status_byte(256), 1);
+        assert_eq!(exit_status_byte(-256), 1);
+        assert_eq!(
+            exit_status_byte(i32::from_ne_bytes(0xC000_0100_u32.to_ne_bytes())),
+            1
+        );
+    }
 }

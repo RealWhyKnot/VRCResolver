@@ -160,11 +160,7 @@ impl PlaybackLog {
             }
             RelayKind::Other => {
                 play.other += 1;
-                if sample.method == "CONNECT" {
-                    "connection"
-                } else {
-                    "other"
-                }
+                "other"
             }
         };
         for reason in reasons.split(',').filter(|reason| !reason.is_empty()) {

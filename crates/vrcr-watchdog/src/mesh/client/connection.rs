@@ -126,10 +126,17 @@ impl Inner {
         self.connect_in_flight.store(true, Ordering::SeqCst);
         let mut probe = Probe::default();
         let started = Self::now();
+        let connect_deadline = tokio::time::Instant::now() + self.config.connect_deadline;
         let outcome = tokio::select! {
-            result = timeout(
-                self.config.connect_deadline,
-                connect::open(&url, &self.config.user_agent, || self.tls_config(), &mut probe),
+            result = timeout_at(
+                connect_deadline,
+                connect::open(
+                    &url,
+                    &self.config.user_agent,
+                    connect_deadline,
+                    || self.tls_config(),
+                    &mut probe,
+                ),
             ) => Some(result),
             _ = shutdown.wait_for(|flag| *flag) => None,
         };
@@ -164,6 +171,15 @@ impl Inner {
             "[mesh] connected in {elapsed_ms} ms{}",
             probe.timings()
         ));
+        self.run_opened(shutdown, opened).await
+    }
+
+    pub(super) async fn run_opened(
+        self: &Arc<Self>,
+        shutdown: &mut watch::Receiver<bool>,
+        opened: connect::Opened,
+    ) -> Attempt {
+        let node = self.config.proxy_host.clone();
         let is_v3 = should_send_client_hello(opened.subprotocol.as_deref());
         lock(&self.server).is_v3 = is_v3;
         self.log.line(&format!(
@@ -175,10 +191,14 @@ impl Inner {
         let link = Arc::new(Link::new(sink));
         *lock(&self.current) = Some(Arc::clone(&link));
         if is_v3 && let Err(text) = self.send_client_hello(&link, &node).await {
-            self.log.line(&format!(
-                "[mesh][v3] client_hello send failed: {}",
+            let reason = format!(
+                "client_hello send failed: {}",
                 sanitize_for_console(&text, 160)
-            ));
+            );
+            self.log.line(&format!("[mesh][v3] {reason}"));
+            self.report_failure(&reason);
+            self.finish_link(&link);
+            return Attempt::Ended(None);
         }
         self.console_connected();
         *lock(&self.last_pong) = Some(Self::now());
@@ -201,22 +221,24 @@ impl Inner {
             None => {}
         }
         self.console_disconnected();
-        self.mark_link_down(&link);
-        self.settle_connect();
-        link.settle_welcome();
-        link.open.store(false, Ordering::SeqCst);
-        {
-            let mut current = lock(&self.current);
-            if current
-                .as_ref()
-                .is_some_and(|active| Arc::ptr_eq(active, &link))
-            {
-                *current = None;
-            }
-        }
+        self.finish_link(&link);
         match pumped {
             None => Attempt::Cancelled,
             Some(_) => Attempt::Ended(Some(link)),
+        }
+    }
+
+    fn finish_link(&self, link: &Arc<Link>) {
+        self.mark_link_down(link);
+        self.settle_connect();
+        link.settle_welcome();
+        link.open.store(false, Ordering::SeqCst);
+        let mut current = lock(&self.current);
+        if current
+            .as_ref()
+            .is_some_and(|active| Arc::ptr_eq(active, link))
+        {
+            *current = None;
         }
     }
 

@@ -1,4 +1,5 @@
 mod request;
+mod resend;
 mod validators;
 
 use request::handle;
@@ -47,6 +48,7 @@ use crate::stats::Stats;
 pub const MAX_IN_FLIGHT: usize = 128;
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 pub const DEFAULT_DOWNSTREAM_TIMEOUT: Duration = Duration::from_secs(3600);
+const CONNECTION_FAILURE_WARN_INTERVAL: Duration = Duration::from_secs(5);
 
 type Body = BoxBody<Bytes, io::Error>;
 
@@ -105,6 +107,7 @@ struct Inner {
     slow: super::direct::SlowStreams,
     failed_plays: Mutex<HashMap<String, SystemTime>>,
     served_plays: Mutex<HashMap<String, SystemTime>>,
+    last_connection_warn: Mutex<Option<Instant>>,
     in_flight: AtomicUsize,
     request_counter: AtomicU64,
     request_prefix: String,
@@ -168,6 +171,7 @@ impl RelayServer {
             slow: super::direct::SlowStreams::default(),
             failed_plays: Mutex::new(HashMap::new()),
             served_plays: Mutex::new(HashMap::new()),
+            last_connection_warn: Mutex::new(None),
             in_flight: AtomicUsize::new(0),
             request_counter: AtomicU64::new(0),
             request_prefix: uuid::Uuid::new_v4().simple().to_string(),
@@ -437,31 +441,6 @@ impl Inner {
         )
     }
 
-    fn connection_failure(&self, id: &str, started: Instant, reason: &str) {
-        self.record_hitch(&TimingSample {
-            suppressed: false,
-            recovery: false,
-            retry_reason: None,
-            request_id: id.to_owned(),
-            stream_id: String::new(),
-            player_status: 0,
-            playlist_shape: None,
-            method: "CONNECT".to_owned(),
-            local_path: "/play/unassigned/connection".to_owned(),
-            target_url: String::new(),
-            status: 0,
-            header_ms: -1,
-            total_ms: ms(started.elapsed()),
-            bytes_sent: 0,
-            media: None,
-            lazy_state: None,
-            lazy_wait_ms: -1,
-            lazy_generator: None,
-            failure: Some(reason.to_owned()),
-            cf_ray: None,
-        });
-    }
-
     fn reject(
         &self,
         request: &Request<Incoming>,
@@ -540,6 +519,7 @@ impl Inner {
                 succeeded();
             }
         }
+        self.route_delivered(sample, attempt, kind, now);
         let diagnostic = self.dependencies.hitch.analyze(sample, now);
         self.dependencies.stats.performance.record_diagnostics(
             diagnostic
