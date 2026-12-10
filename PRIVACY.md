@@ -1,6 +1,6 @@
 # Privacy policy
 
-**Effective 3 December 2026.**
+**Effective 8 December 2026.**
 
 The live version is at [vrcresolver.com/privacy](https://vrcresolver.com/privacy). This copy is
 updated automatically when the live version changes.
@@ -93,6 +93,7 @@ skip configuration you already have:
 
 - your resolve history on the website, including titles and URLs;
 - player volume and playback rate;
+- whether visual mode is on (`vrcresolver_visual_mode`);
 - a mesh welcome hash, used to avoid re-sending configuration the client already has.
 
 The desktop client keeps its install ID (`client_id.txt`), its settings (including whether reports
