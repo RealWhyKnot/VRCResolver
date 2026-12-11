@@ -11,7 +11,9 @@ Release entries are listed newest first. This changelog starts with the first pu
 
 ## Unreleased
 
-_No notable changes since the last release._
+### Changed
+
+- **deps:** Bump windows-sys from 0.61.2 to 0.101.0 (#91) (74e4e86)
 
 ---
 
