@@ -19,13 +19,16 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release:
-    name: Build and publish release
+  build-windows:
+    name: Build Windows release
     runs-on: windows-latest
     timeout-minutes: 30
     outputs:
       tag: ${{ steps.release_tag.outputs.tag }}
+      prerelease: ${{ steps.release_tag.outputs.prerelease }}
       zip_name: ${{ steps.zip.outputs.name }}
+      integrity_name: ${{ steps.integrity.outputs.integrity_name }}
+      sidecar_name: ${{ steps.bundle.outputs.sidecar_name }}
 
     steps:
       - name: Checkout
@@ -198,25 +201,146 @@ jobs:
           $notes | Out-File -LiteralPath $notesPath -Encoding utf8 -NoNewline
           "input_path=$notesPath" >> $env:GITHUB_OUTPUT
 
+      - name: Stage Windows release bundle
+        id: bundle
+        shell: pwsh
+        env:
+          ZIP_PATH: ${{ steps.zip.outputs.path }}
+          INTEGRITY_PATH: ${{ steps.integrity.outputs.integrity }}
+          SIDECAR_PATH: ${{ steps.checksums.outputs.sidecars }}
+          NOTES_PATH: ${{ steps.publish.outputs.input_path }}
+        run: |
+          $stage = Join-Path $env:RUNNER_TEMP 'windows-release-bundle'
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item -LiteralPath $env:ZIP_PATH -Destination $stage -Force
+          Copy-Item -LiteralPath $env:INTEGRITY_PATH -Destination $stage -Force
+          $sidecar = ($env:SIDECAR_PATH -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -First 1).Trim()
+          if (-not $sidecar) { throw "No checksum sidecar found" }
+          Copy-Item -LiteralPath $sidecar -Destination $stage -Force
+          Copy-Item -LiteralPath 'dist/tools/yt-dlp.exe' -Destination (Join-Path $stage 'yt-dlp.exe') -Force
+          Copy-Item -LiteralPath $env:NOTES_PATH -Destination (Join-Path $stage 'release-body-input.md') -Force
+          Copy-Item -LiteralPath '.changelog-stash/CHANGELOG.md' -Destination (Join-Path $stage 'CHANGELOG.md') -Force
+          "stage=$stage" >> $env:GITHUB_OUTPUT
+          "sidecar_name=$([System.IO.Path]::GetFileName($sidecar))" >> $env:GITHUB_OUTPUT
+
+      - name: Upload Windows release bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-release-bundle
+          path: ${{ steps.bundle.outputs.stage }}
+          retention-days: 1
+
+  build-linux:
+    name: Build Linux release
+    needs: [build-windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      zip_name: ${{ steps.package.outputs.zip_name }}
+      integrity_name: ${{ steps.package.outputs.integrity_name }}
+      sidecar_name: ${{ steps.package.outputs.sidecar_name }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.build-windows.outputs.tag }}
+
+      - name: Toolchain
+        uses: RealWhyKnot/workflows/setup-rust@v1
+        with:
+          cache: 'false'
+
+      - name: Download Windows release bundle
+        uses: actions/download-artifact@v8
+        with:
+          name: windows-release-bundle
+          path: ${{ runner.temp }}/windows-release-bundle
+
+      - name: Build Linux distribution
+        id: package
+        env:
+          TAG_NAME: ${{ needs.build-windows.outputs.tag }}
+        run: |
+          version="${TAG_NAME#v}"
+          python3 ./build_linux.py --version "${version}" --package --ytdlp-exe "${RUNNER_TEMP}/windows-release-bundle/yt-dlp.exe"
+          zip_path="dist-linux/vrcresolver-linux-x86_64-v${version}.zip"
+          manifest_path="dist-linux/vrcresolver-linux-x86_64-v${version}.manifest.tsv"
+          sha_path="${zip_path}.sha256"
+          integrity_path="dist-linux/vrcresolver-linux-x86_64-v${version}.integrity.tsv"
+          zip_name="$(basename "${zip_path}")"
+          zip_hash="$(sha256sum "${zip_path}" | awk '{print toupper($1)}')"
+          zip_size="$(stat -c%s "${zip_path}")"
+          printf '%s  %s\n' "${zip_hash,,}" "${zip_name}" >"${sha_path}"
+          {
+            printf '%s\t%s\t%s\n' "${zip_hash}" "${zip_size}" "${zip_name}"
+            cat "${manifest_path}"
+          } >"${integrity_path}"
+          stage="${RUNNER_TEMP}/linux-release-bundle"
+          mkdir -p "${stage}"
+          cp "${zip_path}" "${integrity_path}" "${sha_path}" "${stage}/"
+          {
+            printf 'stage=%s\n' "${stage}"
+            printf 'zip_name=%s\n' "${zip_name}"
+            printf 'integrity_name=%s\n' "$(basename "${integrity_path}")"
+            printf 'sidecar_name=%s\n' "$(basename "${sha_path}")"
+          } >>"${GITHUB_OUTPUT}"
+
+      - name: Upload Linux release bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-release-bundle
+          path: ${{ steps.package.outputs.stage }}
+          retention-days: 1
+
+  publish:
+    name: Publish release
+    needs: [build-windows, build-linux]
+    runs-on: windows-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.build-windows.outputs.tag }}
+
+      - name: Download Windows release bundle
+        uses: actions/download-artifact@v8
+        with:
+          name: windows-release-bundle
+          path: ${{ runner.temp }}/windows-release-bundle
+
+      - name: Download Linux release bundle
+        uses: actions/download-artifact@v8
+        with:
+          name: linux-release-bundle
+          path: ${{ runner.temp }}/linux-release-bundle
+
       - name: Create GitHub release
         uses: RealWhyKnot/workflows/publish-release@v1
         with:
-          tag: ${{ steps.release_tag.outputs.tag }}
-          notes-file: ${{ steps.publish.outputs.input_path }}
-          prerelease: ${{ steps.release_tag.outputs.prerelease }}
+          tag: ${{ needs.build-windows.outputs.tag }}
+          notes-file: ${{ runner.temp }}/windows-release-bundle/release-body-input.md
+          prerelease: ${{ needs.build-windows.outputs.prerelease }}
           draft-first: 'true'
           assets: |
-            ${{ steps.zip.outputs.path }}
-            ${{ steps.integrity.outputs.integrity }}
-            ${{ steps.checksums.outputs.sidecars }}
+            ${{ runner.temp }}/windows-release-bundle/${{ needs.build-windows.outputs.zip_name }}
+            ${{ runner.temp }}/windows-release-bundle/${{ needs.build-windows.outputs.integrity_name }}
+            ${{ runner.temp }}/windows-release-bundle/${{ needs.build-windows.outputs.sidecar_name }}
+            ${{ runner.temp }}/linux-release-bundle/${{ needs.build-linux.outputs.zip_name }}
+            ${{ runner.temp }}/linux-release-bundle/${{ needs.build-linux.outputs.integrity_name }}
+            ${{ runner.temp }}/linux-release-bundle/${{ needs.build-linux.outputs.sidecar_name }}
 
       - name: Verify published release body matches input
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ needs.build-windows.outputs.tag }}
+          INPUT_PATH: ${{ runner.temp }}/windows-release-bundle/release-body-input.md
         shell: pwsh
         run: |
-          $tag       = "${{ steps.release_tag.outputs.tag }}"
-          $inputPath = "${{ steps.publish.outputs.input_path }}"
+          $tag       = $env:TAG_NAME
+          $inputPath = $env:INPUT_PATH
           $expected  = (Get-Content -LiteralPath $inputPath -Raw -Encoding UTF8) -replace "`r`n","`n"
           $expected  = $expected.TrimEnd("`n")
 
@@ -320,16 +444,16 @@ jobs:
           throw "Release body still differs after auto-correct + retries."
 
       - name: Append wrapper SHA to wrapper_hashes.txt
-        if: ${{ !contains(steps.release_tag.outputs.tag, '-') }}
+        if: ${{ !contains(needs.build-windows.outputs.tag, '-') }}
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-          TAG_NAME: ${{ steps.release_tag.outputs.tag }}
+          TAG_NAME: ${{ needs.build-windows.outputs.tag }}
         run: |
           set -euo pipefail
 
-          wrapper="dist/tools/yt-dlp.exe"
+          wrapper="${RUNNER_TEMP}/windows-release-bundle/yt-dlp.exe"
           if [[ ! -f "$wrapper" ]]; then
             echo "::error::Wrapper binary not found at $wrapper -- cannot compute SHA"
             exit 1
@@ -415,18 +539,18 @@ jobs:
           echo "Hash append commit: $new_oid (verified)"
 
       - name: Commit promoted CHANGELOG.md back to main (verified)
-        if: ${{ !contains(steps.release_tag.outputs.tag, '-') }}
+        if: ${{ !contains(needs.build-windows.outputs.tag, '-') }}
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
-          TAG_NAME: ${{ steps.release_tag.outputs.tag }}
+          TAG_NAME: ${{ needs.build-windows.outputs.tag }}
         run: |
           set -euo pipefail
 
           # Replay the stashed file (captured before build.ps1 ran) so the
           # bytes we put on main are exactly what shipped in the embedded exe.
-          cp .changelog-stash/CHANGELOG.md CHANGELOG.md
+          cp "${RUNNER_TEMP}/windows-release-bundle/CHANGELOG.md" CHANGELOG.md
 
           main_oid=$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq '.commit.sha')
           main_changelog_blob=$(gh api "repos/$GITHUB_REPOSITORY/contents/CHANGELOG.md?ref=$main_oid" --jq '.sha' 2>/dev/null || echo "")
@@ -487,70 +611,3 @@ jobs:
             exit 1
           fi
           echo "Changelog promotion commit: $new_oid (verified)"
-
-  release-linux:
-    name: Build and attach Linux release
-    needs: [release]
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: write
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.release.outputs.tag }}
-
-      - name: Toolchain
-        uses: RealWhyKnot/workflows/setup-rust@v1
-        with:
-          cache: 'false'
-
-      - name: Extract Windows yt-dlp wrapper from published release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG_NAME: ${{ needs.release.outputs.tag }}
-          WIN_ZIP_NAME: ${{ needs.release.outputs.zip_name }}
-        run: |
-          mkdir -p "${RUNNER_TEMP}/win-release"
-          gh release download "${TAG_NAME}" --pattern "${WIN_ZIP_NAME}" --dir "${RUNNER_TEMP}/win-release"
-          python3 - "${RUNNER_TEMP}/win-release/${WIN_ZIP_NAME}" "${RUNNER_TEMP}/yt-dlp.exe" <<'PY'
-          import sys
-          import zipfile
-
-          zip_path, output_path = sys.argv[1], sys.argv[2]
-          with zipfile.ZipFile(zip_path) as archive:
-              matches = [name for name in archive.namelist() if name.lower().endswith("tools/yt-dlp.exe")]
-              if not matches:
-                  raise SystemExit("tools/yt-dlp.exe missing from Windows release zip")
-              with open(output_path, "wb") as handle:
-                  handle.write(archive.read(matches[0]))
-          PY
-
-      - name: Build Linux distribution
-        env:
-          TAG_NAME: ${{ needs.release.outputs.tag }}
-        run: |
-          version="${TAG_NAME#v}"
-          python3 ./build_linux.py --version "${version}" --package --ytdlp-exe "${RUNNER_TEMP}/yt-dlp.exe"
-
-      - name: Upload Linux release assets
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG_NAME: ${{ needs.release.outputs.tag }}
-        run: |
-          version="${TAG_NAME#v}"
-          zip_path="dist-linux/vrcresolver-linux-x86_64-v${version}.zip"
-          manifest_path="dist-linux/vrcresolver-linux-x86_64-v${version}.manifest.tsv"
-          sha_path="${zip_path}.sha256"
-          integrity_path="dist-linux/vrcresolver-linux-x86_64-v${version}.integrity.tsv"
-          zip_name="$(basename "${zip_path}")"
-          zip_hash="$(sha256sum "${zip_path}" | awk '{print toupper($1)}')"
-          zip_size="$(stat -c%s "${zip_path}")"
-          printf '%s  %s\n' "${zip_hash,,}" "${zip_name}" >"${sha_path}"
-          {
-            printf '%s\t%s\t%s\n' "${zip_hash}" "${zip_size}" "${zip_name}"
-            cat "${manifest_path}"
-          } >"${integrity_path}"
-          gh release upload "${TAG_NAME}" "${zip_path}" "${integrity_path}" "${sha_path}" --clobber
