@@ -30,7 +30,7 @@ while IFS= read -r line || [[ -n ${line} ]]; do
 done <"${message_file}"
 [[ -n ${subject} ]] || exit 0
 case "${subject}" in
-  Merge\ * | Revert\ * | fixup!\ * | squash!\ *) is_merge=1 ;;
+  Merge\ * | Revert\ * | fixup!\ * | squash!\ * | amend!\ *) is_merge=1 ;;
   *) is_merge=0 ;;
 esac
 
