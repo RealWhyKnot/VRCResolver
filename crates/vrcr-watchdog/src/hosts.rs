@@ -26,6 +26,12 @@ const READ_ATTEMPTS: u32 = 3;
 const READ_RETRY_DELAY: Duration = Duration::from_millis(200);
 const DECLINED_REASON: &str = "UAC declined or write blocked";
 
+pub const HOSTS_EOL: &str = if cfg!(target_os = "linux") {
+    "\n"
+} else {
+    "\r\n"
+};
+
 fn error_text(error: &io::Error) -> String {
     format!("{:?}: {error}", error.kind())
 }
@@ -56,7 +62,12 @@ pub fn run_add(path: &Path, console: &Console) -> i32 {
         .append(true)
         .create(true)
         .open(path)
-        .and_then(|mut file| write!(file, "\r\n{MARKER_IP} {GATEWAY_HOST} # VRCResolver\r\n"));
+        .and_then(|mut file| {
+            write!(
+                file,
+                "{HOSTS_EOL}{MARKER_IP} {GATEWAY_HOST} # VRCResolver{HOSTS_EOL}"
+            )
+        });
     match appended {
         Ok(()) => 0,
         Err(error) => {
@@ -88,7 +99,7 @@ pub fn run_remove(path: &Path, console: &Console) -> i32 {
     let mut output = String::with_capacity(text.len());
     for line in kept {
         output.push_str(line);
-        output.push_str("\r\n");
+        output.push_str(HOSTS_EOL);
     }
     match fs::write(path, output) {
         Ok(()) => 0,
@@ -125,7 +136,7 @@ impl HostsManager {
         }
     }
 
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     pub(crate) fn system(console: Console, approve: Approve) -> HostsManager {
         let path = hosts_path();
         let mut manager = HostsManager::new(
@@ -207,7 +218,7 @@ impl HostsManager {
         }
     }
 
-    #[cfg(any(test, windows))]
+    #[cfg(any(test, windows, target_os = "linux"))]
     pub(crate) fn setup_pass<T>(
         &self,
         repair: bool,

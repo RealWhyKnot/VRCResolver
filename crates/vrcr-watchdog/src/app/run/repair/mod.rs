@@ -110,7 +110,17 @@ impl Repair {
             &self.hosts,
             true,
             &self.state.closing,
-            &|changes| permission::ask(changes, &self.state.closing, &self.console),
+            &|changes| {
+                #[cfg(windows)]
+                {
+                    permission::ask(changes, &self.state.closing, &self.console)
+                }
+                #[cfg(not(windows))]
+                {
+                    let _ = changes;
+                    setup::Decision::Yes
+                }
+            },
             &self.console,
             |approve| {
                 let host = WindowsTlsHost::current().map_err(|error| {

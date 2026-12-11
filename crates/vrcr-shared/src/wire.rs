@@ -1,7 +1,15 @@
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use uuid::Uuid;
 
 pub const PIPE_NAME: &str = "vrcresolver.resolve";
+pub const IPC_TCP_FILE: &str = "vrcresolver_ipc.json";
+pub const IPC_TCP_TOKEN_PREFIX: &str = "AUTH ";
+pub const IPC_TCP_TOKEN_LEN: usize = 64;
 pub const WATCHDOG_MUTEX: &str = "Global\\vrcresolver.Watchdog";
 pub const WATCHDOG_MUTEX_LOCAL: &str = "Local\\vrcresolver.Watchdog";
 pub const CLIENT_PROTOCOL_VERSION: i32 = 3;
@@ -370,4 +378,91 @@ pub fn to_line<T: Serialize>(frame: &T) -> serde_json::Result<Vec<u8>> {
     let mut output = serde_json::to_vec(frame)?;
     output.push(b'\n');
     Ok(output)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TcpIpcEndpoint {
+    pub port: u16,
+    pub token: String,
+}
+
+pub fn generate_ipc_token() -> String {
+    format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple())
+}
+
+pub fn is_valid_ipc_token(token: &str) -> bool {
+    token.len() == IPC_TCP_TOKEN_LEN && token.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+pub fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
+    if left.len() != right.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&left_byte, &right_byte) in left.iter().zip(right.iter()) {
+        diff |= left_byte ^ right_byte;
+    }
+    diff == 0
+}
+
+pub fn write_tcp_endpoint(path: &Path, endpoint: &TcpIpcEndpoint) -> io::Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let payload = serde_json::to_vec(endpoint)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    let temporary = temporary_endpoint_path(path);
+    write_restricted(&temporary, &payload)?;
+    if let Err(error) = fs::rename(&temporary, path) {
+        let _ = fs::remove_file(&temporary);
+        return Err(error);
+    }
+    Ok(())
+}
+
+fn temporary_endpoint_path(path: &Path) -> PathBuf {
+    let mut name = path.as_os_str().to_os_string();
+    name.push(format!(".tmp-{}", Uuid::new_v4().simple()));
+    PathBuf::from(name)
+}
+
+fn write_restricted(path: &Path, payload: &[u8]) -> io::Result<()> {
+    use std::io::Write as _;
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(path)?;
+        file.write_all(payload)?;
+        file.sync_all()
+    }
+    #[cfg(not(unix))]
+    {
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(path)?;
+        file.write_all(payload)?;
+        file.sync_all()
+    }
+}
+
+pub fn read_tcp_endpoint(path: &Path) -> Option<TcpIpcEndpoint> {
+    let bytes = fs::read(path).ok()?;
+    let endpoint: TcpIpcEndpoint = serde_json::from_slice(&bytes).ok()?;
+    if endpoint.port == 0 || !is_valid_ipc_token(&endpoint.token) {
+        return None;
+    }
+    Some(endpoint)
+}
+
+pub fn remove_tcp_endpoint(path: &Path) {
+    let _ = fs::remove_file(path);
 }

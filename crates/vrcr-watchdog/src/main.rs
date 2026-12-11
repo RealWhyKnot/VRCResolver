@@ -7,14 +7,17 @@ fn main() {
         env!("VRCR_RUSTC"),
     );
     let arguments: Vec<String> = std::env::args().skip(1).collect();
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     std::process::exit(vrcr_watchdog::app::run(build, &arguments));
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = (build, arguments);
         use std::io::Write as _;
 
-        let _ = writeln!(std::io::stderr(), "vrcresolver runs on Windows only.");
+        let _ = writeln!(
+            std::io::stderr(),
+            "vrcresolver runs on Windows and Linux only."
+        );
         std::process::exit(1);
     }
 }

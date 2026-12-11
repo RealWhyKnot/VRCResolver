@@ -237,3 +237,13 @@ impl Shim {
         run.exit
     }
 }
+
+pub(super) fn rejected_reason(url: &str, player: Player) -> Option<&'static str> {
+    if player == Player::AvPro && !url_guard::is_avpro_compatible_url(url) {
+        Some(og_reason::AVPRO_INCOMPATIBLE)
+    } else if !url_guard::is_safe_to_emit(Some(url)) {
+        Some(og_reason::RESOLVED_URL_REJECTED)
+    } else {
+        None
+    }
+}

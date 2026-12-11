@@ -271,9 +271,11 @@ fn help(context: &Context<'_>, arguments: &str) {
     let wanted = normalize_verb(arguments);
     if wanted.is_empty() {
         context.renderer.render_help(context.commands.all());
-        context
-            .renderer
-            .inform("To uninstall, run vrcresolver.Uninstaller.exe from this folder.");
+        #[cfg(windows)]
+        let uninstall_line = "To uninstall, run vrcresolver.Uninstaller.exe from this folder.";
+        #[cfg(not(windows))]
+        let uninstall_line = "To uninstall, run vrcresolver-uninstaller from this folder.";
+        context.renderer.inform(uninstall_line);
     } else if let Some(target) = context.commands.get(&wanted) {
         context.renderer.render_command_help(target);
         match target.name.as_str() {

@@ -9,12 +9,31 @@ use vrcr_shared::paths::AppPaths;
 
 pub mod flow;
 
+#[cfg(windows)]
 pub const WATCHDOG_EXECUTABLE: &str = "vrcresolver.exe";
+#[cfg(not(windows))]
+pub const WATCHDOG_EXECUTABLE: &str = "vrcresolver";
+#[cfg(windows)]
+pub const UNINSTALLER_EXECUTABLE: &str = "vrcresolver.Uninstaller.exe";
+#[cfg(not(windows))]
+pub const UNINSTALLER_EXECUTABLE: &str = "vrcresolver-uninstaller";
+#[cfg(windows)]
 pub const SHIPPED_FILES: [&str; 7] = [
     WATCHDOG_EXECUTABLE,
     "vrcresolver.Updater.exe",
     "vrcresolver.Updater.next.exe",
-    "vrcresolver.Uninstaller.exe",
+    UNINSTALLER_EXECUTABLE,
+    "data/wrapper_hashes.txt",
+    MANIFEST_RELATIVE_PATH,
+    "tools/yt-dlp.exe",
+];
+#[cfg(not(windows))]
+pub const SHIPPED_FILES: [&str; 8] = [
+    WATCHDOG_EXECUTABLE,
+    "vrcresolver-updater",
+    "vrcresolver-updater.next",
+    UNINSTALLER_EXECUTABLE,
+    "data/version.txt",
     "data/wrapper_hashes.txt",
     MANIFEST_RELATIVE_PATH,
     "tools/yt-dlp.exe",
@@ -43,9 +62,10 @@ pub fn match_watchdog(image: Option<&Path>, install_dir: &Path) -> WatchdogMatch
         return WatchdogMatch::Uninspectable;
     };
     let actual = comparable(image);
+    let base = comparable(install_dir);
     if WATCHDOG_EXECUTABLES
         .iter()
-        .any(|name| comparable(&install_dir.join(name)) == actual)
+        .any(|name| format!("{base}\\{}", name.to_lowercase()) == actual)
     {
         WatchdogMatch::Ours
     } else {
@@ -116,6 +136,13 @@ pub fn close_watchdogs(
 }
 
 pub fn state_roots(paths: &AppPaths) -> Vec<PathBuf> {
+    if paths.local_app_data().as_os_str().is_empty() {
+        let mut roots = vec![paths.state_root()];
+        if let Some(proton_state) = paths.proton_state_root(None) {
+            roots.push(proton_state);
+        }
+        return roots;
+    }
     let program_data_root = paths.program_data_root();
     vec![
         paths.state_root(),

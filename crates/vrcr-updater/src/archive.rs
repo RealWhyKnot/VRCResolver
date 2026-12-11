@@ -11,7 +11,28 @@ pub fn extract_zip(zip: &Path, destination: &Path) -> Result<(), String> {
         .map_err(|error| format!("release zip is unreadable: {error}"))?;
     archive
         .extract(destination)
-        .map_err(|error| format!("could not extract release zip: {error}"))
+        .map_err(|error| format!("could not extract release zip: {error}"))?;
+    #[cfg(unix)]
+    ensure_unix_executables(destination);
+    Ok(())
+}
+
+#[cfg(unix)]
+fn ensure_unix_executables(root: &Path) {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let names = [
+        crate::WATCHDOG_EXECUTABLE,
+        crate::UPDATER_EXECUTABLE,
+        crate::STAGED_UPDATER_EXECUTABLE,
+        "vrcresolver-uninstaller",
+    ];
+    for name in names {
+        let path = root.join(name);
+        if path.is_file() {
+            let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755));
+        }
+    }
 }
 
 pub fn check_free_space(total: u64, free: Option<u64>, drive: &str) -> Result<(), String> {

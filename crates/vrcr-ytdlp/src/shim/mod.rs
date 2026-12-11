@@ -318,9 +318,16 @@ impl Shim {
             skip_native_hint,
         );
         self.last_request_id = Some(request.id.clone());
+        let endpoint_dirs = self.tcp_endpoint_dirs();
         let mut retries = 0;
         let mut stream = loop {
-            match pipe::connect(&self.config.pipe_name, pipe::CONNECT_TIMEOUT).await {
+            match pipe::connect_with_tcp_fallback(
+                &self.config.pipe_name,
+                &endpoint_dirs,
+                pipe::CONNECT_TIMEOUT,
+            )
+            .await
+            {
                 Ok(pipe_client) => {
                     self.pipe_unavailable = false;
                     let elapsed = ms(started.elapsed());
@@ -385,7 +392,7 @@ impl Shim {
         };
         drop(stream);
         if let Some(resolved) = result.url.as_deref()
-            && let Some(reason) = rejected_reason(resolved, player)
+            && let Some(reason) = fallback::rejected_reason(resolved, player)
         {
             self.log(&format!(
                 "resolved URL rejected host={} reason={reason}",
@@ -501,6 +508,14 @@ impl Shim {
         PipeOutcome::failed(og_reason::PIPE_RESOLVE_FAILED)
     }
 
+    fn tcp_endpoint_dirs(&self) -> Vec<PathBuf> {
+        pipe::collect_endpoint_dirs(&[
+            Some(self.config.executable_directory.as_path()),
+            self.config.vrc_tools_dir.as_deref(),
+            Some(self.config.state_root.as_path()),
+        ])
+    }
+
     async fn send_notify(&mut self, frame: &WrapperEventNotify) {
         if self.pipe_unavailable {
             return;
@@ -509,8 +524,11 @@ impl Shim {
             return;
         };
         let name = self.config.pipe_name.clone();
+        let endpoint_dirs = self.tcp_endpoint_dirs();
         let _ = tokio::time::timeout(pipe::NOTIFY_TIMEOUT, async move {
-            if let Ok(mut pipe_client) = pipe::connect(&name, pipe::NOTIFY_TIMEOUT).await {
+            if let Ok(mut pipe_client) =
+                pipe::connect_with_tcp_fallback(&name, &endpoint_dirs, pipe::NOTIFY_TIMEOUT).await
+            {
                 let _ = pipe::send_frame(&mut pipe_client, &line).await;
             }
         })
@@ -565,16 +583,6 @@ impl Shim {
         if let Err(error) = written {
             self.log(&format!("stdout write failed: {:?}: {error}", error.kind()));
         }
-    }
-}
-
-fn rejected_reason(url: &str, player: Player) -> Option<&'static str> {
-    if player == Player::AvPro && !url_guard::is_avpro_compatible_url(url) {
-        Some(og_reason::AVPRO_INCOMPATIBLE)
-    } else if !url_guard::is_safe_to_emit(Some(url)) {
-        Some(og_reason::RESOLVED_URL_REJECTED)
-    } else {
-        None
     }
 }
 

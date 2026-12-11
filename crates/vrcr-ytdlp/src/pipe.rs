@@ -1,7 +1,13 @@
 use std::io;
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
+use std::path::PathBuf;
+use std::pin::Pin;
+use std::task::{Context, Poll};
 use std::time::Duration;
 
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
+use tokio::net::TcpStream;
+use vrcr_shared::wire::{self, TcpIpcEndpoint};
 
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(1);
 pub const NOTIFY_TIMEOUT: Duration = Duration::from_millis(1500);
@@ -77,6 +83,108 @@ pub async fn connect(pipe_name: &str, timeout: Duration) -> Result<PipeStream, C
         {
             Err(ConnectError::NotFound)
         }
+        Ok(Err(error)) => Err(ConnectError::Other(error)),
+        Err(_) => Err(ConnectError::TimedOut),
+    }
+}
+
+pub enum IpcStream {
+    Pipe(PipeStream),
+    Tcp(TcpStream),
+}
+
+impl AsyncRead for IpcStream {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        context: &mut Context<'_>,
+        buffer: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        match &mut *self {
+            Self::Pipe(stream) => Pin::new(stream).poll_read(context, buffer),
+            Self::Tcp(stream) => Pin::new(stream).poll_read(context, buffer),
+        }
+    }
+}
+
+impl AsyncWrite for IpcStream {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        context: &mut Context<'_>,
+        buffer: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        match &mut *self {
+            Self::Pipe(stream) => Pin::new(stream).poll_write(context, buffer),
+            Self::Tcp(stream) => Pin::new(stream).poll_write(context, buffer),
+        }
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
+        match &mut *self {
+            Self::Pipe(stream) => Pin::new(stream).poll_flush(context),
+            Self::Tcp(stream) => Pin::new(stream).poll_flush(context),
+        }
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
+        match &mut *self {
+            Self::Pipe(stream) => Pin::new(stream).poll_shutdown(context),
+            Self::Tcp(stream) => Pin::new(stream).poll_shutdown(context),
+        }
+    }
+}
+
+pub fn collect_endpoint_dirs(candidates: &[Option<&std::path::Path>]) -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    for candidate in candidates.iter().flatten() {
+        if !candidate.as_os_str().is_empty() && !dirs.iter().any(|existing| existing == candidate) {
+            dirs.push((*candidate).to_path_buf());
+        }
+    }
+    dirs
+}
+
+pub async fn connect_with_tcp_fallback(
+    pipe_name: &str,
+    endpoint_dirs: &[PathBuf],
+    timeout: Duration,
+) -> Result<IpcStream, ConnectError> {
+    match connect(pipe_name, timeout).await {
+        Ok(stream) => Ok(IpcStream::Pipe(stream)),
+        Err(ConnectError::NotFound) => {
+            for directory in endpoint_dirs {
+                if directory.as_os_str().is_empty() {
+                    continue;
+                }
+                let path = directory.join(wire::IPC_TCP_FILE);
+                let Some(endpoint) = wire::read_tcp_endpoint(&path) else {
+                    continue;
+                };
+                if let Ok(stream) = connect_tcp(&endpoint, timeout).await {
+                    return Ok(IpcStream::Tcp(stream));
+                }
+            }
+            Err(ConnectError::NotFound)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+async fn connect_tcp(
+    endpoint: &TcpIpcEndpoint,
+    timeout: Duration,
+) -> Result<TcpStream, ConnectError> {
+    let address = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::LOCALHOST, endpoint.port));
+    let mut stream = match tokio::time::timeout(timeout, TcpStream::connect(address)).await {
+        Ok(Ok(stream)) => stream,
+        Ok(Err(error)) if error.kind() == io::ErrorKind::ConnectionRefused => {
+            return Err(ConnectError::NotFound);
+        }
+        Ok(Err(error)) => return Err(ConnectError::Other(error)),
+        Err(_) => return Err(ConnectError::TimedOut),
+    };
+    let handshake_line = format!("{}{}\n", wire::IPC_TCP_TOKEN_PREFIX, endpoint.token);
+    match tokio::time::timeout(timeout, send_frame(&mut stream, handshake_line.as_bytes())).await {
+        Ok(Ok(())) => Ok(stream),
         Ok(Err(error)) => Err(ConnectError::Other(error)),
         Err(_) => Err(ConnectError::TimedOut),
     }

@@ -1,16 +1,24 @@
+#[cfg(windows)]
 use std::ptr::{self, null_mut};
 
 use tokio_util::sync::CancellationToken;
-use vrcr_shared::console::{Component, Console};
+#[cfg(windows)]
+use vrcr_shared::console::Component;
+use vrcr_shared::console::Console;
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::{HWND, LPARAM, S_OK, WPARAM};
+#[cfg(windows)]
 use windows_sys::Win32::UI::Controls::{
     TASKDIALOG_BUTTON, TASKDIALOG_FLAGS, TASKDIALOGCONFIG, TASKDIALOGCONFIG_0, TD_INFORMATION_ICON,
     TDF_ALLOW_DIALOG_CANCELLATION, TDF_CALLBACK_TIMER, TDF_USE_COMMAND_LINKS, TDM_CLICK_BUTTON,
     TDN_BUTTON_CLICKED, TDN_CREATED, TDN_TIMER, TaskDialogIndirect,
 };
+#[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::SendMessageW;
+#[cfg(windows)]
 use windows_sys::core::HRESULT;
 
+#[cfg(windows)]
 use super::dialog_owner::{attach_to_console, detach};
 use super::update_dialog::DialogButton;
 
@@ -19,6 +27,7 @@ pub const INSTRUCTION: &str = "Send error reports to help fix bugs?";
 pub const CONTENT: &str = "Error reports are off by default. If you turn them on, VRCResolver sends the video links you play, whether they load, and error details to the server under a random install ID so bugs can be found and fixed. You can change this anytime by typing reports in the VRCResolver window.";
 pub const ENABLE_BUTTON: i32 = 1101;
 pub const KEEP_OFF_BUTTON: i32 = 1102;
+#[cfg(windows)]
 pub const FLAGS: TASKDIALOG_FLAGS =
     TDF_USE_COMMAND_LINKS | TDF_ALLOW_DIALOG_CANCELLATION | TDF_CALLBACK_TIMER;
 
@@ -61,6 +70,7 @@ pub fn dialog_copy() -> DialogCopy {
     }
 }
 
+#[cfg(windows)]
 pub fn dialog_flags() -> TASKDIALOG_FLAGS {
     FLAGS
 }
@@ -73,15 +83,43 @@ pub fn decision_for(button: i32) -> ReportsDecision {
     }
 }
 
+#[cfg(not(windows))]
+pub fn ask(closing: &CancellationToken, console: &Console) -> ReportsDecision {
+    use std::io::{self, IsTerminal as _, Write as _};
+
+    let _ = console;
+    if closing.is_cancelled() || !io::stdin().is_terminal() {
+        return ReportsDecision::Dismissed;
+    }
+    let mut stdout = io::stdout();
+    let _ = writeln!(stdout, "\n{INSTRUCTION}");
+    let _ = writeln!(stdout, "{CONTENT}");
+    let _ = write!(stdout, "Enable optional error reports? [y/N]: ");
+    let _ = stdout.flush();
+    let mut line = String::new();
+    if io::stdin().read_line(&mut line).is_err() || closing.is_cancelled() {
+        return ReportsDecision::Dismissed;
+    }
+    let trimmed = line.trim();
+    if trimmed.eq_ignore_ascii_case("y") || trimmed.eq_ignore_ascii_case("yes") {
+        ReportsDecision::Enable
+    } else {
+        ReportsDecision::KeepOff
+    }
+}
+
+#[cfg(windows)]
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(Some(0)).collect()
 }
 
+#[cfg(windows)]
 struct CallbackContext<'a> {
     closing: &'a CancellationToken,
     console: &'a Console,
 }
 
+#[cfg(windows)]
 pub fn ask(closing: &CancellationToken, console: &Console) -> ReportsDecision {
     if closing.is_cancelled() {
         return ReportsDecision::Dismissed;
@@ -141,6 +179,7 @@ pub fn ask(closing: &CancellationToken, console: &Console) -> ReportsDecision {
     decision_for(button)
 }
 
+#[cfg(windows)]
 unsafe extern "system" fn dialog_callback(
     window: HWND,
     notification: u32,

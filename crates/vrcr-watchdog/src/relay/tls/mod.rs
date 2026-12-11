@@ -109,7 +109,7 @@ impl<'a> RelayTls<'a> {
         self
     }
 
-    #[cfg(any(test, windows))]
+    #[cfg(any(test, windows, target_os = "linux"))]
     pub(crate) fn with_permission(mut self, approve: &'a dyn Fn() -> bool) -> Self {
         self.approve = approve;
         self
@@ -130,7 +130,7 @@ impl<'a> RelayTls<'a> {
         self.config(&material).map(Some).ok_or(SetupError::Failed)
     }
 
-    #[cfg(any(test, windows))]
+    #[cfg(any(test, windows, target_os = "linux"))]
     pub(crate) fn repair_trust(&self, port: u16) -> Result<bool, SetupError> {
         if self.disabled {
             return Ok(false);
@@ -144,7 +144,7 @@ impl<'a> RelayTls<'a> {
         self.ensure_trust(port, true).map(|(_, changed)| changed)
     }
 
-    #[cfg(any(test, windows))]
+    #[cfg(any(test, windows, target_os = "linux"))]
     pub(crate) fn trust_missing(&self) -> io::Result<bool> {
         if self.disabled {
             return Ok(false);
@@ -507,12 +507,12 @@ pub fn legacy_ports(paths: &ChildPaths) -> Vec<u16> {
     ports
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub struct WindowsTlsHost {
     executable: PathBuf,
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 impl WindowsTlsHost {
     pub fn current() -> io::Result<WindowsTlsHost> {
         Ok(WindowsTlsHost {
@@ -521,7 +521,7 @@ impl WindowsTlsHost {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 impl TlsHost for WindowsTlsHost {
     fn store_certs(&self, store: MachineStore) -> io::Result<Vec<Vec<u8>>> {
         vrcr_shared::windows::machine_store_certs(store)
@@ -552,29 +552,37 @@ impl TlsHost for WindowsTlsHost {
     }
 
     fn delete_legacy_binding(&self, port: u16) -> io::Result<()> {
-        use std::os::windows::process::CommandExt;
-        let mut child = std::process::Command::new("netsh")
-            .args([
-                "http",
-                "delete",
-                "sslcert",
-                &format!("ipport=127.0.0.1:{port}"),
-            ])
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::null())
-            .creation_flags(0x0800_0000)
-            .spawn()?;
-        let deadline = std::time::Instant::now() + Duration::from_secs(15);
-        loop {
-            if child.try_wait()?.is_some() {
-                return Ok(());
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            let mut child = std::process::Command::new("netsh")
+                .args([
+                    "http",
+                    "delete",
+                    "sslcert",
+                    &format!("ipport=127.0.0.1:{port}"),
+                ])
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .creation_flags(0x0800_0000)
+                .spawn()?;
+            let deadline = std::time::Instant::now() + Duration::from_secs(15);
+            loop {
+                if child.try_wait()?.is_some() {
+                    return Ok(());
+                }
+                if std::time::Instant::now() >= deadline {
+                    let _ = child.kill();
+                    return Err(io::Error::new(io::ErrorKind::TimedOut, "netsh timed out"));
+                }
+                std::thread::sleep(Duration::from_millis(50));
             }
-            if std::time::Instant::now() >= deadline {
-                let _ = child.kill();
-                return Err(io::Error::new(io::ErrorKind::TimedOut, "netsh timed out"));
-            }
-            std::thread::sleep(Duration::from_millis(50));
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = port;
+            Ok(())
         }
     }
 }

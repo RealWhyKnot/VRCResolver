@@ -13,8 +13,14 @@ use vrcr_shared::console::{Banner, Component, Console};
 use vrcr_shared::crash::Crash;
 use vrcr_shared::log::Log;
 use vrcr_shared::paths::AppPaths;
-use vrcr_shared::windows::{self, HkcuKey, MutexError, NamedMutex, RegistryDword};
-use vrcr_shared::{legacy, tools, wininet, wire};
+use vrcr_shared::windows::{self, MutexError, NamedMutex};
+#[cfg(windows)]
+use vrcr_shared::windows::{HkcuKey, RegistryDword};
+#[cfg(windows)]
+use vrcr_shared::wininet;
+#[cfg(windows)]
+use vrcr_shared::wire;
+use vrcr_shared::{legacy, tools};
 
 use super::setup;
 use super::{
@@ -26,6 +32,8 @@ use crate::clock;
 use crate::emitted::EmittedUrls;
 use crate::health::{self, HealthGate};
 use crate::hosts::{self, HostsManager, HostsTicker, TickerHandle};
+#[cfg(target_os = "linux")]
+use crate::ipc::TcpIpcServer;
 use crate::ipc::{Ipc, Mesh};
 use crate::local::store::Manifests;
 use crate::local::{self, Local, Origin, Step};
@@ -79,6 +87,7 @@ fn install_dir() -> PathBuf {
 }
 
 pub fn run(build: BuildInformation, arguments: &[String]) -> i32 {
+    windows::prepare_signals();
     windows::enable_vt_output();
     let paths = AppPaths::from_env();
     paths.migrate_from_legacy_product(&mut |line| {
@@ -217,6 +226,8 @@ struct Parts {
     hosts_ticker: Mutex<Option<TickerHandle>>,
     logmon: Mutex<Option<Task>>,
     ipc: Mutex<Option<Vec<JoinHandle<()>>>>,
+    #[cfg(target_os = "linux")]
+    tcp_ipc: Mutex<Option<Arc<TcpIpcServer>>>,
     relay: Mutex<Option<Arc<RelayServer>>>,
     mesh: Mutex<Option<MeshClient>>,
     cache: Mutex<Option<Arc<ResolveCache>>>,
@@ -298,6 +309,13 @@ impl Parts {
                 Ok(())
             }));
         }
+        #[cfg(target_os = "linux")]
+        if let Some(tcp_ipc) = take(&self.tcp_ipc) {
+            steps.push(step("ipc", move || async move {
+                tcp_ipc.abort_and_clean();
+                Ok(())
+            }));
+        }
         if let Some(relay) = take(&self.relay) {
             let stopping = std::sync::Arc::clone(&relay);
             steps.push(step("relay", move || async move {
@@ -336,7 +354,16 @@ impl Parts {
                     .vrc_tools_dir()
                     .map(|path| path.display().to_string())
             }),
-            ipc: present(&self.ipc),
+            ipc: {
+                #[cfg(target_os = "linux")]
+                {
+                    present(&self.ipc) || present(&self.tcp_ipc)
+                }
+                #[cfg(not(target_os = "linux"))]
+                {
+                    present(&self.ipc)
+                }
+            },
             terminal: present(&self.terminal),
             shutdown_started: life.started.load(Ordering::SeqCst),
             fast_shutdown: life.fast.load(Ordering::SeqCst),
@@ -437,23 +464,30 @@ impl App {
     }
 
     fn raise_wininet(&self, state_root: &Path) {
-        let console = self.console.clone();
-        let raised = HkcuKey::create(wininet::KEY_PATH).and_then(|key| {
-            let mut store = RegistryDword {
-                key: &key,
-                name: wininet::VALUE_NAME,
-            };
-            wininet::ensure(
-                &mut store,
-                &state_root.join(wininet::MARKER_FILE),
-                &mut |message| console.log_write(Component::Relay, &message),
-            )
-        });
-        if let Err(error) = raised {
-            self.console.log_warn(
-                Component::Relay,
-                &format!("could not raise WinINet connection limit: {error}"),
-            );
+        #[cfg(windows)]
+        {
+            let console = self.console.clone();
+            let raised = HkcuKey::create(wininet::KEY_PATH).and_then(|key| {
+                let mut store = RegistryDword {
+                    key: &key,
+                    name: wininet::VALUE_NAME,
+                };
+                wininet::ensure(
+                    &mut store,
+                    &state_root.join(wininet::MARKER_FILE),
+                    &mut |message| console.log_write(Component::Relay, &message),
+                )
+            });
+            if let Err(error) = raised {
+                self.console.log_warn(
+                    Component::Relay,
+                    &format!("could not raise WinINet connection limit: {error}"),
+                );
+            }
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = state_root;
         }
     }
 
@@ -516,7 +550,7 @@ impl App {
             install_dir: self.install_dir.clone(),
             spawn: update::spawn_detached,
             current: self.build.version.clone(),
-            interactive: terminal_interactive(),
+            interactive: cfg!(windows) && terminal_interactive(),
             closing: self.life.closing.clone(),
             console: self.console.clone(),
             prompt: Arc::new(move |release, current, closing| {
@@ -550,7 +584,9 @@ fn terminal_interactive() -> bool {
 
 mod lifecycle;
 mod permission;
+mod relay_setup;
 mod repair;
+#[cfg(windows)]
 mod session_end;
 mod startup;
 

@@ -4,6 +4,30 @@ mod registry;
 #[cfg(windows)]
 pub use registry::{HkcuKey, local_hour_minute_second, process_alive};
 
+#[cfg(target_os = "linux")]
+mod linux_console;
+#[cfg(target_os = "linux")]
+mod linux_elevate;
+#[cfg(target_os = "linux")]
+mod linux_process;
+
+#[cfg(target_os = "linux")]
+pub use linux_console::{
+    KeyReader, MutexError, NamedMutex, console_width, disable_quick_edit, enable_vt_output,
+    install_ctrl_handler, prepare_signals,
+};
+#[cfg(target_os = "linux")]
+pub use linux_elevate::{
+    dpapi_protect, dpapi_unprotect, machine_store_add, machine_store_certs, machine_store_remove,
+    run_elevated,
+};
+#[cfg(target_os = "linux")]
+pub use linux_process::{
+    cpu_name, free_disk_bytes, list_processes, local_hour_minute_second, memory_status,
+    os_description, process_alive, process_start_time, process_usage, send_console_ctrl_c,
+    snapshot_processes, terminate_process,
+};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MachineStore {
     Root,
@@ -99,32 +123,32 @@ pub fn wait_for_exit(pid: u32, timeout: std::time::Duration) -> bool {
     true
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn terminate_process(_pid: u32) -> bool {
     false
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn send_console_ctrl_c(_pid: u32) -> bool {
     false
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn free_disk_bytes(_path: &std::path::Path) -> Option<u64> {
     None
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn list_processes() -> Vec<ProcessInformation> {
     Vec::new()
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn snapshot_processes() -> Option<Vec<ProcessInformation>> {
     None
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn process_start_time(_pid: u32) -> Option<std::time::SystemTime> {
     None
 }
@@ -175,7 +199,7 @@ impl MediaFoundation {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn local_hour_minute_second() -> (u16, u16, u16) {
     let stamp = crate::logutil::UtcStamp::at(std::time::SystemTime::now());
     let part = |value: u64| u16::try_from(value).unwrap_or(0);
@@ -203,7 +227,7 @@ impl crate::wininet::DwordStore for RegistryDword<'_> {
     }
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn process_alive(pid: u32) -> bool {
     pid == 0 || std::path::Path::new(&format!("/proc/{pid}")).exists()
 }
@@ -244,6 +268,9 @@ pub type CtrlHandler = Box<dyn Fn(CtrlEvent) + Send + Sync>;
 
 static CTRL_HANDLER: std::sync::OnceLock<CtrlHandler> = std::sync::OnceLock::new();
 
+#[cfg(not(target_os = "linux"))]
+pub fn prepare_signals() {}
+
 #[cfg(windows)]
 mod console;
 
@@ -253,22 +280,22 @@ pub use console::{
     install_ctrl_handler,
 };
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn enable_vt_output() -> bool {
     true
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn disable_quick_edit() -> &'static str {
     "unavailable"
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn console_width() -> Option<usize> {
     None
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn install_ctrl_handler(handler: CtrlHandler) -> bool {
     let _ = CTRL_HANDLER.set(handler);
     false
@@ -280,7 +307,7 @@ mod version;
 #[cfg(windows)]
 pub use version::os_description;
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn os_description() -> String {
     std::env::consts::OS.to_owned()
 }
@@ -306,17 +333,17 @@ mod usage;
 #[cfg(windows)]
 pub use usage::{cpu_name, memory_status, process_usage};
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn process_usage() -> Option<ProcessUsage> {
     None
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn memory_status() -> Option<MemoryStatus> {
     None
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn cpu_name() -> Option<String> {
     None
 }

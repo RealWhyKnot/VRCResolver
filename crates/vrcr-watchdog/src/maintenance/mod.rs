@@ -1,4 +1,5 @@
 pub mod codec;
+#[cfg(windows)]
 pub mod dialog_owner;
 pub mod patch;
 pub mod reports_dialog;

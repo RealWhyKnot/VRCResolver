@@ -4,13 +4,15 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime};
 
 use vrcr_shared::crash::Crash;
+use vrcr_shared::hosts;
 use vrcr_shared::log::Log;
 use vrcr_shared::logutil::UtcStamp;
 use vrcr_shared::paths::AppPaths;
 use vrcr_shared::stop::{self, SystemOperations};
 use vrcr_shared::tools::{self, RealOperations, RestoreOutcome};
 use vrcr_shared::windows::{self, Elevated};
-use vrcr_shared::{hosts, wininet};
+#[cfg(windows)]
+use vrcr_shared::wininet;
 use vrcr_uninstaller::flow::{self, Host};
 use vrcr_uninstaller::{SETTLE, WATCHDOG_PROCESSES, state_roots};
 
@@ -18,6 +20,7 @@ const VERSION: &str = match option_env!("VRCR_VERSION") {
     Some(value) => value,
     None => env!("CARGO_PKG_VERSION"),
 };
+#[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const CHECK_TIMEOUT: Duration = Duration::from_secs(15);
 const CHECK_POLL: Duration = Duration::from_millis(50);
@@ -46,8 +49,6 @@ fn hidden(command: &mut Command) -> &mut Command {
         use std::os::windows::process::CommandExt;
         command.creation_flags(CREATE_NO_WINDOW);
     }
-    #[cfg(not(windows))]
-    let _ = CREATE_NO_WINDOW;
     command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -128,18 +129,25 @@ impl Host for RealHost {
     }
 
     fn restore_wininet(&self) -> Result<(), String> {
-        let marker = self.paths.state_root().join(wininet::MARKER_FILE);
-        if !marker.is_file() {
-            return Ok(());
+        #[cfg(windows)]
+        {
+            let marker = self.paths.state_root().join(wininet::MARKER_FILE);
+            if !marker.is_file() {
+                return Ok(());
+            }
+            let key = windows::HkcuKey::create(wininet::KEY_PATH)
+                .map_err(|error| format!("open WinINet registry key: {error}"))?;
+            let mut store = windows::RegistryDword {
+                key: &key,
+                name: wininet::VALUE_NAME,
+            };
+            wininet::restore(Some(&mut store), &marker, &mut |line| self.say(&line))
+                .map_err(|error| format!("restore WinINet settings: {error}"))
         }
-        let key = windows::HkcuKey::create(wininet::KEY_PATH)
-            .map_err(|error| format!("open WinINet registry key: {error}"))?;
-        let mut store = windows::RegistryDword {
-            key: &key,
-            name: wininet::VALUE_NAME,
-        };
-        wininet::restore(Some(&mut store), &marker, &mut |line| self.say(&line))
-            .map_err(|error| format!("restore WinINet settings: {error}"))
+        #[cfg(not(windows))]
+        {
+            Ok(())
+        }
     }
 
     fn close_log(&self) {
@@ -209,8 +217,11 @@ fn main() {
     });
     let log = Log::install(&paths.logs_dir(), "uninstaller");
     let _crash = Crash::install(paths.crashes_dir(), "uninstaller", VERSION);
-    let executable =
-        std::env::current_exe().unwrap_or_else(|_| PathBuf::from("vrcresolver.Uninstaller.exe"));
+    #[cfg(windows)]
+    let fallback_name = "vrcresolver.Uninstaller.exe";
+    #[cfg(not(windows))]
+    let fallback_name = "vrcresolver-uninstaller";
+    let executable = std::env::current_exe().unwrap_or_else(|_| PathBuf::from(fallback_name));
     let roots = state_roots(&paths);
     let host = RealHost {
         log,
