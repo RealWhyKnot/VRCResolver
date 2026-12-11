@@ -1,12 +1,5 @@
+use super::relay_setup::RelayShared;
 use super::*;
-use vrcr_shared::trust_gateway;
-
-pub(super) struct RelayShared {
-    recovery: crate::relay::retry::Hooks,
-    activity: Arc<RelayActivity>,
-    stats: Arc<Stats>,
-    manifests: Arc<Manifests>,
-}
 
 impl App {
     pub(super) fn watch(&self, runtime: &Runtime) -> i32 {
@@ -48,6 +41,7 @@ impl App {
         ));
         put(&self.parts.patch, std::sync::Arc::clone(&patcher));
         self.install_shutdown(std::sync::Arc::clone(&patcher));
+        #[cfg(windows)]
         session_end::listen(&self.life, &self.console);
         patcher.recover_from_unclean_shutdown();
         phases.mark("recover");
@@ -118,17 +112,48 @@ impl App {
             std::sync::Arc::clone(&emitted),
             self.console.clone(),
         ));
+        let proton_state_root = self.paths.proton_state_root(None);
+        #[cfg(windows)]
         put(
             &self.parts.ipc,
             vec![ipc.serve(wire::PIPE_NAME), ipc.serve(legacy::PIPE_NAME)],
         );
+        #[cfg(target_os = "linux")]
+        {
+            let mut endpoint_dirs = vec![state_root.clone()];
+            if let Some(tools_dir) = self.paths.vrc_tools_dir(None) {
+                endpoint_dirs.push(tools_dir);
+            }
+            if let Some(proton_state) = &proton_state_root {
+                endpoint_dirs.push(proton_state.clone());
+            }
+            match ipc.serve_tcp(&endpoint_dirs) {
+                Ok(server) => {
+                    self.console.log_write(
+                        Component::Ipc,
+                        &format!("local TCP IPC listening on 127.0.0.1:{}", server.port()),
+                    );
+                    put(&self.parts.tcp_ipc, Arc::new(server));
+                }
+                Err(error) => {
+                    self.console.log_error(
+                        Component::Ipc,
+                        &format!("local TCP IPC could not start: {error}"),
+                    );
+                }
+            }
+        }
         mesh.start();
         phases.mark("ipc");
 
         self.raise_wininet(&state_root);
         phases.mark("wininet");
 
-        let ports = Arc::new(RelayPortManager::new(&state_root, self.console.clone()));
+        let mut ports_manager = RelayPortManager::new(&state_root, self.console.clone());
+        if let Some(proton_state) = &proton_state_root {
+            ports_manager = ports_manager.with_mirror(proton_state.clone());
+        }
+        let ports = Arc::new(ports_manager);
         put(&self.parts.ports, std::sync::Arc::clone(&ports));
         let activity = Arc::new(RelayActivity::new());
         let port_ready = ports.initialize();
@@ -203,10 +228,11 @@ impl App {
         );
         self.console
             .log_write(Component::Terminal, "Type help for commands.");
-        self.console.log_write(
-            Component::Terminal,
-            "to uninstall, run vrcresolver.Uninstaller.exe from this folder.",
-        );
+        #[cfg(windows)]
+        let uninstall_hint = "to uninstall, run vrcresolver.Uninstaller.exe from this folder.";
+        #[cfg(not(windows))]
+        let uninstall_hint = "to uninstall, run vrcresolver-uninstaller from this folder.";
+        self.console.log_write(Component::Terminal, uninstall_hint);
 
         dependencies.setup = Some(SetupProbe {
             pass: Box::new({
@@ -237,7 +263,10 @@ impl App {
             let patcher = Arc::clone(&patcher);
             move || patcher.wrapper_missing()
         }));
-        let vrchat_dir = self.paths.local_low().join("VRChat").join("VRChat");
+        let vrchat_dir = self
+            .paths
+            .vrc_data_dir(None)
+            .unwrap_or_else(|| self.paths.local_low().join("VRChat").join("VRChat"));
         let cancel = CancellationToken::new();
         let handle =
             VrcLogMonitor::new(dependencies, vrchat_dir).spawn(clock::system(), cancel.clone());
@@ -299,6 +328,13 @@ impl App {
                 "[startup] could not stage wrapper_hashes for wrapper: {error}"
             ));
         }
+        if let Some(proton_state) = &proton_state_root
+            && let Err(error) = stage_wrapper_hashes(&self.install_dir, proton_state)
+        {
+            self.log.line(&format!(
+                "[startup] could not stage wrapper_hashes for Proton wrapper: {error}"
+            ));
+        }
 
         phases.mark("background");
 
@@ -311,13 +347,14 @@ impl App {
             patcher,
         );
         let reports_prompter = self.reports_prompter(&settings);
+        #[cfg(windows)]
         self.start_terminal(
-            settings,
+            Arc::clone(&settings),
             Arc::clone(&stats),
             mesh.clone(),
             &state_root,
-            repair,
-            update_check,
+            Arc::clone(&repair),
+            Arc::clone(&update_check),
         );
         phases.mark("terminal");
 
@@ -396,7 +433,7 @@ impl App {
                             }),
                         },
                         activity,
-                        stats,
+                        stats: Arc::clone(&stats),
                         manifests,
                     },
                 )
@@ -428,16 +465,37 @@ impl App {
             }
             self.start_hosts_ticker(hosts);
             setup_state.finish(reported);
-            let closing = self.life.closing.clone();
-            runtime.spawn(async move {
-                reports_prompt::ask_and_announce(reports_prompter).await;
-                if !closing.is_cancelled() {
+            #[cfg(windows)]
+            {
+                let closing = self.life.closing.clone();
+                runtime.spawn(async move {
+                    reports_prompt::ask_and_announce(reports_prompter).await;
+                    if !closing.is_cancelled() {
+                        drop(update::start_background_check(
+                            include_prereleases,
+                            prompter,
+                        ));
+                    }
+                });
+            }
+            #[cfg(not(windows))]
+            {
+                runtime.block_on(reports_prompt::ask_and_announce(reports_prompter));
+                if !self.life.closing.is_cancelled() {
+                    self.start_terminal(
+                        settings,
+                        Arc::clone(&stats),
+                        mesh.clone(),
+                        &state_root,
+                        repair,
+                        update_check,
+                    );
                     drop(update::start_background_check(
                         include_prereleases,
                         prompter,
                     ));
                 }
-            });
+            }
         }
         phases.mark("relay");
         if self.build.development {
@@ -451,132 +509,5 @@ impl App {
         );
         self.life.shutdown("console-exit", false, None);
         0
-    }
-
-    fn log_relay_start(
-        &self,
-        mesh: &MeshClient,
-        relay: Option<&(RelayServer, &str)>,
-        hosts: &HostsManager,
-        previous: &str,
-    ) {
-        let node = mesh.current_node_host();
-        let node = if node.is_empty() {
-            crate::mesh::PROXY_HOST
-        } else {
-            &node
-        };
-        let hosts = match hosts.read_state() {
-            Ok(true) => "present",
-            Ok(false) => "missing",
-            Err(_) => "unknown",
-        };
-        self.console.log_write(
-            Component::Relay,
-            &crate::diagnostics::startup::line(&crate::diagnostics::startup::Environment {
-                version: &self.build.version,
-                os: &windows::os_description(),
-                server: node,
-                port: relay.map_or(0, |(server, _)| server.port()),
-                tls: relay.map_or("unavailable", |(_, scheme)| {
-                    if *scheme == "https" {
-                        "ready"
-                    } else {
-                        "not_in_use"
-                    }
-                }),
-                hosts,
-                vrchat: windows::list_processes().iter().any(|process| {
-                    windows::process_stem(&process.executable).eq_ignore_ascii_case("VRChat")
-                }),
-                previous,
-            }),
-        );
-    }
-
-    fn local_step(
-        &self,
-        state_root: &Path,
-        manifests: Arc<Manifests>,
-        is_relay_up: Arc<AtomicBool>,
-    ) -> Option<Arc<dyn Step>> {
-        let client = connect::platform_tls().and_then(|tls| local::client((*tls).clone()));
-        let client = match client {
-            Ok(client) => client,
-            Err(text) => {
-                self.log.line(&format!("[local] disabled: {text}"));
-                return None;
-            }
-        };
-        let root = state_root.to_path_buf();
-        let relay = Arc::new(move || {
-            if !is_relay_up.load(Ordering::SeqCst) {
-                return None;
-            }
-            let port = trust_gateway::read_relay_port(&root)?;
-            let scheme = trust_gateway::read_relay_scheme(&root);
-            Some(format!("{scheme}://{}:{port}", trust_gateway::GATEWAY_HOST))
-        });
-        Some(Arc::new(Local::new(
-            client,
-            Origin::youtube(),
-            manifests,
-            relay,
-        )))
-    }
-
-    pub(super) async fn start_relay(
-        &self,
-        ports: &RelayPortManager,
-        tls: ServerTls,
-        policy: Arc<std::sync::RwLock<vrcr_shared::first_party::FirstPartyPolicy>>,
-        shared: RelayShared,
-    ) -> Option<(RelayServer, &'static str)> {
-        let RelayShared {
-            recovery,
-            activity,
-            stats,
-            manifests,
-        } = shared;
-        let upstream: Result<Arc<dyn Upstream>, String> = connect::platform_tls()
-            .and_then(|tls| ReqwestUpstream::new((*tls).clone()))
-            .map(upstream::shared);
-        let hitch = Arc::new(HitchDetector::new());
-        let start = |port: u16, tls: ServerTls| {
-            let recovery = recovery.clone();
-            let upstream = upstream.clone();
-            let scheme = if tls.is_some() { "https" } else { "http" };
-            let config = RelayConfig {
-                port,
-                scheme: scheme.to_owned(),
-                timeout: None,
-                tls,
-                verbose: self.build.development,
-            };
-            let policy = std::sync::Arc::clone(&policy);
-            let activity = std::sync::Arc::clone(&activity);
-            let hitch = std::sync::Arc::clone(&hitch);
-            let stats = std::sync::Arc::clone(&stats);
-            let manifests = std::sync::Arc::clone(&manifests);
-            let console = self.console.clone();
-            let log = self.log.clone();
-            async move {
-                let upstream = upstream.map_err(io::Error::other)?;
-                let dependencies = RelayDependencies {
-                    recovery,
-                    upstream,
-                    policy,
-                    activity,
-                    hitch,
-                    stats,
-                    manifests,
-                    now: clock::system(),
-                    console,
-                    log,
-                };
-                RelayServer::start(config, dependencies).await
-            }
-        };
-        start_relay(ports, tls.is_some(), |_| tls.clone(), start, &self.console).await
     }
 }

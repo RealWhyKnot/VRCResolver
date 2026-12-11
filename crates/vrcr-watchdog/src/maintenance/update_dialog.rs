@@ -1,20 +1,29 @@
+#[cfg(windows)]
 use std::ptr::{self, null_mut};
 use std::sync::LazyLock;
 
 use regex_lite::Regex;
 use tokio_util::sync::CancellationToken;
-use vrcr_shared::console::{Component, Console};
+#[cfg(windows)]
+use vrcr_shared::console::Component;
+use vrcr_shared::console::Console;
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::{HWND, LPARAM, S_OK, WPARAM};
+#[cfg(windows)]
 use windows_sys::Win32::UI::Controls::{
     TASKDIALOG_BUTTON, TASKDIALOG_FLAGS, TASKDIALOGCONFIG, TASKDIALOGCONFIG_0, TD_INFORMATION_ICON,
     TDF_ALLOW_DIALOG_CANCELLATION, TDF_CALLBACK_TIMER, TDF_ENABLE_HYPERLINKS,
     TDF_EXPANDED_BY_DEFAULT, TDF_USE_COMMAND_LINKS, TDM_CLICK_BUTTON, TDN_BUTTON_CLICKED,
     TDN_CREATED, TDN_HYPERLINK_CLICKED, TDN_TIMER, TaskDialogIndirect,
 };
+#[cfg(windows)]
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
+#[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::{SW_SHOWNORMAL, SendMessageW};
+#[cfg(windows)]
 use windows_sys::core::HRESULT;
 
+#[cfg(windows)]
 use super::dialog_owner::{attach_to_console, detach};
 use super::update::{REPO, Release};
 use super::update_prompt::normalize_version;
@@ -30,8 +39,11 @@ pub const MAX_NOTES_LINES: usize = 10;
 pub const MAX_NOTES_CHARS: usize = 600;
 pub const ELLIPSIS: char = '\u{2026}';
 const MIN_PARTIAL_CHARS: usize = 20;
+#[cfg(windows)]
 const MAX_LINK_CHARS: usize = 2048;
+#[cfg(windows)]
 const SHELL_ERROR_LIMIT: usize = 32;
+#[cfg(windows)]
 pub const FLAGS: TASKDIALOG_FLAGS =
     TDF_USE_COMMAND_LINKS | TDF_ALLOW_DIALOG_CANCELLATION | TDF_ENABLE_HYPERLINKS;
 
@@ -230,6 +242,7 @@ fn footer_markup(url: &str) -> Option<String> {
     is_allowed_release_url(url).then(|| format!("<a href=\"{url}\">{NOTES_LINK_TEXT}</a>"))
 }
 
+#[cfg(windows)]
 pub fn dialog_flags(copy: &DialogCopy) -> TASKDIALOG_FLAGS {
     if copy.notes.is_some() {
         FLAGS | TDF_EXPANDED_BY_DEFAULT
@@ -282,15 +295,29 @@ pub fn decision_for(button: i32) -> UpdateDecision {
     }
 }
 
+#[cfg(not(windows))]
+pub fn ask(
+    release: &Release,
+    current: &str,
+    closing: &CancellationToken,
+    console: &Console,
+) -> UpdateDecision {
+    let _ = (release, current, closing, console);
+    UpdateDecision::Later
+}
+
+#[cfg(windows)]
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(Some(0)).collect()
 }
 
+#[cfg(windows)]
 struct CallbackContext<'a> {
     closing: &'a CancellationToken,
     console: &'a Console,
 }
 
+#[cfg(windows)]
 pub fn ask(
     release: &Release,
     current: &str,
@@ -373,6 +400,7 @@ pub fn ask(
     decision_for(button)
 }
 
+#[cfg(windows)]
 fn read_link(link: *const u16) -> Option<String> {
     if link.is_null() {
         return None;
@@ -389,6 +417,7 @@ fn read_link(link: *const u16) -> Option<String> {
     None
 }
 
+#[cfg(windows)]
 fn open_link(window: HWND, link: *const u16, console: &Console) {
     let Some(url) = read_link(link).filter(|url| is_allowed_release_url(url)) else {
         return;
@@ -414,6 +443,7 @@ fn open_link(window: HWND, link: *const u16, console: &Console) {
     }
 }
 
+#[cfg(windows)]
 unsafe extern "system" fn dialog_callback(
     window: HWND,
     notification: u32,

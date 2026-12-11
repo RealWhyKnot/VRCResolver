@@ -19,6 +19,7 @@ const VERSION: &str = match option_env!("VRCR_VERSION") {
     Some(value) => value,
     None => env!("CARGO_PKG_VERSION"),
 };
+#[cfg(windows)]
 const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
 const KEY_Y: u16 = 0x59;
 
@@ -48,10 +49,18 @@ fn agent(global: std::time::Duration) -> ureq::Agent {
 }
 
 fn drive_of(path: &Path) -> String {
-    path.components().next().map_or_else(
-        || "C:\\".to_owned(),
-        |component| format!("{}\\", component.as_os_str().to_string_lossy()),
-    )
+    #[cfg(windows)]
+    {
+        path.components().next().map_or_else(
+            || "C:\\".to_owned(),
+            |component| format!("{}\\", component.as_os_str().to_string_lossy()),
+        )
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        "/".to_owned()
+    }
 }
 
 fn mutex_free(name: &str) -> bool {
@@ -87,7 +96,19 @@ impl Host for RealHost {
     }
 
     fn file_version(&self, path: &Path) -> Option<String> {
-        wrapper_identity::version::query(path)?.file_version
+        #[cfg(windows)]
+        {
+            wrapper_identity::version::query(path)?.file_version
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = wrapper_identity::version::query(path);
+            let version_file = path.parent()?.join("data").join("version.txt");
+            let text = std::fs::read_to_string(version_file).ok()?;
+            let trimmed = text.trim();
+            let numeric = trimmed.split('-').next().unwrap_or(trimmed).trim();
+            (!numeric.is_empty()).then(|| numeric.to_owned())
+        }
     }
 
     fn include_prereleases(&self) -> bool {
@@ -201,7 +222,7 @@ impl Host for RealHost {
                                 "{}",
                                 echo.map(String::from).unwrap_or_default()
                             ));
-                            return key.vk == KEY_Y;
+                            return key.vk == KEY_Y || matches!(echo, Some('y' | 'Y'));
                         }
                         Ok(None) => {}
                         Err(_) => break,
@@ -250,8 +271,6 @@ impl Host for RealHost {
             use std::os::windows::process::CommandExt;
             command.creation_flags(CREATE_NEW_CONSOLE);
         }
-        #[cfg(not(windows))]
-        let _ = CREATE_NEW_CONSOLE;
         command
             .spawn()
             .map(drop)
@@ -279,7 +298,7 @@ fn main() {
         log.line(&format!("[updater] swept {swept} stale temp artifacts"));
     }
     let executable =
-        std::env::current_exe().unwrap_or_else(|_| PathBuf::from("vrcresolver.Updater.exe"));
+        std::env::current_exe().unwrap_or_else(|_| PathBuf::from(vrcr_updater::UPDATER_EXECUTABLE));
     let install_dir = executable
         .parent()
         .map_or_else(|| PathBuf::from("."), Path::to_path_buf);

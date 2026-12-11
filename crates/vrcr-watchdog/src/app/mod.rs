@@ -13,11 +13,11 @@ use crate::hosts;
 use crate::relay::ports::RelayPortManager;
 use crate::relay::tls;
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 mod run;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub use run::run;
-#[cfg(any(test, windows))]
+#[cfg(any(test, windows, target_os = "linux"))]
 mod setup;
 
 pub const COMPONENT: &str = "watchdog";

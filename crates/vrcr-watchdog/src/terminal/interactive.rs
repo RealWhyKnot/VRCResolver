@@ -258,7 +258,7 @@ struct StopSignal {
 }
 
 impl StopSignal {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     fn is_set(&self) -> bool {
         *self
             .stopped
@@ -382,7 +382,7 @@ impl Drop for Terminal {
 }
 
 fn input_loop(core: &Core, signal: &StopSignal) {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     {
         let Some(reader) = vrcr_shared::windows::KeyReader::open() else {
             return;
@@ -401,7 +401,7 @@ fn input_loop(core: &Core, signal: &StopSignal) {
             }
         }
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = (core, signal);
     }
@@ -423,11 +423,11 @@ fn render_loop(core: &Core, signal: &StopSignal) {
 }
 
 fn key_input_available() -> bool {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     {
         vrcr_shared::windows::KeyReader::open().is_some()
     }
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         false
     }

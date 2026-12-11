@@ -8,11 +8,20 @@ pub mod temporary;
 
 pub use vrcr_shared::install_manifest::MANIFEST_RELATIVE_PATH;
 
+#[cfg(windows)]
 pub const WATCHDOG_EXECUTABLE: &str = "vrcresolver.exe";
+#[cfg(not(windows))]
+pub const WATCHDOG_EXECUTABLE: &str = "vrcresolver";
 pub const LEGACY_WATCHDOG_EXECUTABLE: &str = "WKVRCProxy.exe";
 pub const WATCHDOG_PROCESSES: [&str; 2] = ["vrcresolver", "WKVRCProxy"];
+#[cfg(windows)]
 pub const UPDATER_EXECUTABLE: &str = "vrcresolver.Updater.exe";
+#[cfg(not(windows))]
+pub const UPDATER_EXECUTABLE: &str = "vrcresolver-updater";
+#[cfg(windows)]
 pub const STAGED_UPDATER_EXECUTABLE: &str = "vrcresolver.Updater.next.exe";
+#[cfg(not(windows))]
+pub const STAGED_UPDATER_EXECUTABLE: &str = "vrcresolver-updater.next";
 pub const ASSUME_YES_SUFFIX: &str = "UPDATE_REQUESTED";
 pub const PROMPT_TIMEOUT: Duration = Duration::from_secs(15);
 pub const FETCH_TIMEOUT: Duration = Duration::from_secs(30);

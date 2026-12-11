@@ -4,12 +4,14 @@ use std::time::Duration;
 use vrcr_shared::install_manifest::MANIFEST_RELATIVE_PATH;
 use vrcr_shared::tools::RestoreOutcome;
 use vrcr_shared::windows::Elevated;
-use vrcr_shared::{hosts, relay_tls};
+use vrcr_shared::{hosts, relay_tls, wire};
 
 use crate::{
     CloseReport, HOSTS_TIMEOUT, TLS_TIMEOUT, WATCHDOG_EXECUTABLE, close_watchdogs, comparable,
-    install_files, install_subdirs, rmdir_log_name, self_delete_arguments,
+    install_files, install_subdirs,
 };
+#[cfg(not(unix))]
+use crate::{rmdir_log_name, self_delete_arguments};
 
 pub const EXIT_OK: i32 = 0;
 pub const EXIT_ERRORS: i32 = 2;
@@ -78,6 +80,7 @@ pub fn restore_ytdlp(host: &dyn Host, tools: Option<&Path>) -> Result<(), String
         return Ok(());
     };
     host.sweep_tools(tools);
+    wire::remove_tcp_endpoint(&tools.join(wire::IPC_TCP_FILE));
     let (outcome, detail) = host.restore_tools(tools);
     host.sweep_tools(tools);
     match outcome {
@@ -237,15 +240,25 @@ pub fn schedule_self_delete(
     install_dir: &Path,
     executable: &Path,
 ) -> Result<(), String> {
-    let temporary_directory = host.temporary_directory();
-    let log = temporary_directory.join(rmdir_log_name(&host.utc_stamp()));
-    let arguments = self_delete_arguments(install_dir, executable, &log)?;
-    host.spawn_hidden_command(&arguments, &temporary_directory)?;
-    host.say(&format!(
-        "[uninstall] schedule-self-delete cmd-log={}",
-        log.display()
-    ));
-    Ok(())
+    #[cfg(unix)]
+    {
+        let _ = host.remove_file(executable)?;
+        let _ = host.remove_empty_dir(install_dir);
+        host.say("[uninstall] schedule-self-delete removed executable directly");
+        Ok(())
+    }
+    #[cfg(not(unix))]
+    {
+        let temporary_directory = host.temporary_directory();
+        let log = temporary_directory.join(rmdir_log_name(&host.utc_stamp()));
+        let arguments = self_delete_arguments(install_dir, executable, &log)?;
+        host.spawn_hidden_command(&arguments, &temporary_directory)?;
+        host.say(&format!(
+            "[uninstall] schedule-self-delete cmd-log={}",
+            log.display()
+        ));
+        Ok(())
+    }
 }
 
 pub fn run(host: &dyn Host, executable: &Path, roots: &[PathBuf]) -> i32 {

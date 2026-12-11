@@ -43,9 +43,59 @@ fn ends_with_ignore_case(name: &str, suffix: &str) -> bool {
         && name[name.len() - suffix.len()..].eq_ignore_ascii_case(suffix)
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Platform {
+    Windows,
+    Linux,
+}
+
+impl Platform {
+    pub fn current() -> Platform {
+        #[cfg(target_os = "linux")]
+        {
+            Platform::Linux
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            Platform::Windows
+        }
+    }
+
+    fn matches_zip(self, name: &str) -> bool {
+        if !ends_with_ignore_case(name, ".zip") {
+            return false;
+        }
+        let lower = name.to_ascii_lowercase();
+        match self {
+            Platform::Linux => lower.contains("-linux-x86_64-"),
+            Platform::Windows => !lower.contains("-linux-"),
+        }
+    }
+
+    fn matches_integrity(self, name: &str) -> bool {
+        if !ends_with_ignore_case(name, ".integrity.tsv") {
+            return false;
+        }
+        let lower = name.to_ascii_lowercase();
+        match self {
+            Platform::Linux => lower.contains("-linux-x86_64-"),
+            Platform::Windows => !lower.contains("-linux-"),
+        }
+    }
+}
+
 pub fn select_release(
     doc: &Value,
     include_prereleases: bool,
+    log: &mut dyn FnMut(String),
+) -> Result<LatestRelease, String> {
+    select_release_for(doc, include_prereleases, Platform::current(), log)
+}
+
+pub fn select_release_for(
+    doc: &Value,
+    include_prereleases: bool,
+    platform: Platform,
     log: &mut dyn FnMut(String),
 ) -> Result<LatestRelease, String> {
     let entry = if include_prereleases {
@@ -58,6 +108,7 @@ pub fn select_release(
 
     let mut zip: Option<(String, String, Option<String>)> = None;
     let mut integrity_url = None;
+    let mut fallback_integrity_url = None;
     for asset in entry
         .get("assets")
         .and_then(Value::as_array)
@@ -65,7 +116,7 @@ pub fn select_release(
     {
         let name = text(asset, "name");
         let url = text(asset, "browser_download_url");
-        if ends_with_ignore_case(&name, ".zip") {
+        if platform.matches_zip(&name) {
             log(format!("[updater] selected asset: {name} url={url}"));
             let digest = asset
                 .get("digest")
@@ -74,23 +125,27 @@ pub fn select_release(
             zip = Some((url, name, digest));
             continue;
         }
-        if ends_with_ignore_case(&name, ".integrity.tsv") {
+        if platform.matches_integrity(&name) {
             log(format!(
                 "[updater] selected integrity asset: {name} url={url}"
             ));
             integrity_url = Some(url);
+        } else if ends_with_ignore_case(&name, ".integrity.tsv") && fallback_integrity_url.is_none()
+        {
+            fallback_integrity_url = Some(url);
         }
     }
     let Some((zip_url, zip_name, zip_digest)) = zip.filter(|(url, _, _)| !url.is_empty()) else {
         return Err("No .zip asset on latest release.".to_owned());
     };
+    let chosen_integrity = integrity_url.or(fallback_integrity_url);
     Ok(LatestRelease {
         version,
         tag,
         zip_url,
         zip_name,
         zip_digest,
-        integrity_url: integrity_url.filter(|url| !url.trim().is_empty()),
+        integrity_url: chosen_integrity.filter(|url| !url.trim().is_empty()),
         body: text(entry, "body"),
     })
 }

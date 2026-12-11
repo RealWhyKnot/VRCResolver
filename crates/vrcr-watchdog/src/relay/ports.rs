@@ -12,6 +12,7 @@ pub const SCHEME_FILE: &str = "relay_scheme.txt";
 
 pub struct RelayPortManager {
     state_root: PathBuf,
+    mirror_root: Option<PathBuf>,
     current: AtomicU16,
     console: Console,
 }
@@ -20,9 +21,17 @@ impl RelayPortManager {
     pub fn new(state_root: &Path, console: Console) -> RelayPortManager {
         RelayPortManager {
             state_root: state_root.to_path_buf(),
+            mirror_root: None,
             current: AtomicU16::new(0),
             console,
         }
+    }
+
+    pub fn with_mirror(mut self, mirror_root: PathBuf) -> Self {
+        if mirror_root != self.state_root {
+            self.mirror_root = Some(mirror_root);
+        }
+        self
     }
 
     pub fn current_port(&self) -> u16 {
@@ -91,7 +100,9 @@ impl RelayPortManager {
     }
 
     pub fn republish(&self, scheme: &str) {
-        self.write_atomic(PORT_FILE, &self.current_port().to_string());
+        let port_text = self.current_port().to_string();
+        self.write_atomic(PORT_FILE, &port_text);
+        self.mirror_atomic(PORT_FILE, &port_text);
         self.write_scheme_file(scheme);
     }
 
@@ -102,17 +113,24 @@ impl RelayPortManager {
             "http".to_owned()
         };
         self.write_atomic(SCHEME_FILE, &scheme);
+        self.mirror_atomic(SCHEME_FILE, &scheme);
     }
 
     pub fn delete_port_file(&self) {
         let _ = fs::remove_file(self.state_root.join(PORT_FILE));
         let _ = fs::remove_file(self.state_root.join(SCHEME_FILE));
+        if let Some(mirror) = &self.mirror_root {
+            let _ = fs::remove_file(mirror.join(PORT_FILE));
+            let _ = fs::remove_file(mirror.join(SCHEME_FILE));
+        }
     }
 
     fn publish(&self, port: u16) {
         self.current.store(port, Ordering::SeqCst);
-        self.write_atomic(PORT_FILE, &port.to_string());
-        self.write_atomic(LAST_PORT_FILE, &port.to_string());
+        let port_text = port.to_string();
+        self.write_atomic(PORT_FILE, &port_text);
+        self.mirror_atomic(PORT_FILE, &port_text);
+        self.write_atomic(LAST_PORT_FILE, &port_text);
     }
 
     fn read_previous_port(&self) -> Option<u16> {
@@ -124,10 +142,22 @@ impl RelayPortManager {
     }
 
     fn write_atomic(&self, name: &str, content: &str) {
-        let path = self.state_root.join(name);
-        let temporary_directory = self.state_root.join(format!("{name}.tmp"));
-        let result = fs::write(&temporary_directory, content)
-            .and_then(|()| fs::rename(&temporary_directory, &path));
+        self.write_atomic_to(&self.state_root, name, content);
+    }
+
+    fn mirror_atomic(&self, name: &str, content: &str) {
+        let Some(mirror) = &self.mirror_root else {
+            return;
+        };
+        let _ = fs::create_dir_all(mirror);
+        self.write_atomic_to(mirror, name, content);
+    }
+
+    fn write_atomic_to(&self, root: &Path, name: &str, content: &str) {
+        let path = root.join(name);
+        let temporary_path = root.join(format!("{name}.tmp"));
+        let result =
+            fs::write(&temporary_path, content).and_then(|()| fs::rename(&temporary_path, &path));
         if let Err(error) = result {
             self.console.log_warn(
                 Component::Relay,

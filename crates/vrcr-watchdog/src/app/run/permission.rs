@@ -1,30 +1,84 @@
+#[cfg(windows)]
 use std::cell::Cell;
+#[cfg(windows)]
 use std::io;
+#[cfg(windows)]
 use std::ptr::{self, null_mut};
 
 use tokio_util::sync::CancellationToken;
-use vrcr_shared::console::{Component, Console};
+#[cfg(windows)]
+use vrcr_shared::console::Component;
+use vrcr_shared::console::Console;
+#[cfg(windows)]
 use windows_sys::Win32::Foundation::{HWND, LPARAM, S_OK, WPARAM};
+#[cfg(windows)]
 use windows_sys::Win32::UI::Controls::{
     TASKDIALOGCONFIG, TDCBF_NO_BUTTON, TDCBF_YES_BUTTON, TDF_ALLOW_DIALOG_CANCELLATION,
     TDF_CALLBACK_TIMER, TDM_CLICK_BUTTON, TDN_CREATED, TDN_TIMER, TaskDialogIndirect,
 };
+#[cfg(windows)]
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     HWND_TOPMOST, IDNO, IDYES, SWP_NOMOVE, SWP_NOSIZE, SendMessageW, SetWindowPos,
 };
+#[cfg(windows)]
 use windows_sys::core::HRESULT;
 
 use super::setup::{Changes, Decision};
 
+#[cfg(windows)]
 const TIMEOUT_MS: u32 = 60_000;
+#[cfg(windows)]
 const TITLE: &str = "VRCResolver needs your permission";
 
+#[cfg(windows)]
 struct DialogState<'a> {
     closing: &'a CancellationToken,
     console: &'a Console,
     stopped: Cell<Option<Decision>>,
 }
 
+#[cfg(not(windows))]
+pub(super) fn ask(changes: Changes, closing: &CancellationToken, console: &Console) -> Decision {
+    use std::io::{self, IsTerminal as _, Write as _};
+
+    let _ = console;
+    if closing.is_cancelled() {
+        return Decision::Closed;
+    }
+    if !io::stdin().is_terminal() {
+        return Decision::No;
+    }
+    let change = match changes {
+        Changes::Hosts => "add 127.0.0.1 localhost.youtube.com to /etc/hosts",
+        Changes::Certificate => "trust a local HTTPS certificate on this PC",
+        Changes::Both => {
+            "add 127.0.0.1 localhost.youtube.com to /etc/hosts and trust a local HTTPS certificate"
+        }
+    };
+    let mut stdout = io::stdout();
+    let _ = writeln!(stdout, "\nVRCResolver needs permission to {change}.");
+    let _ = writeln!(
+        stdout,
+        "This only affects videos in public VRChat worlds. It's safe to choose No."
+    );
+    let _ = write!(stdout, "Continue? [Y/n]: ");
+    let _ = stdout.flush();
+    let mut line = String::new();
+    if io::stdin().read_line(&mut line).is_err() || closing.is_cancelled() {
+        return Decision::Closed;
+    }
+    let trimmed = line.trim();
+    if trimmed.is_empty()
+        || trimmed.eq_ignore_ascii_case("y")
+        || trimmed.eq_ignore_ascii_case("yes")
+    {
+        Decision::Yes
+    } else {
+        Decision::No
+    }
+}
+
+#[cfg(windows)]
 pub(super) fn ask(changes: Changes, closing: &CancellationToken, console: &Console) -> Decision {
     if closing.is_cancelled() {
         return Decision::Closed;
@@ -84,6 +138,7 @@ pub(super) fn ask(changes: Changes, closing: &CancellationToken, console: &Conso
     }
 }
 
+#[cfg(windows)]
 unsafe extern "system" fn dialog_callback(
     window: HWND,
     notification: u32,

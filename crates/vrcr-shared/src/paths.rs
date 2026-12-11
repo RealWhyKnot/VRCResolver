@@ -7,11 +7,15 @@ use crate::legacy;
 pub const PRODUCT_DIR: &str = "vrcresolver";
 pub const RENAME_MARKER: &str = ".migrated-from-wkvrcproxy";
 pub const LOCALAPP_MARKER: &str = ".migrated-from-localapp";
+pub const VRC_TOOLS_DIR_ENV: &str = "VRCRESOLVER_VRC_TOOLS_DIR";
+pub const VRCHAT_STEAM_APP_ID: &str = "438100";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppPaths {
     local_app_data: PathBuf,
     program_data: PathBuf,
+    linux_state_root: Option<PathBuf>,
+    linux_home: Option<PathBuf>,
 }
 
 impl AppPaths {
@@ -19,14 +23,40 @@ impl AppPaths {
         Self {
             local_app_data: local_app_data.into(),
             program_data: program_data.into(),
+            linux_state_root: None,
+            linux_home: None,
+        }
+    }
+
+    pub fn for_linux(state_root: impl Into<PathBuf>, home: impl Into<PathBuf>) -> Self {
+        let state = state_root.into();
+        let program_data = state.join("system");
+        Self {
+            local_app_data: PathBuf::new(),
+            program_data,
+            linux_state_root: Some(state),
+            linux_home: Some(home.into()),
         }
     }
 
     pub fn from_env() -> Self {
-        let get = |key: &str| std::env::var_os(key).map(PathBuf::from).unwrap_or_default();
-        let program_data = std::env::var_os("ProgramData")
-            .map_or_else(|| PathBuf::from(r"C:\ProgramData"), PathBuf::from);
-        Self::new(get("LOCALAPPDATA"), program_data)
+        #[cfg(target_os = "linux")]
+        {
+            let home = std::env::var_os("HOME")
+                .filter(|value| !value.is_empty())
+                .map_or_else(|| PathBuf::from("/tmp"), PathBuf::from);
+            let data_home = std::env::var_os("XDG_DATA_HOME")
+                .filter(|value| !value.is_empty())
+                .map_or_else(|| home.join(".local").join("share"), PathBuf::from);
+            Self::for_linux(data_home.join(PRODUCT_DIR), home)
+        }
+        #[cfg(not(target_os = "linux"))]
+        {
+            let get = |key: &str| std::env::var_os(key).map(PathBuf::from).unwrap_or_default();
+            let program_data = std::env::var_os("ProgramData")
+                .map_or_else(|| PathBuf::from(r"C:\ProgramData"), PathBuf::from);
+            Self::new(get("LOCALAPPDATA"), program_data)
+        }
     }
 
     pub fn local_app_data(&self) -> &Path {
@@ -45,6 +75,9 @@ impl AppPaths {
     }
 
     pub fn state_root(&self) -> PathBuf {
+        if let Some(root) = &self.linux_state_root {
+            return root.clone();
+        }
         self.local_low().join(PRODUCT_DIR)
     }
 
@@ -57,12 +90,33 @@ impl AppPaths {
     }
 
     pub fn program_data_root(&self) -> PathBuf {
+        if self.linux_state_root.is_some() {
+            return self.program_data.clone();
+        }
         self.program_data.join(PRODUCT_DIR)
     }
 
+    pub fn vrc_data_dir(&self, custom_tools: Option<&Path>) -> Option<PathBuf> {
+        if let Some(tools) = explicit_tools_dir(custom_tools) {
+            return tools.parent().map(Path::to_path_buf);
+        }
+        if let Some(home) = &self.linux_home {
+            return discover_proton_vrchat_dir(&default_steam_roots(home));
+        }
+        if self.local_app_data.as_os_str().is_empty() {
+            return None;
+        }
+        Some(self.local_low().join("VRChat").join("VRChat"))
+    }
+
     pub fn vrc_tools_dir(&self, custom: Option<&Path>) -> Option<PathBuf> {
-        if let Some(path) = custom.filter(|path| !path.as_os_str().is_empty() && path.is_dir()) {
-            return Some(path.to_path_buf());
+        if let Some(tools) = explicit_tools_dir(custom) {
+            return Some(tools);
+        }
+        if let Some(home) = &self.linux_home {
+            return discover_proton_vrchat_dir(&default_steam_roots(home))
+                .map(|dir| dir.join("Tools"))
+                .filter(|dir| dir.is_dir());
         }
         let tools = PathBuf::from(format!("{}Low", self.local_app_data.to_string_lossy()))
             .join("VRChat")
@@ -71,7 +125,26 @@ impl AppPaths {
         tools.is_dir().then_some(tools)
     }
 
+    pub fn proton_state_root(&self, custom_tools: Option<&Path>) -> Option<PathBuf> {
+        self.linux_home.as_ref()?;
+        let vrchat_dir = self.vrc_data_dir(custom_tools)?;
+        let vrchat_parent = vrchat_dir.parent()?;
+        let is_vrchat_layout = vrchat_dir
+            .file_name()
+            .is_some_and(|name| name.eq_ignore_ascii_case("VRChat"))
+            && vrchat_parent
+                .file_name()
+                .is_some_and(|name| name.eq_ignore_ascii_case("VRChat"));
+        if !is_vrchat_layout {
+            return None;
+        }
+        Some(vrchat_parent.parent()?.join(PRODUCT_DIR))
+    }
+
     pub fn migrate_from_legacy_product(&self, log: &mut dyn FnMut(String)) {
+        if self.linux_state_root.is_some() {
+            return;
+        }
         let new_root = self.state_root();
         if let Err(error) = self.migrate_user_state(&new_root, log) {
             log(format!("[migrate] rename migration failed: {error}"));
@@ -256,4 +329,138 @@ fn try_migrate_local_app_state(
         ));
     }
     Ok(())
+}
+
+fn explicit_tools_dir(custom: Option<&Path>) -> Option<PathBuf> {
+    if let Some(path) = custom.filter(|path| !path.as_os_str().is_empty() && path.is_dir()) {
+        return Some(path.to_path_buf());
+    }
+    std::env::var_os(VRC_TOOLS_DIR_ENV)
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+        .filter(|path| path.is_dir())
+}
+
+pub fn default_steam_roots(home: &Path) -> Vec<PathBuf> {
+    vec![
+        home.join(".local").join("share").join("Steam"),
+        home.join(".steam").join("steam"),
+        home.join(".steam").join("root"),
+        home.join(".var")
+            .join("app")
+            .join("com.valvesoftware.Steam")
+            .join(".local")
+            .join("share")
+            .join("Steam"),
+        home.join("snap")
+            .join("steam")
+            .join("common")
+            .join(".local")
+            .join("share")
+            .join("Steam"),
+    ]
+}
+
+pub fn parse_steam_library_paths(vdf_text: &str) -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    for raw_line in vdf_text.lines() {
+        let mut cursor = raw_line.trim();
+        if cursor.is_empty() || cursor.starts_with("//") {
+            continue;
+        }
+        let mut tokens = Vec::new();
+        while !cursor.is_empty() {
+            if cursor.starts_with("//") {
+                break;
+            }
+            if cursor.starts_with('"') {
+                let Some((token, rest)) = take_vdf_quoted(cursor) else {
+                    break;
+                };
+                tokens.push(token);
+                cursor = rest.trim_start();
+            } else {
+                let next = cursor.find('"').map_or("", |position| &cursor[position..]);
+                cursor = next;
+            }
+        }
+        let mut index = 0;
+        while index + 1 < tokens.len() {
+            if tokens[index].eq_ignore_ascii_case("path") && !tokens[index + 1].is_empty() {
+                let candidate = PathBuf::from(&tokens[index + 1]);
+                if !paths.iter().any(|existing| existing == &candidate) {
+                    paths.push(candidate);
+                }
+                index += 2;
+            } else {
+                index += 1;
+            }
+        }
+    }
+    paths
+}
+
+fn take_vdf_quoted(input: &str) -> Option<(String, &str)> {
+    let after_open = input.strip_prefix('"')?;
+    let mut output = String::new();
+    let mut escaped = false;
+    for (index, character) in after_open.char_indices() {
+        if escaped {
+            output.push(character);
+            escaped = false;
+            continue;
+        }
+        if character == '\\' {
+            escaped = true;
+            continue;
+        }
+        if character == '"' {
+            return Some((output, &after_open[index + 1..]));
+        }
+        output.push(character);
+    }
+    None
+}
+
+pub fn proton_vrchat_dir(library_root: &Path) -> PathBuf {
+    library_root
+        .join("steamapps")
+        .join("compatdata")
+        .join(VRCHAT_STEAM_APP_ID)
+        .join("pfx")
+        .join("drive_c")
+        .join("users")
+        .join("steamuser")
+        .join("AppData")
+        .join("LocalLow")
+        .join("VRChat")
+        .join("VRChat")
+}
+
+pub fn discover_proton_vrchat_dir(steam_roots: &[PathBuf]) -> Option<PathBuf> {
+    let mut libraries = Vec::new();
+    for root in steam_roots {
+        if !root.as_os_str().is_empty() && !libraries.iter().any(|existing| existing == root) {
+            libraries.push(root.clone());
+        }
+        let vdf = root.join("steamapps").join("libraryfolders.vdf");
+        if let Ok(text) = fs::read_to_string(&vdf) {
+            for extra in parse_steam_library_paths(&text) {
+                if !libraries.iter().any(|existing| existing == &extra) {
+                    libraries.push(extra);
+                }
+            }
+        }
+    }
+    let mut fallback = None;
+    for library in libraries {
+        let vrchat = proton_vrchat_dir(&library);
+        if vrchat.join("Tools").is_dir() {
+            return Some(vrchat);
+        }
+        if fallback.is_none() && vrchat.is_dir() {
+            fallback = Some(vrchat);
+        }
+    }
+    fallback
 }

@@ -24,9 +24,16 @@ pub use vrcr_shared::release::{ANY_RELEASES_URL, REPO, STABLE_LATEST_URL, Versio
 
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(8);
 pub const UPDATE_REQUESTED_ENV: &str = "VRCRESOLVER_UPDATE_REQUESTED";
+#[cfg(windows)]
 pub const UPDATER_EXECUTABLE: &str = "vrcresolver.Updater.exe";
+#[cfg(not(windows))]
+pub const UPDATER_EXECUTABLE: &str = "vrcresolver-updater";
+#[cfg(windows)]
 pub const STAGED_UPDATER_PAIRS: [(&str, &str); 1] =
     [("vrcresolver.Updater.next.exe", UPDATER_EXECUTABLE)];
+#[cfg(not(windows))]
+pub const STAGED_UPDATER_PAIRS: [(&str, &str); 1] =
+    [("vrcresolver-updater.next", UPDATER_EXECUTABLE)];
 const MOVE_RETRIES: u32 = 3;
 const MOVE_RETRY_DELAY: Duration = Duration::from_millis(200);
 

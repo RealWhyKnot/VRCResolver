@@ -427,6 +427,10 @@ impl<M: Mesh> Ipc<M> {
         }
     }
 
+    pub(super) fn console_log_warn(&self, component: Component, message: &str) {
+        self.console.log_warn(component, message);
+    }
+
     #[cfg(windows)]
     pub fn serve(self: &Arc<Self>, pipe_name: &str) -> tokio::task::JoinHandle<()> {
         let me = std::sync::Arc::clone(self);
@@ -507,8 +511,7 @@ impl<M: Mesh> Ipc<M> {
     }
 }
 
-#[cfg(windows)]
-fn should_warn_at_capacity(last_warning: &mut Option<Instant>, now: Instant) -> bool {
+pub(super) fn should_warn_at_capacity(last_warning: &mut Option<Instant>, now: Instant) -> bool {
     if last_warning
         .is_some_and(|last| now.saturating_duration_since(last) < Duration::from_secs(60))
     {
@@ -518,7 +521,7 @@ fn should_warn_at_capacity(last_warning: &mut Option<Instant>, now: Instant) -> 
     true
 }
 
-#[cfg(all(test, windows))]
+#[cfg(test)]
 mod tests {
     use super::*;
 

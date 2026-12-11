@@ -2,6 +2,7 @@ pub mod framing;
 #[cfg(windows)]
 pub mod pipe;
 pub mod server;
+pub mod tcp;
 
 use std::future::Future;
 use tokio::time::Instant;
@@ -9,6 +10,7 @@ use tokio::time::Instant;
 use vrcr_shared::wire::ResolveRequest;
 
 pub use server::{Ipc, IpcBuilder};
+pub use tcp::TcpIpcServer;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MeshResult {
