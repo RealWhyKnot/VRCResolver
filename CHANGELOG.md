@@ -11,6 +11,10 @@ Release entries are listed newest first. This changelog starts with the first pu
 
 ## Unreleased
 
+### Added
+
+- Add Linux and Proton runtime support (668ec17)
+
 ### Changed
 
 - **deps:** Bump windows-sys from 0.61.2 to 0.101.0 (#91) (74e4e86)
