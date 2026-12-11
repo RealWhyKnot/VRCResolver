@@ -154,7 +154,7 @@ pub fn validate_for_trust(der: &[u8], now: SystemTime) -> Result<CertFacts, Stri
 }
 
 pub fn server_config(material: &CertMaterial) -> Result<Arc<rustls::ServerConfig>, String> {
-    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let mut config = rustls::ServerConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()
         .map_err(|error| format!("select TLS protocol versions: {error}"))?
