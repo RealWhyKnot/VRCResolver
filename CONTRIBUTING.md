@@ -4,7 +4,7 @@ VRCResolver is built for my own use first and I maintain it solo. I'm picky abou
 
 If you'd like to help maintain the project over time, or you have a substantial change in mind, open an issue or reach out first. I'm happy to talk through the approach and agree on code style and commit conventions before you spend time writing code.
 
-The project is alpha and behavior changes faster than the docs do. If they disagree, go by the code. Please follow the [code of conduct](CODE_OF_CONDUCT.md).
+Behavior can change faster than the docs do; if they disagree, go by the code. Please follow the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## Bugs and questions
 
@@ -12,7 +12,7 @@ If you hit a bug or have a question, open an issue and paste the console output 
 
 ## Building and checks
 
-You need Windows 10 or 11 x64, a stable Rust toolchain from rustup with the Visual Studio C++ build tools for the MSVC linker, PowerShell 5.1 or newer, and Git.
+On Windows you need Windows 10 or 11 x64, a stable Rust toolchain from rustup with the Visual Studio C++ build tools for the MSVC linker, PowerShell 5.1 or newer, and Git. On Linux x64 you need stable Rust, Python 3, and Git (`python3 build_linux.py --skip-zip`).
 
 ```powershell
 git clone https://github.com/RealWhyKnot/VRCResolver.git
