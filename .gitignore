@@ -1,6 +1,7 @@
 .old/
 todo/
 dist/
+dist-linux/
 release/
 logs/
 build/

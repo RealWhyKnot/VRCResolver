@@ -23,6 +23,9 @@ jobs:
     name: Build and publish release
     runs-on: windows-latest
     timeout-minutes: 30
+    outputs:
+      tag: ${{ steps.release_tag.outputs.tag }}
+      zip_name: ${{ steps.zip.outputs.name }}
 
     steps:
       - name: Checkout
@@ -484,3 +487,70 @@ jobs:
             exit 1
           fi
           echo "Changelog promotion commit: $new_oid (verified)"
+
+  release-linux:
+    name: Build and attach Linux release
+    needs: [release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release.outputs.tag }}
+
+      - name: Toolchain
+        uses: RealWhyKnot/workflows/setup-rust@v1
+        with:
+          cache: 'false'
+
+      - name: Extract Windows yt-dlp wrapper from published release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ needs.release.outputs.tag }}
+          WIN_ZIP_NAME: ${{ needs.release.outputs.zip_name }}
+        run: |
+          mkdir -p "${RUNNER_TEMP}/win-release"
+          gh release download "${TAG_NAME}" --pattern "${WIN_ZIP_NAME}" --dir "${RUNNER_TEMP}/win-release"
+          python3 - "${RUNNER_TEMP}/win-release/${WIN_ZIP_NAME}" "${RUNNER_TEMP}/yt-dlp.exe" <<'PY'
+          import sys
+          import zipfile
+
+          zip_path, output_path = sys.argv[1], sys.argv[2]
+          with zipfile.ZipFile(zip_path) as archive:
+              matches = [name for name in archive.namelist() if name.lower().endswith("tools/yt-dlp.exe")]
+              if not matches:
+                  raise SystemExit("tools/yt-dlp.exe missing from Windows release zip")
+              with open(output_path, "wb") as handle:
+                  handle.write(archive.read(matches[0]))
+          PY
+
+      - name: Build Linux distribution
+        env:
+          TAG_NAME: ${{ needs.release.outputs.tag }}
+        run: |
+          version="${TAG_NAME#v}"
+          python3 ./build_linux.py --version "${version}" --package --ytdlp-exe "${RUNNER_TEMP}/yt-dlp.exe"
+
+      - name: Upload Linux release assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ needs.release.outputs.tag }}
+        run: |
+          version="${TAG_NAME#v}"
+          zip_path="dist-linux/vrcresolver-linux-x86_64-v${version}.zip"
+          manifest_path="dist-linux/vrcresolver-linux-x86_64-v${version}.manifest.tsv"
+          sha_path="${zip_path}.sha256"
+          integrity_path="dist-linux/vrcresolver-linux-x86_64-v${version}.integrity.tsv"
+          zip_name="$(basename "${zip_path}")"
+          zip_hash="$(sha256sum "${zip_path}" | awk '{print toupper($1)}')"
+          zip_size="$(stat -c%s "${zip_path}")"
+          printf '%s  %s\n' "${zip_hash,,}" "${zip_name}" >"${sha_path}"
+          {
+            printf '%s\t%s\t%s\n' "${zip_hash}" "${zip_size}" "${zip_name}"
+            cat "${manifest_path}"
+          } >"${integrity_path}"
+          gh release upload "${TAG_NAME}" "${zip_path}" "${integrity_path}" "${sha_path}" --clobber

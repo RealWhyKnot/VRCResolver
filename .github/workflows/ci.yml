@@ -78,3 +78,28 @@ jobs:
       - name: Release build
         shell: pwsh
         run: ./build.ps1 -SkipZip
+
+  test-linux:
+    name: cargo build + test (linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Toolchain
+        uses: RealWhyKnot/workflows/setup-rust@v1
+        with:
+          components: rustfmt, clippy
+
+      - name: Lint and format check
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Test
+        run: cargo test --workspace --locked
+
+      - name: Release build
+        run: python3 ./build_linux.py --skip-zip
