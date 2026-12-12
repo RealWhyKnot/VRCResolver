@@ -1,6 +1,6 @@
 use std::io;
 use std::net::SocketAddr;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use rustls::ClientConfig;
@@ -15,11 +15,22 @@ use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
 use tokio_tungstenite::tungstenite::protocol::{Role, WebSocketConfig};
 use url::{Host, Url};
 
-use vrcr_shared::wire::SUBPROTOCOL_V3;
+use vrcr_shared::wire::{
+    HEADER_ACCEPT_FORMATS, HEADER_CLIENT_ID, HEADER_CLIENT_KIND, HEADER_WELCOME_HASH,
+    SUBPROTOCOL_V3, SUBPROTOCOL_V4_NATIVE, format as wire_format,
+};
+
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct UpgradeHeaders {
+    pub client_id: Option<String>,
+    pub welcome_hash: Option<String>,
+}
 
 pub const MAX_MESSAGE_BYTES: usize = 4 * 1024 * 1024;
 const MAX_RESPONSE_HEAD_BYTES: usize = 16 * 1024;
+#[cfg(test)]
 const PER_ADDRESS_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
+const HAPPY_EYEBALLS_DELAY: Duration = Duration::from_millis(250);
 
 pub trait Io: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<T: AsyncRead + AsyncWrite + Unpin + Send> Io for T {}
@@ -94,7 +105,12 @@ pub struct Opened {
     pub subprotocol: Option<String>,
 }
 
+static PLATFORM_TLS: OnceLock<Arc<ClientConfig>> = OnceLock::new();
+
 pub fn platform_tls() -> Result<Arc<ClientConfig>, String> {
+    if let Some(cached) = PLATFORM_TLS.get() {
+        return Ok(Arc::clone(cached));
+    }
     use rustls_platform_verifier::BuilderVerifierExt;
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
     let config = ClientConfig::builder_with_provider(provider)
@@ -103,7 +119,9 @@ pub fn platform_tls() -> Result<Arc<ClientConfig>, String> {
         .with_platform_verifier()
         .map_err(|error| format!("configure platform certificate verifier: {error}"))?
         .with_no_client_auth();
-    Ok(Arc::new(config))
+    let shared = Arc::new(config);
+    let _ = PLATFORM_TLS.set(Arc::clone(&shared));
+    Ok(shared)
 }
 
 fn ms_since(started: Instant) -> u64 {
@@ -113,6 +131,25 @@ fn ms_since(started: Instant) -> u64 {
 pub async fn open(
     url: &str,
     user_agent: &str,
+    deadline: Instant,
+    tls: impl FnOnce() -> Result<Arc<ClientConfig>, String>,
+    probe: &mut Probe,
+) -> Result<Opened, ConnectError> {
+    open_with_headers(
+        url,
+        user_agent,
+        &UpgradeHeaders::default(),
+        deadline,
+        tls,
+        probe,
+    )
+    .await
+}
+
+pub async fn open_with_headers(
+    url: &str,
+    user_agent: &str,
+    headers: &UpgradeHeaders,
     deadline: Instant,
     tls: impl FnOnce() -> Result<Arc<ClientConfig>, String>,
     probe: &mut Probe,
@@ -180,7 +217,7 @@ pub async fn open(
         None => parsed.host_str().unwrap_or_default().to_owned(),
     };
     let (stream, leftover, subprotocol) =
-        handshake(stream, &target, &host_header, user_agent).await?;
+        handshake(stream, &target, &host_header, user_agent, headers).await?;
     let config = WebSocketConfig::default()
         .max_message_size(Some(MAX_MESSAGE_BYTES))
         .max_frame_size(Some(MAX_MESSAGE_BYTES));
@@ -192,6 +229,7 @@ pub async fn open(
     })
 }
 
+#[cfg(test)]
 fn address_connect_limit(index: usize, total: usize, remaining: Duration) -> Duration {
     if index + 1 < total {
         PER_ADDRESS_CONNECT_TIMEOUT.min(remaining)
@@ -200,30 +238,125 @@ fn address_connect_limit(index: usize, total: usize, remaining: Duration) -> Dur
     }
 }
 
-async fn connect_any(addrs: &[SocketAddr], deadline: Instant) -> io::Result<TcpStream> {
-    let mut last = None;
-    let total = addrs.len();
-    for (index, addr) in addrs.iter().enumerate() {
-        let remaining = deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() {
-            return Err(last.unwrap_or_else(|| {
-                io::Error::new(io::ErrorKind::TimedOut, "connect deadline exceeded")
-            }));
+fn interleave_addresses(addrs: &[SocketAddr]) -> Vec<SocketAddr> {
+    let first_is_v6 = addrs.first().is_some_and(SocketAddr::is_ipv6);
+    let mut primary = addrs
+        .iter()
+        .copied()
+        .filter(|addr| addr.is_ipv6() == first_is_v6);
+    let mut secondary = addrs
+        .iter()
+        .copied()
+        .filter(|addr| addr.is_ipv6() != first_is_v6);
+    let mut ordered = Vec::with_capacity(addrs.len());
+    loop {
+        match (primary.next(), secondary.next()) {
+            (Some(first), Some(second)) => {
+                ordered.push(first);
+                ordered.push(second);
+            }
+            (Some(first), None) => ordered.push(first),
+            (None, Some(second)) => ordered.push(second),
+            (None, None) => break,
         }
-        let limit = address_connect_limit(index, total, remaining);
-        let attempt = match tokio::time::timeout(limit, TcpStream::connect(addr)).await {
+    }
+    ordered
+}
+
+async fn connect_any(addrs: &[SocketAddr], deadline: Instant) -> io::Result<TcpStream> {
+    if addrs.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "no addresses for host",
+        ));
+    }
+    if Instant::now() >= deadline {
+        return Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "connect deadline exceeded",
+        ));
+    }
+    if addrs.len() == 1 {
+        return match tokio::time::timeout_at(deadline, TcpStream::connect(addrs[0])).await {
             Ok(result) => result,
             Err(_) => Err(io::Error::new(
                 io::ErrorKind::TimedOut,
                 "address connect timed out",
             )),
         };
-        match attempt {
-            Ok(stream) => return Ok(stream),
-            Err(error) => last = Some(error),
+    }
+    let ordered = interleave_addresses(addrs);
+    let mut attempts = tokio::task::JoinSet::new();
+    let mut next_index = 0usize;
+    let mut last_error: Option<io::Error> = None;
+
+    let first_addr = ordered[next_index];
+    next_index += 1;
+    attempts.spawn(async move { TcpStream::connect(first_addr).await });
+
+    loop {
+        let now = Instant::now();
+        if now >= deadline {
+            attempts.abort_all();
+            return Err(last_error.unwrap_or_else(|| {
+                io::Error::new(io::ErrorKind::TimedOut, "connect deadline exceeded")
+            }));
+        }
+        if next_index < ordered.len() {
+            let stagger = (now + HAPPY_EYEBALLS_DELAY).min(deadline);
+            tokio::select! {
+                biased;
+                joined = attempts.join_next(), if !attempts.is_empty() => {
+                    match joined {
+                        Some(Ok(Ok(stream))) => {
+                            attempts.abort_all();
+                            return Ok(stream);
+                        }
+                        Some(Ok(Err(error))) => {
+                            last_error = Some(error);
+                            let addr = ordered[next_index];
+                            next_index += 1;
+                            attempts.spawn(async move { TcpStream::connect(addr).await });
+                        }
+                        Some(Err(_)) | None => {
+                            let addr = ordered[next_index];
+                            next_index += 1;
+                            attempts.spawn(async move { TcpStream::connect(addr).await });
+                        }
+                    }
+                }
+                () = tokio::time::sleep_until(stagger) => {
+                    let addr = ordered[next_index];
+                    next_index += 1;
+                    attempts.spawn(async move { TcpStream::connect(addr).await });
+                }
+            }
+        } else if !attempts.is_empty() {
+            tokio::select! {
+                biased;
+                joined = attempts.join_next() => {
+                    match joined {
+                        Some(Ok(Ok(stream))) => {
+                            attempts.abort_all();
+                            return Ok(stream);
+                        }
+                        Some(Ok(Err(error))) => last_error = Some(error),
+                        Some(Err(_)) | None => {}
+                    }
+                }
+                () = tokio::time::sleep_until(deadline) => {
+                    attempts.abort_all();
+                    return Err(last_error.unwrap_or_else(|| {
+                        io::Error::new(io::ErrorKind::TimedOut, "connect deadline exceeded")
+                    }));
+                }
+            }
+        } else {
+            return Err(last_error.unwrap_or_else(|| {
+                io::Error::new(io::ErrorKind::NotFound, "no addresses for host")
+            }));
         }
     }
-    Err(last.unwrap_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no addresses for host")))
 }
 
 pub fn upgrade_request(target: &str, host: &str, user_agent: &str, key: &str) -> String {
@@ -232,14 +365,63 @@ pub fn upgrade_request(target: &str, host: &str, user_agent: &str, key: &str) ->
     )
 }
 
+pub fn upgrade_request_with_headers(
+    target: &str,
+    host: &str,
+    user_agent: &str,
+    key: &str,
+    headers: &UpgradeHeaders,
+) -> String {
+    use std::fmt::Write as _;
+    let formats = wire_format::PREFERENCE.join(",");
+    let mut request = String::with_capacity(384);
+    let _ = write!(
+        request,
+        "GET {target} HTTP/1.1\r\n\
+         Host: {host}\r\n\
+         Connection: Upgrade\r\n\
+         Upgrade: websocket\r\n\
+         Sec-WebSocket-Version: 13\r\n\
+         Sec-WebSocket-Key: {key}\r\n\
+         Sec-WebSocket-Protocol: {SUBPROTOCOL_V4_NATIVE}, {SUBPROTOCOL_V3}\r\n\
+         {HEADER_CLIENT_KIND}: native\r\n\
+         {HEADER_ACCEPT_FORMATS}: {formats}\r\n\
+         User-Agent: {user_agent}\r\n"
+    );
+    if let Some(client_id) = headers
+        .client_id
+        .as_deref()
+        .filter(|value| is_safe_header_value(value))
+    {
+        let _ = write!(request, "{HEADER_CLIENT_ID}: {client_id}\r\n");
+    }
+    if let Some(hash) = headers
+        .welcome_hash
+        .as_deref()
+        .filter(|value| is_safe_header_value(value))
+    {
+        let _ = write!(request, "{HEADER_WELCOME_HASH}: {hash}\r\n");
+    }
+    request.push_str("\r\n");
+    request
+}
+
+fn is_safe_header_value(value: &str) -> bool {
+    !value.is_empty()
+        && value
+            .bytes()
+            .all(|byte| matches!(byte, 0x20..=0x7e) && byte != b'\r' && byte != b'\n')
+}
+
 async fn handshake(
     mut stream: Box<dyn Io>,
     target: &str,
     host: &str,
     user_agent: &str,
+    headers: &UpgradeHeaders,
 ) -> Result<(Box<dyn Io>, Vec<u8>, Option<String>), ConnectError> {
     let key = generate_key();
-    let request = upgrade_request(target, host, user_agent, &key);
+    let request = upgrade_request_with_headers(target, host, user_agent, &key, headers);
     let io_err = |error: io::Error| ConnectError::Handshake(error.to_string());
     stream.write_all(request.as_bytes()).await.map_err(io_err)?;
     stream.flush().await.map_err(io_err)?;
@@ -270,10 +452,15 @@ async fn handshake(
 }
 
 fn find_head_end(buffer: &[u8]) -> Option<usize> {
-    buffer
-        .windows(4)
-        .position(|bytes| bytes == b"\r\n\r\n")
-        .map(|position| position + 4)
+    let mut offset = 0;
+    while let Some(found) = memchr::memchr(b'\r', &buffer[offset..]) {
+        let start = offset + found;
+        if buffer.get(start..start + 4) == Some(b"\r\n\r\n") {
+            return Some(start + 4);
+        }
+        offset = start + 1;
+    }
+    None
 }
 
 pub fn check_upgrade_response(head: &str, key: &str) -> Result<Option<String>, String> {
@@ -292,26 +479,30 @@ pub fn check_upgrade_response(head: &str, key: &str) -> Result<Option<String>, S
         let Some((name, value)) = line.split_once(':') else {
             continue;
         };
-        let value = value.trim().to_owned();
-        match name.trim().to_ascii_lowercase().as_str() {
-            "upgrade" => upgrade = Some(value),
-            "connection" => connection = Some(value),
-            "sec-websocket-accept" => accept = Some(value),
-            "sec-websocket-protocol" => protocol = Some(value),
-            "sec-websocket-extensions" => extensions = Some(value),
-            _ => {}
+        let name = name.trim();
+        let value = value.trim();
+        if name.eq_ignore_ascii_case("upgrade") {
+            upgrade = Some(value);
+        } else if name.eq_ignore_ascii_case("connection") {
+            connection = Some(value);
+        } else if name.eq_ignore_ascii_case("sec-websocket-accept") {
+            accept = Some(value);
+        } else if name.eq_ignore_ascii_case("sec-websocket-protocol") {
+            protocol = Some(value);
+        } else if name.eq_ignore_ascii_case("sec-websocket-extensions") {
+            extensions = Some(value);
         }
     }
-    if !upgrade.is_some_and(|url| url.eq_ignore_ascii_case("websocket")) {
+    if !upgrade.is_some_and(|value| value.eq_ignore_ascii_case("websocket")) {
         return Err("upgrade response is missing Upgrade: websocket".to_owned());
     }
     if !connection.is_some_and(|text| {
         text.split(',')
-            .any(|text| text.trim().eq_ignore_ascii_case("upgrade"))
+            .any(|part| part.trim().eq_ignore_ascii_case("upgrade"))
     }) {
         return Err("upgrade response is missing Connection: Upgrade".to_owned());
     }
-    if accept.as_deref() != Some(derive_accept_key(key.as_bytes()).as_str()) {
+    if accept != Some(derive_accept_key(key.as_bytes()).as_str()) {
         return Err("upgrade response carries the wrong Sec-WebSocket-Accept".to_owned());
     }
     if extensions.is_some_and(|text| !text.is_empty()) {
@@ -319,7 +510,7 @@ pub fn check_upgrade_response(head: &str, key: &str) -> Result<Option<String>, S
     }
     match protocol.filter(|part| !part.is_empty()) {
         None => Ok(None),
-        Some(part) if part == SUBPROTOCOL_V3 => Ok(Some(part)),
+        Some(part) if part == SUBPROTOCOL_V3 => Ok(Some(part.to_owned())),
         Some(part) => Err(format!(
             "server picked a subprotocol that was not offered: {part}"
         )),

@@ -127,9 +127,23 @@ impl<'a> Key<'a> {
     }
 
     pub fn hash(&self) -> String {
-        let encoded =
-            serde_json::to_vec(self).expect("resolve cache keys contain serializable fields");
-        let digest = Sha256::digest(encoded);
+        struct HashWriter(Sha256);
+
+        impl std::io::Write for HashWriter {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.0.update(bytes);
+                Ok(bytes.len())
+            }
+
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let mut writer = HashWriter(Sha256::new());
+        serde_json::to_writer(&mut writer, self)
+            .expect("resolve cache keys contain serializable fields");
+        let digest = writer.0.finalize();
         hex::encode(&digest[..16])
     }
 

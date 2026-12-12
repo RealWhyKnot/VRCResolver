@@ -1,5 +1,4 @@
 use super::*;
-use vrcr_shared::trust_gateway;
 
 pub(super) struct RelayShared {
     pub(super) recovery: crate::relay::retry::Hooks,
@@ -42,9 +41,8 @@ impl App {
                     }
                 }),
                 hosts,
-                vrchat: windows::list_processes().iter().any(|process| {
-                    windows::process_stem(&process.executable).eq_ignore_ascii_case("VRChat")
-                }),
+                vrchat: windows::process_pids_by_stem("VRChat")
+                    .is_some_and(|pids| !pids.is_empty()),
                 previous,
             }),
         );
@@ -52,9 +50,8 @@ impl App {
 
     pub(super) fn local_step(
         &self,
-        state_root: &Path,
         manifests: Arc<Manifests>,
-        is_relay_up: Arc<AtomicBool>,
+        relay_base: Arc<OnceLock<String>>,
     ) -> Option<Arc<dyn Step>> {
         let client = connect::platform_tls().and_then(|tls| local::client((*tls).clone()));
         let client = match client {
@@ -64,15 +61,7 @@ impl App {
                 return None;
             }
         };
-        let root = state_root.to_path_buf();
-        let relay = Arc::new(move || {
-            if !is_relay_up.load(Ordering::SeqCst) {
-                return None;
-            }
-            let port = trust_gateway::read_relay_port(&root)?;
-            let scheme = trust_gateway::read_relay_scheme(&root);
-            Some(format!("{scheme}://{}:{port}", trust_gateway::GATEWAY_HOST))
-        });
+        let relay = Arc::new(move || relay_base.get().cloned());
         Some(Arc::new(Local::new(
             client,
             Origin::youtube(),
@@ -96,7 +85,13 @@ impl App {
         } = shared;
         let upstream: Result<Arc<dyn Upstream>, String> = connect::platform_tls()
             .and_then(|tls| ReqwestUpstream::new((*tls).clone()))
-            .map(upstream::shared);
+            .map(|client| {
+                client.prewarm(&[
+                    "https://proxy.vrcresolver.com/api/proxy/_health",
+                    "https://vrcresolver.com/api/proxy/_health",
+                ]);
+                upstream::shared(client)
+            });
         let hitch = Arc::new(HitchDetector::new());
         let start = |port: u16, tls: ServerTls| {
             let recovery = recovery.clone();

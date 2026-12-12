@@ -71,7 +71,6 @@ impl PlaybackLog {
         now: SystemTime,
         console: &Console,
     ) {
-        let target_key = url_key(target);
         let playback = crate::relay::activity::play_id(path)
             .map(token)
             .unwrap_or_else(|| "unknown".to_owned());
@@ -79,9 +78,18 @@ impl PlaybackLog {
         let mut plays = self.lock();
         let key = plays
             .iter()
-            .filter(|(_, play)| play.aliases.contains(&alias) || play.aliases.contains(&target_key))
+            .filter(|(_, play)| play.aliases.contains(&alias))
             .max_by_key(|(_, play)| play.relay_priority(&alias))
-            .map_or_else(|| playback.clone(), |(key, _)| key.clone());
+            .map(|(key, _)| key.clone())
+            .or_else(|| {
+                let target_key = url_key(target);
+                plays
+                    .iter()
+                    .filter(|(_, play)| play.aliases.contains(&target_key))
+                    .max_by_key(|(_, play)| play.relay_priority(&alias))
+                    .map(|(key, _)| key.clone())
+            })
+            .unwrap_or_else(|| playback.clone());
         let lines = if plays.contains_key(&key) {
             Vec::new()
         } else {
@@ -106,17 +114,26 @@ impl PlaybackLog {
         now: SystemTime,
         console: &Console,
     ) {
-        let target = url_key(&sample.target_url);
         let playback = crate::relay::activity::play_id(&sample.local_path)
             .map(token)
             .unwrap_or_else(|| "unknown".to_owned());
         let alias = format!("play-{playback}");
+        let mut target_key: Option<String> = None;
         let mut plays = self.lock();
         let key = plays
             .iter()
-            .filter(|(_, play)| play.aliases.contains(&alias) || play.aliases.contains(&target))
+            .filter(|(_, play)| play.aliases.contains(&alias))
             .max_by_key(|(_, play)| play.relay_priority(&alias))
-            .map_or_else(|| playback.clone(), |(key, _)| key.clone());
+            .map(|(key, _)| key.clone())
+            .or_else(|| {
+                let target = target_key.get_or_insert_with(|| url_key(&sample.target_url));
+                plays
+                    .iter()
+                    .filter(|(_, play)| play.aliases.contains(target.as_str()))
+                    .max_by_key(|(_, play)| play.relay_priority(&alias))
+                    .map(|(key, _)| key.clone())
+            })
+            .unwrap_or_else(|| playback.clone());
         let mut lines = if plays.contains_key(&key) {
             Vec::new()
         } else {
@@ -221,6 +238,7 @@ impl PlaybackLog {
                 ));
             }
             {
+                let target = target_key.unwrap_or_else(|| url_key(&sample.target_url));
                 let retry = segment_retry
                     || play
                         .failures

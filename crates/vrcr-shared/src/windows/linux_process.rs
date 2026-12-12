@@ -38,6 +38,26 @@ pub fn list_processes() -> Vec<ProcessInformation> {
     snapshot_processes().unwrap_or_default()
 }
 
+pub fn process_pids_by_stem(stem: &str) -> Option<Vec<u32>> {
+    let entries = fs::read_dir("/proc").ok()?;
+    let mut pids = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(pid_text) = name.to_str() else {
+            continue;
+        };
+        let Ok(pid) = pid_text.parse::<u32>() else {
+            continue;
+        };
+        if let Some(process_information) = read_process_information(pid)
+            && super::process_stem(&process_information.executable).eq_ignore_ascii_case(stem)
+        {
+            pids.push(process_information.pid);
+        }
+    }
+    Some(pids)
+}
+
 pub fn snapshot_processes() -> Option<Vec<ProcessInformation>> {
     let entries = fs::read_dir("/proc").ok()?;
     let mut processes = Vec::new();

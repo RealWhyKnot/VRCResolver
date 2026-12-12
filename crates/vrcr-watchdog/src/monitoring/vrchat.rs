@@ -23,16 +23,7 @@ pub struct VrchatProcesses;
 
 impl Processes for VrchatProcesses {
     fn running(&self) -> Option<Vec<u32>> {
-        let processes = windows::snapshot_processes()?;
-        Some(
-            processes
-                .into_iter()
-                .filter(|process| {
-                    windows::process_stem(&process.executable).eq_ignore_ascii_case("VRChat")
-                })
-                .map(|process| process.pid)
-                .collect(),
-        )
+        windows::process_pids_by_stem("VRChat")
     }
 
     fn wait_exit(&self, pid: u32, limit: Duration) -> bool {

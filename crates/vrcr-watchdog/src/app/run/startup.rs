@@ -77,11 +77,10 @@ impl App {
         let codecs = Arc::new(CodecCapabilities::system(self.log.clone()));
 
         let manifests = Arc::new(Manifests::default());
-        let is_relay_up = Arc::new(AtomicBool::new(false));
+        let relay_base = Arc::new(OnceLock::new());
         let local_step = self.local_step(
-            &state_root,
             std::sync::Arc::clone(&manifests),
-            std::sync::Arc::clone(&is_relay_up),
+            std::sync::Arc::clone(&relay_base),
         );
 
         let ipc = Ipc::builder(
@@ -453,8 +452,13 @@ impl App {
                 setup_state
                     .relay_https
                     .store(scheme == "https", Ordering::Release);
+                let base_url = format!(
+                    "{scheme}://{}:{}",
+                    vrcr_shared::trust_gateway::GATEWAY_HOST,
+                    server.port()
+                );
                 put(&self.parts.relay, Arc::new(server));
-                is_relay_up.store(true, Ordering::SeqCst);
+                let _ = relay_base.set(base_url);
             } else if port_ready {
                 self.console
                     .event(vrcr_shared::console::Notice::RelayStartFailed);

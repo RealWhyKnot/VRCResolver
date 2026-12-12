@@ -125,25 +125,43 @@ impl Inner {
             if let Ok(mesh_result) = receiver.try_recv() {
                 return mesh_result;
             }
-            if lock(&self.server).protocol_version >= 2
+            let (protocol_version, is_v4_native) = {
+                let server = lock(&self.server);
+                (server.protocol_version, server.is_v4_native)
+            };
+            if protocol_version >= 2
                 && request.protocol_version.is_none()
                 && caller_opted_into_v2(request)
             {
                 request.protocol_version = Some(wire::CLIENT_PROTOCOL_VERSION);
             }
             request.wrapper_deadline_ms = Some(frames::wire_deadline_for(deadline, Self::now()));
-            let payload = match serde_json::to_string(&*request) {
-                Ok(part) => part,
-                Err(error) => {
-                    self.forget_pending(&id);
-                    self.console.log_warn(
-                        Component::Mesh,
-                        &format!("request serialization failed id={id}: {error}"),
-                    );
-                    return frames::fallback_result(&id, fallback::INTERNAL_ERROR);
+            let send_outcome = if is_v4_native {
+                match frames::encode_msgpack_control(&*request) {
+                    Ok(bytes) => self.send_binary(&link, bytes).await,
+                    Err(error) => {
+                        self.forget_pending(&id);
+                        self.console.log_warn(
+                            Component::Mesh,
+                            &format!("request serialization failed id={id}: {error}"),
+                        );
+                        return frames::fallback_result(&id, fallback::INTERNAL_ERROR);
+                    }
+                }
+            } else {
+                match serde_json::to_string(&*request) {
+                    Ok(part) => self.send_text(&link, part).await,
+                    Err(error) => {
+                        self.forget_pending(&id);
+                        self.console.log_warn(
+                            Component::Mesh,
+                            &format!("request serialization failed id={id}: {error}"),
+                        );
+                        return frames::fallback_result(&id, fallback::INTERNAL_ERROR);
+                    }
                 }
             };
-            let sent = match self.send_text(&link, payload).await {
+            let sent = match send_outcome {
                 Ok(flag) => flag,
                 Err(text) => {
                     self.console.log_warn(

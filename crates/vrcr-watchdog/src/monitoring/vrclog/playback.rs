@@ -32,16 +32,23 @@ fn is_vrchat_internal_asset_url(url: &str) -> bool {
 
 impl VrcLogMonitor {
     pub(super) fn process_line(&mut self, line: &str, now: SystemTime) {
+        if !is_candidate_log_line(line) {
+            return;
+        }
         if is_room_change(line) {
             self.forget_player_routes();
             self.stop_watching("world_change", now);
             return;
         }
-        if let Some(captures) = AUDIO_DEVICE_COUNT.captures(line) {
+        if line.contains("uSpeak: SetInputDevice ")
+            && let Some(captures) = AUDIO_DEVICE_COUNT.captures(line)
+        {
             self.on_audio_count(&captures[1] == "0");
             return;
         }
-        if let Some(captures) = AVPRO_OPENING.captures(line) {
+        if vrcr_shared::url_guard::contains_ignore_case(line, "[avprovideo]")
+            && let Some(captures) = AVPRO_OPENING.captures(line)
+        {
             self.on_opening(captures[1].to_owned(), now);
             return;
         }

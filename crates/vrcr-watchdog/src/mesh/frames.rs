@@ -6,7 +6,9 @@ use serde_json::Value;
 use tokio::time::Instant;
 
 use vrcr_shared::logutil::{iso8601_utc, sanitize_for_console};
-use vrcr_shared::wire::{PlaybackFeedbackFrame, ResolveResponse, action, fallback};
+use vrcr_shared::wire::{
+    BINARY_MSGPACK_MAGIC, PlaybackFeedbackFrame, ResolveResponse, action, fallback,
+};
 
 use super::connect::Probe;
 use crate::ipc::MeshResult;
@@ -16,6 +18,43 @@ pub const CORRELATION_ID: &str = "correlation_id";
 pub const WIRE_DEADLINE_MARGIN_MS: i64 = 500;
 pub const PING_FRAME: &str = r#"{"action":"ping"}"#;
 pub const PONG_FRAME: &str = r#"{"action":"pong"}"#;
+
+pub fn encode_msgpack_control<T: serde::Serialize>(frame: &T) -> Result<Vec<u8>, String> {
+    let json_value = serde_json::to_value(frame)
+        .map_err(|error| format!("convert control frame to value: {error}"))?;
+    let packed = json_to_msgpack(json_value);
+    let mut output = Vec::with_capacity(256);
+    output.push(BINARY_MSGPACK_MAGIC);
+    rmpv::encode::write_value(&mut output, &packed)
+        .map_err(|error| format!("encode msgpack control frame: {error}"))?;
+    Ok(output)
+}
+
+fn json_to_msgpack(value: Value) -> MessagePack {
+    match value {
+        Value::Null => MessagePack::Nil,
+        Value::Bool(flag) => MessagePack::Boolean(flag),
+        Value::Number(number) => {
+            if let Some(signed) = number.as_i64() {
+                MessagePack::from(signed)
+            } else if let Some(unsigned) = number.as_u64() {
+                MessagePack::from(unsigned)
+            } else if let Some(float) = number.as_f64() {
+                MessagePack::F64(float)
+            } else {
+                MessagePack::Nil
+            }
+        }
+        Value::String(text) => MessagePack::from(text),
+        Value::Array(items) => MessagePack::Array(items.into_iter().map(json_to_msgpack).collect()),
+        Value::Object(entries) => MessagePack::Map(
+            entries
+                .into_iter()
+                .map(|(key, entry)| (MessagePack::from(key), json_to_msgpack(entry)))
+                .collect(),
+        ),
+    }
+}
 
 pub fn wire_deadline_for(deadline: Instant, now: Instant) -> i32 {
     let remaining = if deadline >= now {
@@ -296,28 +335,27 @@ pub fn decode_binary(payload: &[u8]) -> Result<BinaryFrame, String> {
     let mut cursor = payload;
     let value =
         rmpv::decode::read_value(&mut cursor).map_err(|error| format!("action peek: {error}"))?;
-    let MessagePack::Array(items) = value else {
+    let MessagePack::Array(mut items) = value else {
         return Err("action peek: expected a msgpack array".to_owned());
     };
-    let Some(head) = items.first() else {
+    if items.is_empty() {
         return Err("empty msgpack array (count=0)".to_owned());
-    };
-    let name = match head {
+    }
+    let name = match std::mem::replace(&mut items[0], MessagePack::Nil) {
         MessagePack::Nil => String::new(),
         MessagePack::String(utf8_string) => utf8_string
-            .as_str()
-            .map(str::to_owned)
+            .into_str()
             .ok_or_else(|| "action peek: action is not valid utf-8".to_owned())?,
         _ => return Err("action peek: action is not a string".to_owned()),
     };
     match name.as_str() {
         action::RESOLVED => {
-            let fields = Fields {
-                items: &items,
+            let mut fields = Fields {
+                items: &mut items,
                 what: "resolved",
             };
             Ok(BinaryFrame::Resolved(ResolveResponse {
-                action: action::RESOLVED.to_owned(),
+                action: name,
                 id: fields.text(1)?.unwrap_or_default(),
                 url: fields.text(2)?,
                 engine: fields.text(3)?,
@@ -338,12 +376,12 @@ pub fn decode_binary(payload: &[u8]) -> Result<BinaryFrame, String> {
             }))
         }
         action::FALLBACK_NATIVE => {
-            let fields = Fields {
-                items: &items,
+            let mut fields = Fields {
+                items: &mut items,
                 what: "fallback_native",
             };
             let mut response = ResolveResponse {
-                action: action::FALLBACK_NATIVE.to_owned(),
+                action: name,
                 id: fields.text(1)?.unwrap_or_default(),
                 reason: fields.text(2)?,
                 public_message: fields.text(3)?,
@@ -359,8 +397,8 @@ pub fn decode_binary(payload: &[u8]) -> Result<BinaryFrame, String> {
             Ok(BinaryFrame::FallbackNative(response))
         }
         action::RESOLVE_LOG => {
-            let fields = Fields {
-                items: &items,
+            let mut fields = Fields {
+                items: &mut items,
                 what: "resolve_log",
             };
             Ok(BinaryFrame::ResolveLog {
@@ -375,24 +413,24 @@ pub fn decode_binary(payload: &[u8]) -> Result<BinaryFrame, String> {
 }
 
 struct Fields<'a> {
-    items: &'a [MessagePack],
+    items: &'a mut [MessagePack],
     what: &'static str,
 }
 
 impl Fields<'_> {
-    fn text(&self, index: usize) -> Result<Option<String>, String> {
-        match self.items.get(index) {
-            None | Some(MessagePack::Nil) => Ok(None),
-            Some(MessagePack::String(utf8_string)) => utf8_string
-                .as_str()
-                .map(|text| Some(text.to_owned()))
-                .ok_or_else(|| {
-                    format!(
-                        "{} deserialize: field {index} is not valid utf-8",
-                        self.what
-                    )
-                }),
-            Some(_) => Err(format!(
+    fn text(&mut self, index: usize) -> Result<Option<String>, String> {
+        let Some(slot) = self.items.get_mut(index) else {
+            return Ok(None);
+        };
+        match std::mem::replace(slot, MessagePack::Nil) {
+            MessagePack::Nil => Ok(None),
+            MessagePack::String(utf8_string) => utf8_string.into_str().map(Some).ok_or_else(|| {
+                format!(
+                    "{} deserialize: field {index} is not valid utf-8",
+                    self.what
+                )
+            }),
+            _ => Err(format!(
                 "{} deserialize: field {index} is not a string",
                 self.what
             )),

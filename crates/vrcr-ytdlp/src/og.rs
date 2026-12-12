@@ -15,30 +15,29 @@ const MAX_STDOUT_BYTES: u64 = 8 * 1024 * 1024;
 const MAX_STDERR_BYTES: u64 = 1024 * 1024;
 
 const CONTENT_GONE: [&str; 9] = [
-    "Video unavailable",
-    "This video is no longer available",
-    "This video is not available",
+    "video unavailable",
+    "this video is no longer available",
+    "this video is not available",
     "removed by the uploader",
-    "closed their YouTube account",
+    "closed their youtube account",
     "account associated",
-    "Private video",
-    "HTTP Error 404",
-    "HTTP Error 410",
+    "private video",
+    "http error 404",
+    "http error 410",
 ];
 
 pub fn classify_failure(stderr: &str) -> &'static str {
     if stderr.is_empty() {
         return "unknown";
     }
-    let lower = stderr.to_lowercase();
-    let has = |needle: &str| lower.contains(&needle.to_lowercase());
-    if has("HTTP Error 403") {
+    let lower = stderr.to_ascii_lowercase();
+    if lower.contains("http error 403") {
         "cf_403"
-    } else if has("HTTP Error 429") {
+    } else if lower.contains("http error 429") {
         "rate_limited"
-    } else if has("Sign in to confirm") || has("Sign in to verify") {
+    } else if lower.contains("sign in to confirm") || lower.contains("sign in to verify") {
         "sign_in_required"
-    } else if CONTENT_GONE.iter().any(|name| has(name)) {
+    } else if CONTENT_GONE.iter().any(|name| lower.contains(name)) {
         "content_not_found"
     } else {
         "unknown"

@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -23,12 +24,15 @@ struct Inner {
     development_console: AtomicBool,
 }
 
+const MAX_SCRATCH_CAPACITY: usize = 64 * 1024;
+
 #[derive(Default)]
 struct State {
     writer: Option<File>,
     written: u64,
     dir: Option<PathBuf>,
     component: String,
+    scratch: String,
 }
 
 impl Log {
@@ -95,19 +99,7 @@ impl Log {
         self.inner
             .last_write_ms
             .store(u64::try_from(ms).unwrap_or(u64::MAX), Ordering::Relaxed);
-        let mut state = self.state();
-        let Some(file) = state.writer.as_mut() else {
-            return;
-        };
-        let text = crate::logutil::sanitize_for_console(text, usize::MAX);
-        let record = format!("{} {}\n", UtcStamp::at(now).log_prefix(), text);
-        if file.write_all(record.as_bytes()).is_err() {
-            return;
-        }
-        state.written += u64::try_from(record.len()).expect("record length fits the byte counter");
-        if state.written >= MAX_BYTES && state.dir.is_some() {
-            open_new(&mut state);
-        }
+        write_line(&mut self.state(), now, text);
     }
 
     pub fn close(&self) {
@@ -123,6 +115,34 @@ impl Log {
             .state
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+}
+
+fn write_line(state: &mut State, now: SystemTime, text: &str) {
+    let Some(file) = state.writer.as_mut() else {
+        return;
+    };
+    let stamp = UtcStamp::at(now);
+    let scratch = &mut state.scratch;
+    scratch.clear();
+    let _ = write!(
+        scratch,
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z ",
+        stamp.year, stamp.month, stamp.day, stamp.hour, stamp.minute, stamp.second, stamp.millis
+    );
+    crate::logutil::write_sanitized_for_console(scratch, text, usize::MAX);
+    scratch.push('\n');
+    let wrote = file.write_all(scratch.as_bytes()).is_ok();
+    let record_len = scratch.len();
+    if scratch.capacity() > MAX_SCRATCH_CAPACITY {
+        *scratch = String::new();
+    }
+    if !wrote {
+        return;
+    }
+    state.written += u64::try_from(record_len).expect("record length fits the byte counter");
+    if state.written >= MAX_BYTES && state.dir.is_some() {
+        open_new(state);
     }
 }
 

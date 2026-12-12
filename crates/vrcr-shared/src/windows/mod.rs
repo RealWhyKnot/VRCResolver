@@ -24,8 +24,8 @@ pub use linux_elevate::{
 #[cfg(target_os = "linux")]
 pub use linux_process::{
     cpu_name, free_disk_bytes, list_processes, local_hour_minute_second, memory_status,
-    os_description, process_alive, process_start_time, process_usage, send_console_ctrl_c,
-    snapshot_processes, terminate_process,
+    os_description, process_alive, process_pids_by_stem, process_start_time, process_usage,
+    send_console_ctrl_c, snapshot_processes, terminate_process,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,7 +90,7 @@ pub struct ProcessInformation {
 mod processes;
 
 #[cfg(windows)]
-pub use processes::{list_processes, process_start_time, snapshot_processes};
+pub use processes::{list_processes, process_pids_by_stem, process_start_time, snapshot_processes};
 
 #[cfg(windows)]
 mod process_control;
@@ -145,6 +145,11 @@ pub fn list_processes() -> Vec<ProcessInformation> {
 
 #[cfg(not(any(windows, target_os = "linux")))]
 pub fn snapshot_processes() -> Option<Vec<ProcessInformation>> {
+    None
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+pub fn process_pids_by_stem(_stem: &str) -> Option<Vec<u32>> {
     None
 }
 

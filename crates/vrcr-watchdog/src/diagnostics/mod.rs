@@ -177,11 +177,15 @@ pub fn stream_id(value: &str) -> String {
     let Some(url) = Url::parse(value).ok() else {
         return "unknown".to_owned();
     };
-    let parts: Vec<_> = url.path().split('/').collect();
-    parts
-        .windows(2)
-        .find(|pair| pair[0] == "lazy-hls")
-        .map_or_else(|| "unknown".to_owned(), |pair| token(pair[1]))
+    let mut segments = url.path().split('/');
+    while let Some(segment) = segments.next() {
+        if segment == "lazy-hls"
+            && let Some(next) = segments.next()
+        {
+            return token(next);
+        }
+    }
+    "unknown".to_owned()
 }
 
 fn elapsed(start: SystemTime, now: SystemTime) -> u128 {

@@ -13,7 +13,9 @@ pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(1);
 pub const NOTIFY_TIMEOUT: Duration = Duration::from_millis(1500);
 pub const MAX_RESPONSE_BYTES: usize = 4 * 1024 * 1024;
 #[cfg(windows)]
-const CONNECT_POLL: Duration = Duration::from_millis(25);
+const CONNECT_POLL_INITIAL: Duration = Duration::from_millis(2);
+#[cfg(windows)]
+const CONNECT_POLL_MAX: Duration = Duration::from_millis(25);
 
 #[derive(Debug)]
 pub enum ConnectError {
@@ -47,6 +49,7 @@ pub async fn connect(pipe_name: &str, timeout: Duration) -> Result<PipeStream, C
     const ERROR_PIPE_BUSY: i32 = 231;
     let name = full_name(pipe_name);
     let deadline = Instant::now() + timeout;
+    let mut poll_delay = CONNECT_POLL_INITIAL;
     loop {
         match ClientOptions::new().open(&name) {
             Ok(client) => return Ok(client),
@@ -63,7 +66,8 @@ pub async fn connect(pipe_name: &str, timeout: Duration) -> Result<PipeStream, C
         if now >= deadline {
             return Err(ConnectError::TimedOut);
         }
-        tokio::time::sleep(CONNECT_POLL.min(deadline - now)).await;
+        tokio::time::sleep(poll_delay.min(deadline - now)).await;
+        poll_delay = poll_delay.saturating_mul(2).min(CONNECT_POLL_MAX);
     }
 }
 

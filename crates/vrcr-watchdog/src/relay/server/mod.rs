@@ -352,18 +352,27 @@ impl Exchange {
     }
 }
 
-struct HeaderAttempt {
-    inner: Arc<Inner>,
-    sample: TimingSample,
-    started: Instant,
+struct HeaderAttempt<'a> {
+    inner: &'a Inner,
+    exchange: &'a Exchange,
     complete: bool,
 }
 
-impl Drop for HeaderAttempt {
+impl<'a> HeaderAttempt<'a> {
+    fn new(inner: &'a Inner, exchange: &'a Exchange) -> Self {
+        Self {
+            inner,
+            exchange,
+            complete: false,
+        }
+    }
+}
+
+impl Drop for HeaderAttempt<'_> {
     fn drop(&mut self) {
         if !self.complete {
-            self.sample.total_ms = ms(self.started.elapsed());
-            self.inner.record_hitch(&self.sample);
+            let sample = self.exchange.sample(0, Some("client_disconnect"));
+            self.inner.record_hitch(&sample);
         }
     }
 }
@@ -377,18 +386,30 @@ struct ChannelSink {
 impl ManifestSink for ChannelSink {
     async fn write(&mut self, chunk: Bytes) -> io::Result<()> {
         let size = u64::try_from(chunk.len()).unwrap_or(u64::MAX);
-        match tokio::time::timeout(self.idle, self.sender.send(chunk)).await {
-            Err(_) => Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                "client write stalled",
-            )),
-            Ok(Err(_)) => Err(io::Error::new(
+        match self.sender.try_send(chunk) {
+            Ok(()) => {
+                self.written += size;
+                Ok(())
+            }
+            Err(mpsc::error::TrySendError::Closed(_)) => Err(io::Error::new(
                 io::ErrorKind::BrokenPipe,
                 "client went away",
             )),
-            Ok(Ok(())) => {
-                self.written += size;
-                Ok(())
+            Err(mpsc::error::TrySendError::Full(chunk)) => {
+                match tokio::time::timeout(self.idle, self.sender.send(chunk)).await {
+                    Err(_) => Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        "client write stalled",
+                    )),
+                    Ok(Err(_)) => Err(io::Error::new(
+                        io::ErrorKind::BrokenPipe,
+                        "client went away",
+                    )),
+                    Ok(Ok(())) => {
+                        self.written += size;
+                        Ok(())
+                    }
+                }
             }
         }
     }

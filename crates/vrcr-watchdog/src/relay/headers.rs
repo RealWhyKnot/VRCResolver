@@ -38,7 +38,7 @@ pub fn should_drop_response_header(name: &str) -> bool {
 }
 
 pub fn forward_request_headers(source: &HeaderMap) -> HeaderMap {
-    let mut output = HeaderMap::new();
+    let mut output = HeaderMap::with_capacity(source.len().saturating_add(1));
     for (name, value) in source {
         if SKIPPED_REQUEST_HEADERS.contains(&name.as_str()) {
             continue;
@@ -77,7 +77,7 @@ pub struct CopiedHeaders {
 }
 
 pub fn copy_response_headers(source: &HeaderMap, body_rewritten: bool) -> CopiedHeaders {
-    let mut headers = HeaderMap::new();
+    let mut headers = HeaderMap::with_capacity(source.len());
     let mut passed = 0;
     let mut dropped = 0;
     for name in source.keys() {
@@ -107,7 +107,14 @@ pub fn copy_response_headers(source: &HeaderMap, body_rewritten: bool) -> Copied
             dropped += 1;
             continue;
         }
-        if let Ok(header) = HeaderValue::from_bytes(&join_values(source, name)) {
+        let mut values = source.get_all(name).iter();
+        let Some(first) = values.next() else {
+            continue;
+        };
+        if values.next().is_none() {
+            headers.insert(name.clone(), first.clone());
+            passed += 1;
+        } else if let Ok(header) = HeaderValue::from_bytes(&join_values(source, name)) {
             headers.insert(name.clone(), header);
             passed += 1;
         }

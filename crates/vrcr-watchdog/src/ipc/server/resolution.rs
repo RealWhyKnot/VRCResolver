@@ -1,6 +1,5 @@
 use super::delivery::Delivery;
 use super::*;
-use crate::mesh::frames::i32_field;
 
 impl<M: Mesh> Ipc<M> {
     pub(super) async fn resolve<S: AsyncWrite + Unpin>(
@@ -291,10 +290,23 @@ impl<M: Mesh> Ipc<M> {
                     return;
                 }
                 Ok(result) => {
-                    let mut response =
-                        serde_json::from_slice::<serde_json::Value>(&result.frame).ok();
-                    let shim_frame = response.as_mut().and_then(|response| {
-                        super::delivery::caller_frame(response, &id, &mut public_message)
+                    let mut parsed = self.parse_mesh_response(&result, &node_host, &id);
+                    let candidate = (result.action == action::RESOLVED && !node_host.is_empty())
+                        .then(|| {
+                            parsed.as_ref().and_then(|response| {
+                                self.store_in_cache_parsed(
+                                    &request, &node_host, response, &id, &host,
+                                )
+                            })
+                        })
+                        .flatten();
+                    let shim_frame = parsed.as_mut().and_then(|response| {
+                        super::delivery::caller_frame(
+                            response,
+                            &result.frame,
+                            &id,
+                            &mut public_message,
+                        )
                     });
                     let local = if result.action == action::FALLBACK_NATIVE {
                         self.local_frame(&request, &id, deadline).await
@@ -302,26 +314,24 @@ impl<M: Mesh> Ipc<M> {
                         None
                     };
                     via_local = local.is_some();
-                    let frame = local
-                        .as_deref()
-                        .or(shim_frame.as_deref())
-                        .unwrap_or(&result.frame);
                     trace.retried = request.id != trace.request.id;
-                    height = local.as_deref().map_or_else(
-                        || i32_field(response.as_ref()?, "resolved_height"),
-                        response_height,
-                    );
                     outcome = result.action;
                     server_reason = result.reason;
-                    let candidate = (outcome == action::RESOLVED && !node_host.is_empty())
-                        .then(|| {
-                            self.store_in_cache(&request, &node_host, &result.frame, &id, &host)
-                        })
-                        .flatten();
-                    self.deliver_frame(
+                    let (frame, parsed_for_delivery) = match local.as_deref() {
+                        Some(local_frame) => (
+                            local_frame,
+                            serde_json::from_slice::<ResolveResponse>(local_frame).ok(),
+                        ),
+                        None => (shim_frame.as_deref().unwrap_or(&result.frame), parsed),
+                    };
+                    height = parsed_for_delivery
+                        .as_ref()
+                        .and_then(|response| response.resolved_height);
+                    self.deliver_frame_parsed(
                         pipe,
                         &request,
                         frame,
+                        parsed_for_delivery.as_ref(),
                         &mut trace,
                         Delivery {
                             correlation: correlation_id.as_deref(),

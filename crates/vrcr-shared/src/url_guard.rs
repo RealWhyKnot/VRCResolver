@@ -55,16 +55,51 @@ pub fn is_avpro_compatible_url(url: &str) -> bool {
     if url.is_empty() {
         return false;
     }
-    let lower = url.to_ascii_lowercase();
-    if lower.starts_with("rtmp://") || lower.starts_with("rtmps://") {
+    if starts_with_ignore_case(url, "rtmp://") || starts_with_ignore_case(url, "rtmps://") {
         return false;
     }
-    let path = lower.split('?').next().unwrap_or_default();
-    !(path.ends_with(".flv") || path.ends_with(".f4v"))
+    let path = url.split('?').next().unwrap_or_default();
+    !(ends_with_ignore_case(path, ".flv") || ends_with_ignore_case(path, ".f4v"))
+}
+
+fn starts_with_ignore_case(text: &str, prefix: &str) -> bool {
+    text.len() >= prefix.len()
+        && text.is_char_boundary(prefix.len())
+        && text[..prefix.len()].eq_ignore_ascii_case(prefix)
 }
 
 pub(crate) fn ends_with_ignore_case(text: &str, suffix: &str) -> bool {
     text.len() >= suffix.len()
         && text.is_char_boundary(text.len() - suffix.len())
         && text[text.len() - suffix.len()..].eq_ignore_ascii_case(suffix)
+}
+
+pub fn contains_ignore_case(haystack: &str, needle: &str) -> bool {
+    let needle_bytes = needle.as_bytes();
+    let Some(&first) = needle_bytes.first() else {
+        return true;
+    };
+    let haystack_bytes = haystack.as_bytes();
+    if haystack_bytes.len() < needle_bytes.len() {
+        return false;
+    }
+    let lower = first.to_ascii_lowercase();
+    let upper = first.to_ascii_uppercase();
+    let mut offset = 0;
+    while let Some(found) = if lower == upper {
+        memchr::memchr(lower, &haystack_bytes[offset..])
+    } else {
+        memchr::memchr2(lower, upper, &haystack_bytes[offset..])
+    } {
+        let start = offset + found;
+        let end = start + needle_bytes.len();
+        if end > haystack_bytes.len() {
+            return false;
+        }
+        if haystack_bytes[start..end].eq_ignore_ascii_case(needle_bytes) {
+            return true;
+        }
+        offset = start + 1;
+    }
+    false
 }

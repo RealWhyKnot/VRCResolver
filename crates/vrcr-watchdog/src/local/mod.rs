@@ -146,7 +146,10 @@ pub struct Local {
     visitor: Mutex<Option<(String, Instant)>>,
 }
 
-pub fn client(tls: rustls::ClientConfig) -> Result<Client, String> {
+pub fn client(mut tls: rustls::ClientConfig) -> Result<Client, String> {
+    if tls.alpn_protocols.is_empty() {
+        tls.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
+    }
     Client::builder()
         .tls_backend_preconfigured(tls)
         .no_proxy()
@@ -154,6 +157,10 @@ pub fn client(tls: rustls::ClientConfig) -> Result<Client, String> {
         .redirect(redirects())
         .connect_timeout(CONNECT_TIMEOUT)
         .timeout(REQUEST_TIMEOUT)
+        .pool_idle_timeout(Duration::from_secs(90))
+        .tcp_keepalive(Some(Duration::from_secs(30)))
+        .tcp_nodelay(true)
+        .http2_adaptive_window(true)
         .user_agent(youtube::USER_AGENT)
         .build()
         .map_err(|error| format!("configure local resolve HTTP client: {error}"))
@@ -185,7 +192,7 @@ impl Local {
         if self.manifests.is_resting() {
             return Err("resting");
         }
-        let relay = self.relay_base().await.ok_or("relay_down")?;
+        let relay = (self.relay)().ok_or("relay_down")?;
         let visitor = self.visitor().await?;
         let player = self.player(&id, &visitor).await?;
         let hls = match youtube::manifest_url(&player, &id) {
@@ -220,14 +227,6 @@ impl Local {
             video_codec: picked.video_codec,
             audio_codec: picked.audio_codec,
         })
-    }
-
-    async fn relay_base(&self) -> Option<String> {
-        let relay = Arc::clone(&self.relay);
-        tokio::task::spawn_blocking(move || relay())
-            .await
-            .ok()
-            .flatten()
     }
 
     async fn visitor(&self) -> Result<String, &'static str> {

@@ -148,8 +148,8 @@ where
     let mut binding = binding.map(bindings::PlaylistBinding::new);
     let mut splitter = LineSplitter::default();
     let mut pending = BytesMut::with_capacity(FLUSH_THRESHOLD * 2);
+    let mut ready: Vec<Bytes> = Vec::new();
     let mut first = true;
-    let mut lines: Vec<Vec<u8>> = Vec::new();
     let mut done = false;
     let mut media = live::MediaInformation {
         live: true,
@@ -159,25 +159,17 @@ where
     let mut master = false;
     let mut tail_duration = Duration::ZERO;
     while !done {
-        match input.next().await {
-            Some(chunk) => {
-                let chunk = chunk?;
-                media.bytes = media
-                    .bytes
-                    .saturating_add(u64::try_from(chunk.len()).unwrap_or(u64::MAX));
-                splitter.push(&chunk, &mut lines);
+        let mut handle_line = |raw: &[u8]| {
+            if result.exceeded {
+                return;
             }
-            None => {
-                splitter.finish(&mut lines);
-                done = true;
-            }
-        }
-        for raw in lines.drain(..) {
             result.bytes_in += u64::try_from(raw.len()).expect("length fits the byte counter");
-            let text = String::from_utf8_lossy(&raw);
+            let text = String::from_utf8_lossy(raw);
             match text.trim().split(':').next().unwrap_or_default() {
                 "#EXTM3U" => hls = true,
-                "#EXT-X-STREAM-INF" | "#EXT-X-MEDIA" | "#EXT-X-I-FRAME-STREAM-INF" => master = true,
+                "#EXT-X-STREAM-INF" | "#EXT-X-MEDIA" | "#EXT-X-I-FRAME-STREAM-INF" => {
+                    master = true;
+                }
                 "#EXTINF" => {
                     media.segments += 1;
                     if media.segments > 1
@@ -214,13 +206,30 @@ where
             result.bytes_out +=
                 u64::try_from(localized.len()).expect("length fits the byte counter");
             if pending.len() >= FLUSH_THRESHOLD {
-                output.write(pending.split().freeze()).await?;
+                ready.push(pending.split().freeze());
             }
             if result.bytes_out > max_bytes {
                 result.exceeded = true;
-                done = true;
-                break;
             }
+        };
+        match input.next().await {
+            Some(chunk) => {
+                let chunk = chunk?;
+                media.bytes = media
+                    .bytes
+                    .saturating_add(u64::try_from(chunk.len()).unwrap_or(u64::MAX));
+                splitter.push_each(&chunk, &mut handle_line);
+            }
+            None => {
+                splitter.finish_each(&mut handle_line);
+                done = true;
+            }
+        }
+        for batch in ready.drain(..) {
+            output.write(batch).await?;
+        }
+        if result.exceeded {
+            done = true;
         }
     }
     if !pending.is_empty() {
@@ -286,7 +295,6 @@ where
 {
     let mut buffered = BytesMut::new();
     let mut splitter = LineSplitter::default();
-    let mut lines = Vec::new();
     let mut first_line = true;
     let started = tokio::time::Instant::now();
     let mut segments = 0;
@@ -342,9 +350,12 @@ where
             .await;
         }
         buffered.extend_from_slice(&chunk);
-        splitter.push(&chunk, &mut lines);
-        let bypass = lines.drain(..).any(|line| {
-            let line = String::from_utf8_lossy(&line);
+        let mut bypass = false;
+        splitter.push_each(&chunk, |raw| {
+            if bypass {
+                return;
+            }
+            let line = String::from_utf8_lossy(raw);
             if line.starts_with("#EXTINF:") {
                 segments += 1;
             }
@@ -359,10 +370,11 @@ where
             if first_line {
                 first_line = false;
                 if line.trim() != "#EXTM3U" {
-                    return true;
+                    bypass = true;
+                    return;
                 }
             }
-            matches!(
+            if matches!(
                 line.trim().split(':').next().unwrap_or_default(),
                 "#EXT-X-ENDLIST"
                     | "#EXT-X-PLAYLIST-TYPE"
@@ -375,7 +387,9 @@ where
                     | "#EXT-X-RENDITION-REPORT"
                     | "#EXT-X-SKIP"
                     | "#EXT-X-DEFINE"
-            )
+            ) {
+                bypass = true;
+            }
         });
         if bypass
             || (stream_directly && !live_header)
@@ -399,19 +413,18 @@ where
             .await;
         }
     }
+    let bytes_in = u64::try_from(buffered.len()).unwrap_or(u64::MAX);
+    let has_crlf = memchr::memchr(b'\r', &buffered)
+        .is_some_and(|_| buffered.windows(2).any(|pair| pair == b"\r\n"));
     let (body, media) = match std::str::from_utf8(&buffered) {
-        Ok(body) => {
-            let (trimmed, media) = live::trim(body);
-            (Bytes::copy_from_slice(trimmed.as_bytes()), media)
-        }
-        Err(_) => (buffered.clone().freeze(), None),
+        Ok(body) => match live::trim(body) {
+            (Cow::Owned(trimmed), media) => (Bytes::from(trimmed.into_bytes()), media),
+            (Cow::Borrowed(_), media) => (buffered.freeze(), media),
+        },
+        Err(_) => (buffered.freeze(), None),
     };
     let trimmed = media.is_some_and(|information| information.kept < information.segments);
-    let ending: &[u8] = if trimmed && buffered.windows(2).any(|pair| pair == b"\r\n") {
-        b"\r\n"
-    } else {
-        b"\n"
-    };
+    let ending: &[u8] = if trimmed && has_crlf { b"\r\n" } else { b"\n" };
     let mut result = localize_stream_with_ending(
         policy,
         futures_util::stream::iter([Ok(body)]),
@@ -421,7 +434,7 @@ where
         binding,
     )
     .await?;
-    result.bytes_in = u64::try_from(buffered.len()).unwrap_or(u64::MAX);
+    result.bytes_in = bytes_in;
     result.changed |= trimmed;
     if media.is_some() {
         result.media = media;

@@ -22,7 +22,7 @@ pub(super) struct MediaValidators {
     plays: Mutex<HashMap<String, VecDeque<Media>>>,
 }
 
-fn variant(request: &HeaderMap) -> HeaderMap {
+pub(super) fn variant(request: &HeaderMap) -> HeaderMap {
     let mut headers = request.clone();
     for name in [
         "range",
@@ -41,16 +41,33 @@ impl MediaValidators {
         &self,
         playback: &str,
         target: &str,
-        request: &HeaderMap,
+        request: HeaderMap,
         headers: &HeaderMap,
         media: bool,
     ) {
+        let etag = media.then(|| headers.get(ETAG).cloned()).flatten();
+        let modified = media.then(|| headers.get(LAST_MODIFIED).cloned()).flatten();
+        let store = etag.is_some() || modified.is_some();
         let now = Instant::now();
         let mut plays = self.plays.lock().unwrap_or_else(|error| error.into_inner());
+        if !store && !plays.contains_key(playback) {
+            drop(plays);
+            return;
+        }
         plays.retain(|_, entries| {
             entries.retain(|entry| now.saturating_duration_since(entry.seen) < EXPIRY);
             !entries.is_empty()
         });
+        if !store {
+            if let Some(entries) = plays.get_mut(playback) {
+                entries.retain(|entry| entry.target != target || entry.request != request);
+                if entries.is_empty() {
+                    plays.remove(playback);
+                }
+            }
+            drop(plays);
+            return;
+        }
         if plays.len() >= CAPACITY
             && !plays.contains_key(playback)
             && let Some(oldest) = plays
@@ -61,15 +78,8 @@ impl MediaValidators {
         {
             plays.remove(&oldest);
         }
-        let request = variant(request);
         let entries = plays.entry(playback.to_owned()).or_default();
         entries.retain(|entry| entry.target != target || entry.request != request);
-        let etag = headers.get(ETAG).cloned();
-        let modified = headers.get(LAST_MODIFIED).cloned();
-        if !media || (etag.is_none() && modified.is_none()) {
-            drop(plays);
-            return;
-        }
         entries.push_back(Media {
             target: target.to_owned(),
             request,

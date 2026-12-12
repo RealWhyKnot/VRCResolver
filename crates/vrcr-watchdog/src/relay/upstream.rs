@@ -1,9 +1,10 @@
+use std::collections::HashMap;
 use std::future::Future;
 use std::io;
 use std::net::SocketAddr;
 use std::pin::Pin;
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use bytes::Bytes;
 use futures_util::{Stream, StreamExt, TryStreamExt};
@@ -15,8 +16,12 @@ use vrcr_shared::url_guard;
 
 pub const MAX_REDIRECTS: usize = 5;
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
-pub const POOL_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
+pub const POOL_IDLE_TIMEOUT: Duration = Duration::from_secs(90);
 pub const TCP_KEEPALIVE: Duration = Duration::from_secs(30);
+const HTTP2_KEEPALIVE_INTERVAL: Duration = Duration::from_secs(20);
+const HTTP2_KEEPALIVE_TIMEOUT: Duration = Duration::from_secs(10);
+const DNS_CACHE_TTL: Duration = Duration::from_secs(60);
+const DNS_CACHE_CAPACITY: usize = 64;
 
 pub type BodyStream = Pin<Box<dyn Stream<Item = io::Result<Bytes>> + Send>>;
 pub type Sending<'a> =
@@ -108,19 +113,26 @@ impl ReqwestUpstream {
     }
 
     fn build(
-        tls: rustls::ClientConfig,
+        mut tls: rustls::ClientConfig,
         overrides: &[(&str, SocketAddr)],
     ) -> Result<ReqwestUpstream, String> {
+        if tls.alpn_protocols.is_empty() {
+            tls.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
+        }
         let mut builder = reqwest::Client::builder()
             .tls_backend_preconfigured(tls)
-            .dns_resolver(GuardedResolver)
+            .dns_resolver(GuardedResolver::default())
             .redirect(redirect::Policy::none())
             .referer(false)
             .no_proxy()
             .connect_timeout(CONNECT_TIMEOUT)
             .pool_idle_timeout(POOL_IDLE_TIMEOUT)
             .tcp_keepalive(Some(TCP_KEEPALIVE))
-            .tcp_nodelay(true);
+            .tcp_nodelay(true)
+            .http2_adaptive_window(true)
+            .http2_keep_alive_interval(Some(HTTP2_KEEPALIVE_INTERVAL))
+            .http2_keep_alive_timeout(HTTP2_KEEPALIVE_TIMEOUT)
+            .http2_keep_alive_while_idle(true);
         for (host, addr) in overrides {
             builder = builder.resolve(host, *addr);
         }
@@ -128,6 +140,18 @@ impl ReqwestUpstream {
             .build()
             .map_err(|error| format!("configure upstream HTTP client: {error}"))?;
         Ok(ReqwestUpstream { client })
+    }
+
+    pub fn prewarm(&self, urls: &[&str]) {
+        for raw in urls {
+            let Ok(url) = Url::parse(raw) else {
+                continue;
+            };
+            let client = self.client.clone();
+            tokio::spawn(async move {
+                let _ = tokio::time::timeout(Duration::from_secs(4), client.get(url).send()).await;
+            });
+        }
     }
 }
 
@@ -206,12 +230,63 @@ fn describe(error: reqwest::Error) -> UpstreamError {
     UpstreamError::new(kind, message)
 }
 
-struct GuardedResolver;
+struct CachedAddresses {
+    expires: Instant,
+    addresses: Vec<SocketAddr>,
+}
+
+#[derive(Clone, Default)]
+struct GuardedResolver {
+    cache: Arc<Mutex<HashMap<String, CachedAddresses>>>,
+}
+
+impl GuardedResolver {
+    fn lookup_cached(&self, key: &str, now: Instant) -> Option<Vec<SocketAddr>> {
+        let mut cache = self.cache.lock().unwrap_or_else(|error| error.into_inner());
+        let cached = cache
+            .get(key)
+            .and_then(|entry| (entry.expires > now).then(|| entry.addresses.clone()));
+        if cached.is_none() {
+            cache.remove(key);
+        }
+        drop(cache);
+        cached
+    }
+
+    fn store_cached(&self, key: String, addresses: Vec<SocketAddr>, now: Instant) {
+        let mut cache = self.cache.lock().unwrap_or_else(|error| error.into_inner());
+        cache.retain(|_, entry| entry.expires > now);
+        if cache.len() >= DNS_CACHE_CAPACITY
+            && !cache.contains_key(&key)
+            && let Some(oldest) = cache
+                .iter()
+                .min_by_key(|(_, entry)| entry.expires)
+                .map(|(host, _)| host.clone())
+        {
+            cache.remove(&oldest);
+        }
+        cache.insert(
+            key,
+            CachedAddresses {
+                expires: now + DNS_CACHE_TTL,
+                addresses,
+            },
+        );
+        drop(cache);
+    }
+}
 
 impl Resolve for GuardedResolver {
     fn resolve(&self, name: Name) -> Resolving {
         let host = name.as_str().to_owned();
+        let resolver = self.clone();
         Box::pin(async move {
+            let key = host.to_ascii_lowercase();
+            let now = Instant::now();
+            if let Some(addrs) = resolver.lookup_cached(&key, now) {
+                let addrs: Addrs = Box::new(addrs.into_iter());
+                return Ok(addrs);
+            }
             let addrs: Vec<SocketAddr> =
                 tokio::net::lookup_host((host.as_str(), 0)).await?.collect();
             if let Some(bad) = addrs
@@ -221,6 +296,9 @@ impl Resolve for GuardedResolver {
                 let err =
                     io::Error::new(io::ErrorKind::PermissionDenied, blocked_message(bad.ip()));
                 return Err(Box::<dyn std::error::Error + Send + Sync>::from(err));
+            }
+            if !addrs.is_empty() {
+                resolver.store_cached(key, addrs.clone(), Instant::now());
             }
             let addrs: Addrs = Box::new(addrs.into_iter());
             Ok(addrs)

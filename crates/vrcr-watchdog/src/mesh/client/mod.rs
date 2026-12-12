@@ -184,6 +184,7 @@ struct Server {
     server_version: Option<String>,
     yt_dlp_version: Option<String>,
     is_v3: bool,
+    is_v4_native: bool,
     negotiated_format: String,
     is_msgpack: bool,
     current_host: String,
@@ -423,7 +424,10 @@ impl Mesh for MeshClient {
         if playback_feedback.url.is_empty() || playback_feedback.kind.is_empty() {
             return;
         }
-        let features = lock(&inner.server).features.clone();
+        let (features, is_v4_native) = {
+            let server = lock(&inner.server);
+            (server.features.clone(), server.is_v4_native)
+        };
         let features = features.as_deref();
         if !has_feature(features, feature::PLAYBACK_FEEDBACK) {
             return;
@@ -479,6 +483,13 @@ impl Mesh for MeshClient {
         });
         let inner = Arc::clone(inner);
         tokio::spawn(async move {
+            if is_v4_native
+                && let Ok(value) = serde_json::from_str::<Value>(&payload)
+                && let Ok(bytes) = frames::encode_msgpack_control(&value)
+            {
+                let _ = inner.send_binary(&link, bytes).await;
+                return;
+            }
             let _ = inner.send_text(&link, payload).await;
         });
     }

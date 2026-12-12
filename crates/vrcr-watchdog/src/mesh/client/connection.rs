@@ -123,6 +123,13 @@ impl Inner {
         let node = self.config.proxy_host.clone();
         self.prepare_welcome_state(&node);
         let url = (self.config.url_for_host)(&node);
+        let upgrade_headers = connect::UpgradeHeaders {
+            client_id: (!self.client_id.is_empty()).then(|| self.client_id.clone()),
+            welcome_hash: self
+                .welcome_cache
+                .get(&node)
+                .and_then(|entry| entry.welcome_hash),
+        };
         self.connect_in_flight.store(true, Ordering::SeqCst);
         let mut probe = Probe::default();
         let started = Self::now();
@@ -130,9 +137,10 @@ impl Inner {
         let outcome = tokio::select! {
             result = timeout_at(
                 connect_deadline,
-                connect::open(
+                connect::open_with_headers(
                     &url,
                     &self.config.user_agent,
+                    &upgrade_headers,
                     connect_deadline,
                     || self.tls_config(),
                     &mut probe,
@@ -180,17 +188,29 @@ impl Inner {
         opened: connect::Opened,
     ) -> Attempt {
         let node = self.config.proxy_host.clone();
-        let is_v3 = should_send_client_hello(opened.subprotocol.as_deref());
-        lock(&self.server).is_v3 = is_v3;
+        let is_v4_native = opened.subprotocol.as_deref() == Some(wire::SUBPROTOCOL_V4_NATIVE);
+        let is_v3 = is_v4_native || should_send_client_hello(opened.subprotocol.as_deref());
+        {
+            let mut server = lock(&self.server);
+            server.is_v3 = is_v3;
+            server.is_v4_native = is_v4_native;
+            if is_v4_native {
+                server.is_msgpack = true;
+                server.negotiated_format = format::MSGPACK.to_owned();
+            }
+        }
         self.log.line(&format!(
-            "[mesh][v3] negotiated subprotocol={} v3={is_v3} deflate-offered=false",
+            "[mesh][v3] negotiated subprotocol={} v3={is_v3} deflate-offered=false v4-native={is_v4_native}",
             opened.subprotocol.as_deref().unwrap_or("<none>")
         ));
 
         let (sink, stream) = opened.socket.split();
         let link = Arc::new(Link::new(sink));
         *lock(&self.current) = Some(Arc::clone(&link));
-        if is_v3 && let Err(text) = self.send_client_hello(&link, &node).await {
+        if is_v3
+            && !is_v4_native
+            && let Err(text) = self.send_client_hello(&link, &node).await
+        {
             let reason = format!(
                 "client_hello send failed: {}",
                 sanitize_for_console(&text, 160)
@@ -199,6 +219,9 @@ impl Inner {
             self.report_failure(&reason);
             self.finish_link(&link);
             return Attempt::Ended(None);
+        }
+        if is_v4_native {
+            self.prime_v4_cached_state(&link, &node);
         }
         self.console_connected();
         *lock(&self.last_pong) = Some(Self::now());
@@ -323,7 +346,40 @@ impl Inner {
         link.down.send_replace(true);
     }
 
+    pub(super) fn prime_v4_cached_state(&self, link: &Arc<Link>, node: &str) {
+        let Some(entry) = self.welcome_cache.get(node) else {
+            return;
+        };
+        let negotiated = entry
+            .protocol_version
+            .clamp(1, wire::CLIENT_PROTOCOL_VERSION);
+        {
+            let mut server = lock(&self.server);
+            server.protocol_version = negotiated;
+            server.node = entry.node.clone();
+            server.features = entry.features.clone();
+            server.warp_active = entry.warp_active;
+            server.server_version = entry.server_version.clone();
+            server.yt_dlp_version = entry.yt_dlp_version.clone();
+        }
+        self.apply_first_party(
+            entry.features.as_deref(),
+            entry.first_party_hosts.as_deref(),
+            entry.playback_proxy_paths.as_deref(),
+        );
+        self.apply_native_fallback(entry.native_fallback_hosts.as_deref());
+        self.mark_link_ready(link);
+    }
+
     pub(super) async fn send_text(&self, link: &Link, text: String) -> Result<bool, String> {
+        self.send_message(link, Message::text(text)).await
+    }
+
+    pub(super) async fn send_binary(&self, link: &Link, bytes: Vec<u8>) -> Result<bool, String> {
+        self.send_message(link, Message::Binary(bytes.into())).await
+    }
+
+    async fn send_message(&self, link: &Link, message: Message) -> Result<bool, String> {
         if !link.is_open() {
             return Ok(false);
         }
@@ -338,7 +394,7 @@ impl Inner {
         if !link.is_open() {
             return Ok(false);
         }
-        match timeout_at(deadline, sink.send(Message::text(text))).await {
+        match timeout_at(deadline, sink.send(message)).await {
             Ok(Ok(())) => Ok(true),
             Ok(Err(error)) => Err(error.to_string()),
             Err(_) => {
