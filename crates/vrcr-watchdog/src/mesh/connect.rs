@@ -510,7 +510,9 @@ pub fn check_upgrade_response(head: &str, key: &str) -> Result<Option<String>, S
     }
     match protocol.filter(|part| !part.is_empty()) {
         None => Ok(None),
-        Some(part) if part == SUBPROTOCOL_V3 => Ok(Some(part.to_owned())),
+        Some(part) if part == SUBPROTOCOL_V3 || part == SUBPROTOCOL_V4_NATIVE => {
+            Ok(Some(part.to_owned()))
+        }
         Some(part) => Err(format!(
             "server picked a subprotocol that was not offered: {part}"
         )),
