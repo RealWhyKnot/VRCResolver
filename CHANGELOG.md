@@ -11,6 +11,12 @@ Release entries are listed newest first. This changelog starts with the first pu
 
 ## Unreleased
 
+_No notable changes since the last release._
+
+---
+
+## [v2026.12.12.2](https://github.com/RealWhyKnot/VRCResolver/releases/tag/v2026.12.12.2) - 2026-12-12
+
 ### Added
 
 - Add Linux and Proton runtime support (668ec17)
