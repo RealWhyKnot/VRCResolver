@@ -89,14 +89,18 @@ _No notable changes since the last release._
 '@
 
     Save-TestChange -Path 'CHANGELOG.md' -Content $initialChangelog -Subject 'chore: initial changelog'
-    Save-TestChange -Path 'src.txt' -Content "feature`n" -Subject 'feat(mesh): test changelog append'
+    Save-TestChange -Path 'src.txt' -Content "feature`n" -Subject 'feat(mesh): test changelog append (2026.6.4.0-beta)'
+    Save-TestChange -Path 'deps.txt' -Content "deps`n" -Subject 'chore(deps): bump crate (2026.6.4.0-11DF) (#93)'
 
-    & $Updater -Mode Append -Range 'HEAD~1..HEAD' -RepoRoot $TempRoot
+    & $Updater -Mode Append -Range 'HEAD~2..HEAD' -RepoRoot $TempRoot
     if ($LASTEXITCODE -ne 0) { throw "Update-Changelog Append failed with exit code $LASTEXITCODE" }
 
     $changelog = [System.IO.File]::ReadAllText((Join-Path $TempRoot 'CHANGELOG.md'), $Utf8NoBom)
     Assert-IncludedText -Text $changelog -Expected '### Added'
     Assert-IncludedText -Text $changelog -Expected '**mesh:** Test changelog append'
+    Assert-ExcludedText -Text $changelog -Unexpected '(2026.6.4.0-beta)'
+    Assert-IncludedText -Text $changelog -Expected '**deps:** Bump crate (#93)'
+    Assert-ExcludedText -Text $changelog -Unexpected '(2026.6.4.0-11DF)'
 
     $callOptions1 = @{
         Mode     = 'Promote'
