@@ -26,6 +26,7 @@ Release entries are listed newest first. This changelog starts with the first pu
 ### Fixed
 
 - Accept v4-native subprotocol on upgrade (f1981cf)
+- Strip beta and pr build stamps (deddca0)
 
 ---
 
