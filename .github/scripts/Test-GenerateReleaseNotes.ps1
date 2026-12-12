@@ -118,7 +118,7 @@ try {
     $callOptions3 = @{
         Path    = 'src.txt'
         Content = "beta`n"
-        Subject = 'fix(relay): beta port fallback'
+        Subject = 'fix(relay): beta port fallback (2026.5.2.0-beta)'
     }
     Save-TestChange @callOptions3
     Invoke-Git -Arguments @('tag', '-a', 'v2026.5.2.1-beta', '-m', 'vrcresolver 2026.5.2.1-beta')
@@ -126,7 +126,7 @@ try {
     $callOptions4 = @{
         Path    = 'src.txt'
         Content = "stable`n"
-        Subject = 'fix(vrclog): stable startup tail'
+        Subject = 'fix(vrclog): stable startup tail (2026.5.3.0) (#93)'
     }
     Save-TestChange @callOptions4
     Invoke-Git -Arguments @('tag', '-a', 'v2026.5.3.0', '-m', 'vrcresolver 2026.5.3.0')
@@ -158,6 +158,7 @@ try {
     $BetaNotes = (& $Generator @callOptions6) -join "`n"
 
     Assert-IncludedText -Text $BetaNotes -Expected 'fix(relay): beta port fallback'
+    Assert-ExcludedText -Text $BetaNotes -Unexpected '(2026.5.2.0-beta)'
     Assert-IncludedText -Text $BetaNotes -Expected 'compare/v2026.5.2.0...v2026.5.2.1-beta'
     Assert-ExcludedText -Text $BetaNotes -Unexpected 'fix(helper): plain prerelease fallback'
     Assert-ExcludedText -Text $BetaNotes -Unexpected 'fix(vrclog): stable startup tail'
@@ -174,6 +175,8 @@ try {
     Assert-IncludedText -Text $PlainPrereleaseNotes -Expected 'fix(helper): plain prerelease fallback'
     Assert-IncludedText -Text $PlainPrereleaseNotes -Expected 'compare/v2026.5.1.0...v2026.5.2.0'
     Assert-ExcludedText -Text $PlainPrereleaseNotes -Unexpected 'fix(relay): beta port fallback'
+    Assert-ExcludedText -Text $StableNotes -Unexpected '(2026.5.3.0)'
+    Assert-IncludedText -Text $StableNotes -Expected 'fix(vrclog): stable startup tail (#93)'
 
     $null = New-Item -ItemType Directory -Force -Path 'artifacts'
     $zipPath = Join-Path $TempRoot 'artifacts/vrcresolver-v2026.5.3.0.zip'

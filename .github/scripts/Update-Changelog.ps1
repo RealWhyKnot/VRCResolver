@@ -64,7 +64,8 @@ function Remove-BuildStamp {
     [OutputType([string])]
 
     param([string]$Subject)
-    return ($Subject -replace ' \(\d{4}\.\d+\.\d+\.\d+(-([A-Fa-f0-9]{4,8}|beta))?\)$', '').Trim()
+    $cleaned = $Subject -replace '\s*\(\d{4}\.\d+\.\d+\.\d+(?:-(?:[A-Fa-f0-9]{4,8}|beta))?\)\s*', ' '
+    return ($cleaned.Trim() -replace '\s{2,}', ' ')
 }
 
 function ConvertFrom-CommitSubject {

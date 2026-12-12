@@ -219,7 +219,7 @@ $entries = foreach ($line in $lines) {
     elseif ($AuthorHandleMap.ContainsKey($author)) { $author = $AuthorHandleMap[$author] }
     $subject = $parts[3]
 
-    $subject = $subject -replace '\s*\(\d{4}\.\d+\.\d+\.\d+-[A-Fa-f0-9]+\)\s*', ' '
+    $subject = $subject -replace '\s*\(\d{4}\.\d+\.\d+\.\d+(?:-(?:[A-Fa-f0-9]+|beta))?\)\s*', ' '
     $subject = $subject.Trim() -replace '\s{2,}', ' '
 
     [pscustomobject]@{

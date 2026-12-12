@@ -18,8 +18,8 @@ Release entries are listed newest first. This changelog starts with the first pu
 ### Changed
 
 - **deps:** Bump windows-sys from 0.61.2 to 0.101.0 (#91) (74e4e86)
-- **deps:** Bump minor-and-patch group and use aws_lc_rs (2026.12.11.0-11DF) (#90) (33e1571)
-- **deps:** Bump windows and windows-core to 0.101.0 (2026.12.11.0-11DF) (#93) (46b2f44)
+- **deps:** Bump minor-and-patch group and use aws_lc_rs (#90) (33e1571)
+- **deps:** Bump windows and windows-core to 0.101.0 (#93) (46b2f44)
 - Optimize client hot paths and add v4 tunnel (c012581)
 - Add v5 protocol and relay prefetch (215cc06)
 
