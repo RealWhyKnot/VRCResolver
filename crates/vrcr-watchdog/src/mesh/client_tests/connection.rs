@@ -77,3 +77,33 @@ async fn client_hello_failure_clears_current_and_ends_attempt_without_link() {
             .contains("client_hello send failed")
     );
 }
+
+#[test]
+fn upgrade_response_accepts_v4_native_and_v3_only() {
+    use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
+    use vrcr_shared::wire::SUBPROTOCOL_V4_NATIVE;
+
+    use crate::mesh::connect::check_upgrade_response;
+
+    let key = "dGhlIHNhbXBsZSBub25jZQ==";
+    let accept = derive_accept_key(key.as_bytes());
+    let check = |selected: Option<&str>| {
+        let header = selected.map_or(String::new(), |value| {
+            format!("Sec-WebSocket-Protocol: {value}\r\n")
+        });
+        let head = format!(
+            "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {accept}\r\n{header}\r\n"
+        );
+        check_upgrade_response(&head, key)
+    };
+    assert_eq!(
+        check(Some(SUBPROTOCOL_V4_NATIVE)),
+        Ok(Some(SUBPROTOCOL_V4_NATIVE.to_owned()))
+    );
+    assert_eq!(
+        check(Some(SUBPROTOCOL_V3)),
+        Ok(Some(SUBPROTOCOL_V3.to_owned()))
+    );
+    assert_eq!(check(None), Ok(None));
+    assert!(check(Some("unknown-v9")).is_err());
+}
