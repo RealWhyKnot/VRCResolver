@@ -22,6 +22,10 @@ Release entries are listed newest first. This changelog starts with the first pu
 - **deps:** Bump windows and windows-core to 0.101.0 (2026.12.11.0-11DF) (#93) (46b2f44)
 - Optimize client hot paths and add v4 tunnel (c012581)
 
+### Fixed
+
+- Accept v4-native subprotocol on upgrade (f1981cf)
+
 ---
 
 ## [v2026.12.7.0](https://github.com/RealWhyKnot/VRCResolver/releases/tag/v2026.12.7.0) - 2026-12-07
