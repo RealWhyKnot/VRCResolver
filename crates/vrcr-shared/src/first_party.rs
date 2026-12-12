@@ -2,7 +2,7 @@ use std::net::IpAddr;
 
 use url::Url;
 
-use crate::url_guard::ends_with_ignore_case;
+use crate::url_guard::{contains_ignore_case, ends_with_ignore_case};
 
 pub const MAX_SERVER_PROVIDED_ENTRIES: usize = 8;
 
@@ -166,9 +166,4 @@ fn path_is_or_under(path: &str, prefix: &str) -> bool {
             && path.is_char_boundary(prefix.len())
             && path[..prefix.len()].eq_ignore_ascii_case(prefix)
             && path.as_bytes()[prefix.len()] == b'/')
-}
-
-pub(crate) fn contains_ignore_case(hay: &str, needle: &str) -> bool {
-    hay.to_ascii_lowercase()
-        .contains(&needle.to_ascii_lowercase())
 }

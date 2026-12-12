@@ -201,6 +201,10 @@ struct BodyLength {
     expected: Option<u64>,
 }
 
+const STREAM_CHANNEL_CAPACITY: usize = 16;
+const BYTE_FLUSH_THRESHOLD: u64 = 64 * 1024;
+const BYTE_FLUSH_INTERVAL: Duration = Duration::from_millis(200);
+
 async fn pump_body(
     inner: Arc<Inner>,
     exchange: Exchange,
@@ -211,26 +215,30 @@ async fn pump_body(
     abort: CancellationToken,
 ) {
     let mut bytes_sent: u64 = 0;
+    let mut pending_bytes: u64 = 0;
+    let mut last_flush = Instant::now();
     let mut failure: Option<String> = None;
     let mut stopped = false;
+    let idle_sleep = tokio::time::sleep(inner.idle_timeout);
+    let write_sleep = tokio::time::sleep(inner.downstream_timeout);
+    tokio::pin!(idle_sleep, write_sleep);
     loop {
-        let read = tokio::select! {
+        idle_sleep
+            .as_mut()
+            .reset(tokio::time::Instant::now() + inner.idle_timeout);
+        let chunk = tokio::select! {
             biased;
             () = inner.shutdown.cancelled() => { stopped = true; break; }
             () = sender.closed() => { failure = Some("client_disconnect".to_owned()); break; }
-            result = tokio::time::timeout(inner.idle_timeout, upstream.next()) => result,
-        };
-        let chunk = match read {
-            Err(_) => {
-                failure = Some("body_idle_timeout".to_owned());
-                break;
-            }
-            Ok(None) => break,
-            Ok(Some(Err(_))) => {
-                failure = Some("upstream_body_error".to_owned());
-                break;
-            }
-            Ok(Some(Ok(bytes))) => bytes,
+            () = &mut idle_sleep => { failure = Some("body_idle_timeout".to_owned()); break; }
+            result = upstream.next() => match result {
+                None => break,
+                Some(Err(_)) => {
+                    failure = Some("upstream_body_error".to_owned());
+                    break;
+                }
+                Some(Ok(bytes)) => bytes,
+            },
         };
         let count = u64::try_from(chunk.len()).expect("length fits the byte counter");
         if length
@@ -240,31 +248,51 @@ async fn pump_body(
             failure = Some("upstream_body_error".to_owned());
             break;
         }
-        let sent = tokio::select! {
-            () = inner.shutdown.cancelled() => { stopped = true; break; }
-            result = tokio::time::timeout(inner.downstream_timeout, sender.send(chunk)) => result,
-        };
-        match sent {
-            Err(_) => {
-                failure = Some("body_write_timeout".to_owned());
-                break;
-            }
-            Ok(Err(_)) => {
+        match sender.try_send(chunk) {
+            Ok(()) => {}
+            Err(mpsc::error::TrySendError::Closed(_)) => {
                 failure = Some("client_disconnect".to_owned());
                 break;
             }
-            Ok(Ok(())) => {
-                bytes_sent += count;
-                inner.dependencies.stats.record_relay_bytes(
-                    exchange.upstream_class,
-                    count,
-                    (inner.dependencies.now)(),
-                );
-                if length.declared == length.expected && length.declared == Some(bytes_sent) {
+            Err(mpsc::error::TrySendError::Full(chunk)) => {
+                write_sleep
+                    .as_mut()
+                    .reset(tokio::time::Instant::now() + inner.downstream_timeout);
+                let sent = tokio::select! {
+                    () = inner.shutdown.cancelled() => { stopped = true; break; }
+                    () = &mut write_sleep => {
+                        failure = Some("body_write_timeout".to_owned());
+                        break;
+                    }
+                    result = sender.send(chunk) => result,
+                };
+                if sent.is_err() {
+                    failure = Some("client_disconnect".to_owned());
                     break;
                 }
             }
         }
+        bytes_sent += count;
+        pending_bytes += count;
+        if pending_bytes >= BYTE_FLUSH_THRESHOLD || last_flush.elapsed() >= BYTE_FLUSH_INTERVAL {
+            inner.dependencies.stats.record_relay_bytes(
+                exchange.upstream_class,
+                pending_bytes,
+                (inner.dependencies.now)(),
+            );
+            pending_bytes = 0;
+            last_flush = Instant::now();
+        }
+        if length.declared == length.expected && length.declared == Some(bytes_sent) {
+            break;
+        }
+    }
+    if pending_bytes > 0 {
+        inner.dependencies.stats.record_relay_bytes(
+            exchange.upstream_class,
+            pending_bytes,
+            (inner.dependencies.now)(),
+        );
     }
     if failure.is_none()
         && !stopped
@@ -293,7 +321,7 @@ async fn pump_body(
 }
 
 pub(super) fn channel_body(abort: &CancellationToken) -> (mpsc::Sender<Bytes>, Body) {
-    let (sender, mut receiver) = mpsc::channel::<Bytes>(1);
+    let (sender, mut receiver) = mpsc::channel::<Bytes>(STREAM_CHANNEL_CAPACITY);
     let abort = abort.clone();
     let stream = futures_util::stream::poll_fn(move |cx| match receiver.poll_recv(cx) {
         Poll::Ready(Some(bytes)) => Poll::Ready(Some(Ok::<_, io::Error>(Frame::data(bytes)))),

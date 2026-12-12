@@ -56,32 +56,34 @@ impl<'a> ResolveTrace<'a> {
 
     pub fn reply(&mut self, frame: &[u8], cached: bool) {
         match serde_json::from_slice::<ResolveResponse>(frame) {
-            Ok(response) => {
-                self.playback.resolved(
-                    &self.request,
-                    &response,
-                    super::ResolveDelivery {
-                        cached,
-                        retried: self.retried,
-                        bytes: frame.len(),
-                    },
-                    SystemTime::now(),
-                    self.console,
-                );
-                self.finished = true;
-                if response.action != "resolved" {
-                    self.playback.close(
-                        &self.request.id,
-                        "resolve_fallback",
-                        SystemTime::now(),
-                        self.console,
-                    );
-                }
-            }
+            Ok(response) => self.reply_parsed(&response, frame.len(), cached),
             Err(_) => {
                 self.reason = "reply_parse_failed";
                 self.sent = "received_frame";
             }
+        }
+    }
+
+    pub fn reply_parsed(&mut self, response: &ResolveResponse, bytes: usize, cached: bool) {
+        self.playback.resolved(
+            &self.request,
+            response,
+            super::ResolveDelivery {
+                cached,
+                retried: self.retried,
+                bytes,
+            },
+            SystemTime::now(),
+            self.console,
+        );
+        self.finished = true;
+        if response.action != "resolved" {
+            self.playback.close(
+                &self.request.id,
+                "resolve_fallback",
+                SystemTime::now(),
+                self.console,
+            );
         }
     }
 }

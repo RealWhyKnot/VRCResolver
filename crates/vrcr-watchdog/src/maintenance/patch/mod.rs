@@ -179,19 +179,12 @@ pub fn vrc_process_state_line(running: &[(u32, Option<SystemTime>)]) -> String {
 }
 
 pub fn log_vrc_process_state(console: &Console) {
-    let running: Vec<(u32, Option<SystemTime>)> = vrcr_shared::windows::list_processes()
-        .into_iter()
-        .filter(|process_information| {
-            vrcr_shared::windows::process_stem(&process_information.executable)
-                .eq_ignore_ascii_case("VRChat")
-        })
-        .map(|process_information| {
-            (
-                process_information.pid,
-                vrcr_shared::windows::process_start_time(process_information.pid),
-            )
-        })
-        .collect();
+    let running: Vec<(u32, Option<SystemTime>)> =
+        vrcr_shared::windows::process_pids_by_stem("VRChat")
+            .unwrap_or_default()
+            .into_iter()
+            .map(|pid| (pid, vrcr_shared::windows::process_start_time(pid)))
+            .collect();
     console.log_write(Component::Patch, &vrc_process_state_line(&running));
     if !running.is_empty() {
         console.event(vrcr_shared::console::Notice::VrchatOpen);

@@ -148,6 +148,9 @@ pub fn run(build: BuildInformation, arguments: &[String]) -> i32 {
     update::apply_staged_updater(&install_dir, &console, &log);
 
     let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(super::worker_thread_count())
+        .max_blocking_threads(16)
+        .thread_name("vrcr-worker")
         .enable_all()
         .build()
     {

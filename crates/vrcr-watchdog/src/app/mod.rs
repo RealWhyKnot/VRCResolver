@@ -46,6 +46,13 @@ pub fn step_budget(name: &str) -> Duration {
         })
 }
 
+pub(crate) fn worker_thread_count() -> usize {
+    std::thread::available_parallelism()
+        .map(std::num::NonZeroUsize::get)
+        .unwrap_or(2)
+        .clamp(2, 4)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Channel {
     Release,

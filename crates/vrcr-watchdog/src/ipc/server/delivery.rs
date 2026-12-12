@@ -54,17 +54,18 @@ impl<M: Mesh> Ipc<M> {
     fn remember_frame(
         &self,
         request: &ResolveRequest,
-        parsed: ResolveResponse,
+        parsed: &ResolveResponse,
         correlation_id: Option<&str>,
     ) -> Option<(String, String)> {
         let url = parsed
             .url
+            .as_deref()
             .filter(|url| !url.is_empty())
             .filter(|_| parsed.action == action::RESOLVED)?;
         if let Some(map) = self.emitted.as_deref() {
-            map.remember(&url, &origin(request, correlation_id));
+            map.remember(url, &origin(request, correlation_id));
         }
-        Some((url, parsed.id))
+        Some((url.to_owned(), parsed.id.clone()))
     }
 
     pub(super) async fn deliver_frame<S: AsyncWrite + Unpin>(
@@ -75,9 +76,22 @@ impl<M: Mesh> Ipc<M> {
         trace: &mut crate::diagnostics::resolve::ResolveTrace<'_>,
         delivery: Delivery<'_>,
     ) -> bool {
-        let (cached, correlation_id) = (delivery.cached, delivery.correlation);
         let parsed = serde_json::from_slice::<ResolveResponse>(frame).ok();
-        let summary = parsed.as_ref().and_then(delivery_summary);
+        self.deliver_frame_parsed(pipe, request, frame, parsed.as_ref(), trace, delivery)
+            .await
+    }
+
+    pub(super) async fn deliver_frame_parsed<S: AsyncWrite + Unpin>(
+        &self,
+        pipe: &mut S,
+        request: &ResolveRequest,
+        frame: &[u8],
+        parsed: Option<&ResolveResponse>,
+        trace: &mut crate::diagnostics::resolve::ResolveTrace<'_>,
+        delivery: Delivery<'_>,
+    ) -> bool {
+        let (cached, correlation_id) = (delivery.cached, delivery.correlation);
+        let summary = parsed.and_then(delivery_summary);
         let recorded =
             parsed.and_then(|parsed| self.record_before_reply(request, parsed, trace, delivery));
         if framing::write_frame(pipe, frame).await.is_err() {
@@ -92,7 +106,11 @@ impl<M: Mesh> Ipc<M> {
                 correlation_id_suffix(correlation_id),
             ));
         }
-        trace.reply(frame, cached);
+        if let Some(parsed) = parsed {
+            trace.reply_parsed(parsed, frame.len(), cached);
+        } else {
+            trace.reply(frame, cached);
+        }
         if let Some(recorded) = recorded {
             self.remember_ids(request, correlation_id, &recorded.caller_id);
             if let (Some(served), Some(hint)) = (recorded.unity, self.hint.as_deref()) {
@@ -105,7 +123,7 @@ impl<M: Mesh> Ipc<M> {
     fn record_before_reply(
         &self,
         request: &ResolveRequest,
-        parsed: ResolveResponse,
+        parsed: &ResolveResponse,
         trace: &crate::diagnostics::resolve::ResolveTrace<'_>,
         delivery: Delivery<'_>,
     ) -> Option<Recorded> {
@@ -141,11 +159,32 @@ impl<M: Mesh> Ipc<M> {
         })
     }
 
-    pub(super) fn store_in_cache(
+    pub(super) fn parse_mesh_response(
+        &self,
+        result: &MeshResult,
+        node_host: &str,
+        id: &str,
+    ) -> Option<ResolveResponse> {
+        match serde_json::from_slice::<ResolveResponse>(&result.frame) {
+            Ok(response) => Some(response),
+            Err(error) => {
+                if result.action == action::RESOLVED
+                    && !node_host.is_empty()
+                    && self.cache.is_some()
+                {
+                    self.log
+                        .line(&format!("[resolve-cache] store failed id={id}: {error}"));
+                }
+                None
+            }
+        }
+    }
+
+    pub(super) fn store_in_cache_parsed(
         &self,
         request: &ResolveRequest,
         node_host: &str,
-        frame: &[u8],
+        parsed: &ResolveResponse,
         id: &str,
         host: &str,
     ) -> Option<CacheCandidate> {
@@ -160,59 +199,51 @@ impl<M: Mesh> Ipc<M> {
             ));
             return None;
         }
-        match serde_json::from_slice::<ResolveResponse>(frame) {
-            Ok(parsed) if parsed.live == Some(true) && parsed.validated == Some(false) => {
-                self.log.line(&format!(
-                    "[resolve-cache] store skipped id={id} host={host} reason=unvalidated_live"
-                ));
-                None
-            }
-            Ok(parsed) => {
-                let default_ttl = parsed.expires_at.as_deref().unwrap_or_default().is_empty();
-                let stored = cache.store_attributed(
-                    &Key::for_request(node_host, request),
-                    &parsed,
-                    Some(
-                        request
-                            .correlation_id
-                            .as_deref()
-                            .filter(|id| !id.is_empty())
-                            .unwrap_or(&request.id),
-                    ),
-                );
-                self.log.line(&format!(
-                    "[resolve-cache] stored id={id} host={host}{}",
-                    if default_ttl {
-                        " ttl=default"
-                    } else {
-                        " ttl=server"
-                    }
-                ));
-                stored.map(|(_, candidate)| candidate)
-            }
-            Err(error) => {
-                self.log
-                    .line(&format!("[resolve-cache] store failed id={id}: {error}"));
-                None
-            }
+        if parsed.live == Some(true) && parsed.validated == Some(false) {
+            self.log.line(&format!(
+                "[resolve-cache] store skipped id={id} host={host} reason=unvalidated_live"
+            ));
+            return None;
         }
+        let default_ttl = parsed.expires_at.as_deref().unwrap_or_default().is_empty();
+        let stored = cache.store_attributed(
+            &Key::for_request(node_host, request),
+            parsed,
+            Some(
+                request
+                    .correlation_id
+                    .as_deref()
+                    .filter(|id| !id.is_empty())
+                    .unwrap_or(&request.id),
+            ),
+        );
+        self.log.line(&format!(
+            "[resolve-cache] stored id={id} host={host}{}",
+            if default_ttl {
+                " ttl=default"
+            } else {
+                " ttl=server"
+            }
+        ));
+        stored.map(|(_, candidate)| candidate)
     }
 }
 
 pub(super) fn caller_frame(
-    response: &mut serde_json::Value,
+    response: &mut ResolveResponse,
+    raw_frame: &[u8],
     id: &str,
     public_message: &mut Option<String>,
 ) -> Option<Vec<u8>> {
-    let fields = response.as_object_mut()?;
-    let message = fields.remove("public_message");
-    let had_message = message.is_some();
-    if let Some(serde_json::Value::String(message)) = message {
+    let message = response.public_message.take();
+    let had_message =
+        message.is_some() || memchr::memmem::find(raw_frame, b"\"public_message\"").is_some();
+    if let Some(message) = message {
         *public_message = Some(message);
     }
-    let changed_id = fields.get("id").and_then(serde_json::Value::as_str) != Some(id);
+    let changed_id = response.id != id;
     if changed_id {
-        fields.insert("id".to_owned(), serde_json::Value::String(id.to_owned()));
+        response.id = id.to_owned();
     }
     (had_message || changed_id)
         .then(|| serde_json::to_vec(response).ok())

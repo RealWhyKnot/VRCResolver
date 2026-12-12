@@ -392,22 +392,27 @@ pub(crate) fn media_details(media: Option<&MediaInformation>) -> String {
 }
 
 pub fn relay_kind(sample: &TimingSample) -> RelayKind {
-    classify(sample).0
+    relay_kind_for(&sample.local_path, &sample.target_url)
+}
+
+pub(crate) fn relay_kind_for(local_path: &str, target_url: &str) -> RelayKind {
+    classify_urls(local_path, target_url).0
 }
 
 fn classify(sample: &TimingSample) -> (RelayKind, Option<(String, i64)>) {
-    let parsed = Url::parse(&sample.target_url).ok();
-    let path = parsed
-        .as_ref()
-        .map_or(sample.target_url.as_str(), |url| url.path());
+    classify_urls(&sample.local_path, &sample.target_url)
+}
+
+fn classify_urls(local_path: &str, target_url: &str) -> (RelayKind, Option<(String, i64)>) {
+    let parsed = Url::parse(target_url).ok();
+    let path = parsed.as_ref().map_or(target_url, Url::path);
     let lazy = parsed.as_ref().and_then(|url| parse_lazy_path(url.path()));
     let kind = if lazy.is_some()
         || ends_with_segment_extension(path)
-        || ends_with_segment_extension(&sample.local_path)
+        || ends_with_segment_extension(local_path)
     {
         RelayKind::Segment
-    } else if ends_with_manifest_extension(path) || ends_with_manifest_extension(&sample.local_path)
-    {
+    } else if ends_with_manifest_extension(path) || ends_with_manifest_extension(local_path) {
         RelayKind::Manifest
     } else {
         RelayKind::Other
@@ -421,7 +426,7 @@ pub fn parse_lazy_segment(url: &str) -> Option<(String, i64)> {
 }
 
 fn parse_lazy_path(path: &str) -> Option<(String, i64)> {
-    if !path.to_ascii_lowercase().contains("lazy-hls") {
+    if !vrcr_shared::url_guard::contains_ignore_case(path, "lazy-hls") {
         return None;
     }
     let parts: Vec<&str> = path

@@ -213,6 +213,9 @@ impl<'a> PlaylistBinding<'a> {
     }
 
     fn expand<'uri>(&self, uri: &'uri str) -> Option<Cow<'uri, str>> {
+        if !uri.contains("{$") {
+            return Some(Cow::Borrowed(uri));
+        }
         let mut references = VARIABLE.captures_iter(uri).peekable();
         if references.peek().is_none() {
             return Some(Cow::Borrowed(uri));

@@ -29,9 +29,16 @@ pub fn initial_read_offset_for_new_file(file_length: u64, first_file: bool) -> u
     if first_file { file_length } else { 0 }
 }
 
+const MAX_RETAINED_READ_BUFFER: usize = 256 * 1024;
+
 fn is_log_file(name: &str) -> bool {
-    let lower = name.to_ascii_lowercase();
-    lower.starts_with("output_log") && lower.ends_with(".txt")
+    const PREFIX: &str = "output_log";
+    const SUFFIX: &str = ".txt";
+    name.len() >= PREFIX.len() + SUFFIX.len()
+        && name.is_char_boundary(PREFIX.len())
+        && name[..PREFIX.len()].eq_ignore_ascii_case(PREFIX)
+        && name.is_char_boundary(name.len() - SUFFIX.len())
+        && name[name.len() - SUFFIX.len()..].eq_ignore_ascii_case(SUFFIX)
 }
 
 fn find_latest_log_file(dir: &Path) -> Option<(PathBuf, u64)> {
@@ -88,18 +95,24 @@ impl VrcLogMonitor {
         }
         let offset = self.tails.get(&path).map_or(0, |tail| tail.offset);
         if len > offset {
-            if let Some(bytes) = read_from(&path, offset) {
+            let mut buffer = std::mem::take(&mut self.read_buffer);
+            buffer.clear();
+            if read_from_into(&path, offset, &mut buffer) {
                 if let Some(tail) = self.tails.get_mut(&path) {
                     tail.offset =
-                        offset + u64::try_from(bytes.len()).expect("length fits the byte counter");
+                        offset + u64::try_from(buffer.len()).expect("length fits the byte counter");
                 }
                 let content = if offset == 0 {
-                    bytes.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&bytes)
+                    buffer.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&buffer)
                 } else {
-                    &bytes[..]
+                    &buffer[..]
                 };
                 self.process_bytes(content, now);
             }
+            if buffer.capacity() > MAX_RETAINED_READ_BUFFER {
+                buffer = Vec::new();
+            }
+            self.read_buffer = buffer;
         } else if len < offset {
             if let Some(tail) = self.tails.get_mut(&path) {
                 *tail = Tail::default();
@@ -142,19 +155,39 @@ impl VrcLogMonitor {
     }
 
     pub fn process_bytes(&mut self, content: &[u8], now: SystemTime) {
+        if self.partial.is_empty() {
+            let Some(last_newline) = memchr::memrchr(b'\n', content) else {
+                self.partial.extend_from_slice(content);
+                return;
+            };
+            self.partial.extend_from_slice(&content[last_newline + 1..]);
+            self.process_complete_lines(&content[..last_newline], now);
+            return;
+        }
         let mut pending = std::mem::take(&mut self.partial);
         pending.extend_from_slice(content);
-        let Some(last_newline) = pending.iter().rposition(|&byte| byte == b'\n') else {
+        let Some(last_newline) = memchr::memrchr(b'\n', &pending) else {
             self.partial = pending;
             return;
         };
-        self.partial = pending[last_newline + 1..].to_vec();
-        for raw in pending[..last_newline].split(|&byte| byte == b'\n') {
-            let text = String::from_utf8_lossy(raw);
-            let line = text.trim();
-            if !line.is_empty() {
-                self.process_line(line, now);
-            }
+        self.partial.extend_from_slice(&pending[last_newline + 1..]);
+        self.process_complete_lines(&pending[..last_newline], now);
+    }
+
+    fn process_complete_lines(&mut self, lines: &[u8], now: SystemTime) {
+        let mut start = 0;
+        for newline in memchr::memchr_iter(b'\n', lines) {
+            self.process_raw_line(&lines[start..newline], now);
+            start = newline + 1;
+        }
+        self.process_raw_line(&lines[start..], now);
+    }
+
+    fn process_raw_line(&mut self, raw: &[u8], now: SystemTime) {
+        let text = String::from_utf8_lossy(raw);
+        let line = text.trim();
+        if !line.is_empty() {
+            self.process_line(line, now);
         }
     }
 
@@ -184,10 +217,12 @@ impl VrcLogMonitor {
     }
 }
 
-fn read_from(path: &Path, offset: u64) -> Option<Vec<u8>> {
-    let mut file = File::open(path).ok()?;
-    file.seek(SeekFrom::Start(offset)).ok()?;
-    let mut bytes = Vec::new();
-    file.read_to_end(&mut bytes).ok()?;
-    Some(bytes)
+fn read_from_into(path: &Path, offset: u64, bytes: &mut Vec<u8>) -> bool {
+    let Ok(mut file) = File::open(path) else {
+        return false;
+    };
+    if file.seek(SeekFrom::Start(offset)).is_err() {
+        return false;
+    }
+    file.read_to_end(bytes).is_ok()
 }

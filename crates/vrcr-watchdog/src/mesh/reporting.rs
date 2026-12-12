@@ -1,6 +1,7 @@
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use http::header::CONTENT_TYPE;
 use regex_lite::Regex;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -8,6 +9,7 @@ use sha2::{Digest, Sha256};
 use vrcr_shared::console::{Component, Console};
 use vrcr_shared::wire::{Player, ResolveRequest, fallback};
 
+use super::connect;
 use crate::reports::ReportsSwitch;
 
 pub const REPORT_URL: &str = "https://vrcresolver.com/api/report";
@@ -72,6 +74,8 @@ impl Patterns {
     }
 }
 
+static PATTERNS: LazyLock<Patterns> = LazyLock::new(Patterns::new);
+
 #[derive(Default)]
 struct Budget {
     sent: u32,
@@ -83,7 +87,6 @@ pub struct Reporter {
     app_version: String,
     console: Console,
     machine: Machine,
-    patterns: Patterns,
     budget: Mutex<Budget>,
     post: Post,
 }
@@ -144,19 +147,66 @@ fn truncate_chars(text: &str, max: usize) -> String {
     text.chars().take(max).collect()
 }
 
-pub fn http_post(app_version: &str) -> Post {
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(POST_TIMEOUT))
-        .user_agent(format!("VRCResolver-Reporter/{app_version}"))
-        .http_status_as_error(false)
+fn build_report_client(user_agent: &str) -> Result<reqwest::Client, String> {
+    let mut tls = (*connect::platform_tls()?).clone();
+    if tls.alpn_protocols.is_empty() {
+        tls.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
+    }
+    reqwest::Client::builder()
+        .tls_backend_preconfigured(tls)
+        .timeout(POST_TIMEOUT)
+        .user_agent(user_agent)
+        .tcp_nodelay(true)
+        .http2_adaptive_window(true)
+        .no_proxy()
         .build()
-        .into();
+        .map_err(|error| format!("configure report HTTP client: {error}"))
+}
+
+async fn send_report_request(client: &reqwest::Client, body: Vec<u8>) -> Result<u16, String> {
+    client
+        .post(REPORT_URL)
+        .header(CONTENT_TYPE, "application/json")
+        .body(body)
+        .send()
+        .await
+        .map(|response| response.status().as_u16())
+        .map_err(|error| format!("send playback report: {error}"))
+}
+
+fn run_on_fresh_runtime(
+    request: impl std::future::Future<Output = Result<u16, String>>,
+) -> Result<u16, String> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| format!("start report HTTP runtime: {error}"))?;
+    runtime.block_on(request)
+}
+
+pub fn http_post(app_version: &str) -> Post {
+    let user_agent = format!("VRCResolver-Reporter/{app_version}");
+    let client: OnceLock<Result<reqwest::Client, String>> = OnceLock::new();
     Arc::new(move |payload: &ReportPayload| {
-        agent
-            .post(REPORT_URL)
-            .send_json(payload)
-            .map(|response| response.status().as_u16())
-            .map_err(|error| format!("send playback report: {error}"))
+        let body = serde_json::to_vec(payload)
+            .map_err(|error| format!("encode playback report: {error}"))?;
+        let http_client = match client.get_or_init(|| build_report_client(&user_agent)) {
+            Ok(http_client) => http_client,
+            Err(error) => return Err(error.clone()),
+        };
+        let request = send_report_request(http_client, body);
+        match tokio::runtime::Handle::try_current() {
+            Ok(handle) if handle.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => {
+                tokio::task::block_in_place(|| handle.block_on(request))
+            }
+            Ok(_) => std::thread::scope(|scope| {
+                scope
+                    .spawn(|| run_on_fresh_runtime(request))
+                    .join()
+                    .unwrap_or_else(|_| Err("report HTTP thread panicked".to_owned()))
+            }),
+            Err(_) => run_on_fresh_runtime(request),
+        }
     })
 }
 
@@ -173,7 +223,6 @@ impl Reporter {
             app_version: app_version.to_owned(),
             console,
             machine,
-            patterns: Patterns::new(),
             budget: Mutex::new(Budget::default()),
             post,
         }
@@ -293,7 +342,7 @@ impl Reporter {
     }
 
     pub fn youtube_id(&self, url: &str) -> Option<String> {
-        self.patterns
+        PATTERNS
             .youtube_id
             .captures(url)
             .and_then(|captures| captures.get(1))
@@ -322,7 +371,7 @@ impl Reporter {
         if let Some(machine) = self.machine.machine_name.as_deref() {
             text = replace_ignore_ascii_case(&text, machine, "<machine>");
         }
-        let patterns = &self.patterns;
+        let patterns = &*PATTERNS;
         let text = patterns.windows_path.replace_all(&text, "<path>");
         let text = patterns.unix_path.replace_all(&text, "<path>");
         let text = patterns.ipv4.replace_all(&text, "<ip>");

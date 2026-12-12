@@ -188,23 +188,49 @@ fn parse_resolution(word: &str, host: &str) -> Option<(i32, i32)> {
     .then_some((width, height))
 }
 
+pub(super) fn is_candidate_log_line(line: &str) -> bool {
+    const KEYWORDS: [&str; 9] = [
+        "video",
+        "behaviour",
+        "uspeak:",
+        "fwidth=",
+        "untrusted",
+        "accessdenied",
+        "playererror",
+        "player error",
+        "mediaerror",
+    ];
+    KEYWORDS
+        .iter()
+        .any(|keyword| vrcr_shared::url_guard::contains_ignore_case(line, keyword))
+}
+
 pub fn parse_observed_resolution(line: &str) -> Option<(i32, i32)> {
-    for pattern in [
-        &AVPRO_PLAYBACK_RESOLUTION,
-        &SWITCHED_RESOLUTION,
-        &AVPRO_STATE_RESOLUTION,
-    ] {
-        if let Some(captures) = pattern.captures(line)
-            && let Some(resolution) = parse_resolution(&captures[1], &captures[2])
-        {
-            return Some(resolution);
-        }
+    if vrcr_shared::url_guard::contains_ignore_case(line, "using playback path:")
+        && let Some(captures) = AVPRO_PLAYBACK_RESOLUTION.captures(line)
+        && let Some(resolution) = parse_resolution(&captures[1], &captures[2])
+    {
+        return Some(resolution);
+    }
+    if vrcr_shared::url_guard::contains_ignore_case(line, "switched")
+        && let Some(captures) = SWITCHED_RESOLUTION.captures(line)
+        && let Some(resolution) = parse_resolution(&captures[1], &captures[2])
+    {
+        return Some(resolution);
+    }
+    if vrcr_shared::url_guard::contains_ignore_case(line, "fwidth=")
+        && let Some(captures) = AVPRO_STATE_RESOLUTION.captures(line)
+        && let Some(resolution) = parse_resolution(&captures[1], &captures[2])
+    {
+        return Some(resolution);
     }
     None
 }
 
 pub fn is_audio_only_playback_path(line: &str) -> bool {
-    AVPRO_AUDIO_ONLY_PLAYBACK.is_match(line)
+    vrcr_shared::url_guard::contains_ignore_case(line, "using playback path:")
+        && vrcr_shared::url_guard::contains_ignore_case(line, "0x0@0")
+        && AVPRO_AUDIO_ONLY_PLAYBACK.is_match(line)
 }
 
 pub fn is_audio_only_url(url: &str) -> bool {
@@ -215,10 +241,11 @@ pub fn is_audio_only_url(url: &str) -> bool {
         .extension()
         .and_then(|extension| extension.to_str())
         .is_some_and(|extension| {
-            matches!(
-                extension.to_ascii_lowercase().as_str(),
-                "mp3" | "m4a" | "aac" | "ogg" | "oga" | "opus" | "flac" | "wav" | "weba"
-            )
+            [
+                "mp3", "m4a", "aac", "ogg", "oga", "opus", "flac", "wav", "weba",
+            ]
+            .iter()
+            .any(|known| extension.eq_ignore_ascii_case(known))
         })
 }
 
@@ -233,6 +260,7 @@ pub struct VrcLogMonitor {
     current: Option<PathBuf>,
     tails: HashMap<PathBuf, Tail>,
     partial: Vec<u8>,
+    read_buffer: Vec<u8>,
     last_scan: Option<SystemTime>,
     last_opening: Option<(String, SystemTime)>,
     active: Option<(String, SystemTime)>,
@@ -259,6 +287,7 @@ impl VrcLogMonitor {
             current: None,
             tails: HashMap::new(),
             partial: Vec::new(),
+            read_buffer: Vec::new(),
             last_scan: None,
             last_opening: None,
             active: None,

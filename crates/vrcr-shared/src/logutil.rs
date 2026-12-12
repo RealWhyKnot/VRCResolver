@@ -75,10 +75,30 @@ pub fn playback_reason(value: &str) -> String {
 }
 
 pub fn sanitize_for_console(value: &str, max_len: usize) -> String {
+    let mut output = String::with_capacity(value.len().min(max_len.max(1)) + 3);
+    write_sanitized_for_console(&mut output, value, max_len);
+    output
+}
+
+pub(crate) fn write_sanitized_for_console(output: &mut String, value: &str, max_len: usize) {
     let redacted = redact_message_urls(value);
     let value = redacted.as_ref();
     let max_len = max_len.max(1);
-    let mut output = String::with_capacity(value.len().min(max_len) + 3);
+    if value.is_ascii() && value.len() <= max_len {
+        let has_control = value.bytes().any(|byte| byte < 0x20 || byte == 0x7F);
+        if !has_control {
+            output.push_str(value);
+            return;
+        }
+        for byte in value.bytes() {
+            if byte < 0x20 || byte == 0x7F {
+                output.push('?');
+            } else {
+                output.push(char::from(byte));
+            }
+        }
+        return;
+    }
     let mut chars = value.chars();
     for character in chars.by_ref().take(max_len) {
         let control =
@@ -88,25 +108,34 @@ pub fn sanitize_for_console(value: &str, max_len: usize) -> String {
     if chars.next().is_some() {
         output.push_str("...");
     }
-    output
+}
+
+fn find_url_scheme(text: &str) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let mut offset = 0;
+    while let Some(found) = memchr::memchr(b':', &bytes[offset..]) {
+        let colon = offset + found;
+        if bytes.get(colon + 1..colon + 3) == Some(b"//") {
+            for scheme in [b"https".as_slice(), b"http", b"wss", b"ws"] {
+                if let Some(start) = colon.checked_sub(scheme.len())
+                    && bytes[start..colon].eq_ignore_ascii_case(scheme)
+                {
+                    return Some(start);
+                }
+            }
+        }
+        offset = colon + 1;
+    }
+    None
 }
 
 fn redact_message_urls(value: &str) -> std::borrow::Cow<'_, str> {
+    let Some(mut start) = find_url_scheme(value) else {
+        return std::borrow::Cow::Borrowed(value);
+    };
     let mut remaining = value;
-    let mut output = String::new();
-    while let Some(start) = remaining
-        .char_indices()
-        .map(|(index, _)| index)
-        .find(|&index| {
-            ["https://", "http://", "wss://", "ws://"]
-                .iter()
-                .any(|prefix| {
-                    remaining
-                        .get(index..index + prefix.len())
-                        .is_some_and(|text| text.eq_ignore_ascii_case(prefix))
-                })
-        })
-    {
+    let mut output = String::with_capacity(value.len());
+    loop {
         output.push_str(&remaining[..start]);
         let url = &remaining[start..];
         let end = url
@@ -116,9 +145,10 @@ fn redact_message_urls(value: &str) -> std::borrow::Cow<'_, str> {
             .unwrap_or(url.len());
         output.push_str(&redact_url(&url[..end]));
         remaining = &url[end..];
-    }
-    if output.is_empty() {
-        return std::borrow::Cow::Borrowed(value);
+        let Some(next) = find_url_scheme(remaining) else {
+            break;
+        };
+        start = next;
     }
     output.push_str(remaining);
     std::borrow::Cow::Owned(output)

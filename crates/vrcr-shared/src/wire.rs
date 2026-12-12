@@ -13,7 +13,13 @@ pub const IPC_TCP_TOKEN_LEN: usize = 64;
 pub const WATCHDOG_MUTEX: &str = "Global\\vrcresolver.Watchdog";
 pub const WATCHDOG_MUTEX_LOCAL: &str = "Local\\vrcresolver.Watchdog";
 pub const CLIENT_PROTOCOL_VERSION: i32 = 3;
+pub const SUBPROTOCOL_V4_NATIVE: &str = "vrcresolver-v4-native";
 pub const SUBPROTOCOL_V3: &str = "vrcresolver-v3";
+pub const HEADER_CLIENT_KIND: &str = "X-Vrcr-Client";
+pub const HEADER_CLIENT_ID: &str = "X-Vrcr-Client-Id";
+pub const HEADER_WELCOME_HASH: &str = "X-Vrcr-Welcome-Hash";
+pub const HEADER_ACCEPT_FORMATS: &str = "X-Vrcr-Formats";
+pub const BINARY_MSGPACK_MAGIC: u8 = 0x1e;
 
 pub mod action {
     pub const RESOLVE: &str = "resolve";

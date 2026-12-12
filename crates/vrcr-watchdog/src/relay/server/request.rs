@@ -122,46 +122,49 @@ pub(super) async fn handle(
             ),
         };
     }
-    let policy = inner
-        .dependencies
-        .policy
-        .read()
-        .unwrap_or_else(|error| error.into_inner())
-        .clone();
     let raw_query = request.uri().query().unwrap_or_default();
     let query = request
         .uri()
         .query()
         .map_or_else(String::new, |query| format!("?{query}"));
     let target_parameter = query_value(raw_query, "target");
-    let Some(target) = inner
-        .targets
-        .resolve(&policy, &path, &query, target_parameter.as_deref())
-    else {
-        return inner.reject(
-            &request,
-            &request_id,
-            StatusCode::BAD_REQUEST,
-            "target_missing",
-            started,
-        );
-    };
-    let target_url = match security::check_target_url(&policy, &target.url) {
-        Ok(url) => url,
-        Err(reason) => {
+    let (target, target_url, upstream_class) = {
+        let policy = inner
+            .dependencies
+            .policy
+            .read()
+            .unwrap_or_else(|error| error.into_inner());
+        let Some(target) =
+            inner
+                .targets
+                .resolve(&policy, &path, &query, target_parameter.as_deref())
+        else {
             return inner.reject(
                 &request,
                 &request_id,
-                StatusCode::FORBIDDEN,
-                reason,
+                StatusCode::BAD_REQUEST,
+                "target_missing",
                 started,
             );
-        }
+        };
+        let target_url = match security::check_target_url(&policy, &target.url) {
+            Ok(url) => url,
+            Err(reason) => {
+                return inner.reject(
+                    &request,
+                    &request_id,
+                    StatusCode::FORBIDDEN,
+                    reason,
+                    started,
+                );
+            }
+        };
+        let upstream_class = target_url
+            .host_str()
+            .is_some_and(|host| policy.is_first_party_host(host));
+        drop(policy);
+        (target, target_url, upstream_class)
     };
-
-    let upstream_class = target_url
-        .host_str()
-        .is_some_and(|host| policy.is_first_party_host(host));
     inner
         .dependencies
         .stats
@@ -173,13 +176,14 @@ pub(super) async fn handle(
             .record_get(&path, (inner.dependencies.now)());
     }
 
+    let stream_id = crate::diagnostics::stream_id(&target.url);
     let mut exchange = Exchange {
         retry_attempt: None,
         response_kind: None,
         method: method.clone(),
         path,
         player_query: raw_query.to_owned(),
-        target: target.url.clone(),
+        target: target.url,
         upstream_class,
         started,
         header_ms: -1,
@@ -191,7 +195,7 @@ pub(super) async fn handle(
         recovery: false,
         retry_reason: None,
         request_id,
-        stream_id: crate::diagnostics::stream_id(&target.url),
+        stream_id,
         player_status: 0,
         cf_ray: None,
     };
@@ -210,7 +214,7 @@ pub(super) async fn handle(
     if hls::route(&exchange.path).is_some() {
         headers::retain_playback_headers(&mut outbound.headers);
     }
-    let request_kind = hitch::relay_kind(&exchange.sample(0, None));
+    let request_kind = hitch::relay_kind_for(&exchange.path, &exchange.target);
     let known_playback_type = request_kind != crate::stats::RelayKind::Other;
     let playback = crate::relay::activity::play_id(&exchange.path)
         .unwrap_or_default()
@@ -230,17 +234,11 @@ pub(super) async fn handle(
                 headers,
             }
         });
-    let variant_headers = outbound.headers.clone();
+    let variant_headers = validators::variant(&outbound.headers);
     outbound.headers.insert(
         "x-request-id",
         HeaderValue::from_str(&exchange.request_id).expect("generated request id"),
     );
-    let mut attempt = HeaderAttempt {
-        inner: Arc::clone(&inner),
-        sample: exchange.sample(0, Some("client_disconnect")),
-        started: exchange.started,
-        complete: false,
-    };
     let now = (inner.dependencies.now)();
     let retired = inner.retries.is_retired(&playback, now);
     let cached = inner.retries.get(&key, now);
@@ -256,9 +254,20 @@ pub(super) async fn handle(
     } else {
         exchange.retry_attempt = Some(inner.retries.begin(&key, &playback));
         let deadline = tokio::time::Instant::now() + inner.header_deadline;
-        let sent = tokio::select! {
-            () = inner.shutdown.cancelled() => { attempt.sample.failure = Some("shutdown".to_owned()); attempt.sample.player_status = 503; return status_only(StatusCode::SERVICE_UNAVAILABLE) },
-            response = tokio::time::timeout_at(deadline, send_player_response(&inner, direct, outbound, &playback, &exchange, request_kind, deadline)) => response,
+        let sent = {
+            let mut attempt = HeaderAttempt::new(&inner, &exchange);
+            let sent = tokio::select! {
+                () = inner.shutdown.cancelled() => {
+                    attempt.complete = true;
+                    let mut sample = exchange.sample(0, Some("shutdown"));
+                    sample.player_status = 503;
+                    inner.record_hitch(&sample);
+                    return status_only(StatusCode::SERVICE_UNAVAILABLE);
+                }
+                response = tokio::time::timeout_at(deadline, send_player_response(&inner, direct, outbound, &playback, &exchange, request_kind, deadline)) => response,
+            };
+            attempt.complete = true;
+            sent
         };
         match sent {
             Err(_)
@@ -266,7 +275,6 @@ pub(super) async fn handle(
                 kind: "upstream_timeout",
                 ..
             })) => {
-                attempt.complete = true;
                 exchange.player_status = 504;
                 if upstream_class {
                     report_playback_error(
@@ -279,7 +287,6 @@ pub(super) async fn handle(
                 return status_only(StatusCode::GATEWAY_TIMEOUT);
             }
             Ok(Err(error)) => {
-                attempt.complete = true;
                 exchange.player_status = 502;
                 if upstream_class {
                     let error = match error.kind {
@@ -320,7 +327,7 @@ pub(super) async fn handle(
         inner.validators.observe(
             &playback,
             &exchange.target,
-            &variant_headers,
+            variant_headers,
             &response.headers,
             response_kind != RelayKind::Manifest,
         );
@@ -350,10 +357,13 @@ pub(super) async fn handle(
         } else if method == Method::HEAD || header_reason == crate::relay::retry::RECREATE {
             (response, (method == Method::HEAD).then(Bytes::new))
         } else {
-            tokio::select! {
+            let mut attempt = HeaderAttempt::new(&inner, &exchange);
+            let inspected = tokio::select! {
                 () = inner.shutdown.cancelled() => return status_only(StatusCode::SERVICE_UNAVAILABLE),
                 inspected = retry::inspect(response) => inspected,
-            }
+            };
+            attempt.complete = true;
+            inspected
         };
         response = received;
         let reason = if trusted {
@@ -396,7 +406,6 @@ pub(super) async fn handle(
     {
         report_playback_error(&inner, &exchange, &error);
     }
-    attempt.complete = true;
     exchange.header_ms = ms(exchange.started.elapsed());
     if exchange.status == 0 {
         exchange.status = response.status.as_u16();
@@ -411,7 +420,6 @@ pub(super) async fn handle(
     exchange.lazy_generator = headers::first_header(&response.headers, "x-lazy-hls-generator");
 
     exchange.response_kind = Some(response_kind);
-    let content_type = headers::first_header(&response.headers, "content-type");
     if method == Method::GET && response_kind == crate::stats::RelayKind::Manifest {
         let localize = prepared_manifest
             || tokio::select! {
@@ -419,6 +427,12 @@ pub(super) async fn handle(
                 localize = prepare_manifest(&mut response, inner.manifest_deadline) => localize,
             };
         if localize {
+            let policy = inner
+                .dependencies
+                .policy
+                .read()
+                .unwrap_or_else(|error| error.into_inner())
+                .clone();
             response.status = StatusCode::OK;
             exchange.player_status = StatusCode::OK.as_u16();
             return respond_manifest(
@@ -507,17 +521,18 @@ async fn send_player_response(
     request_kind: RelayKind,
     deadline: tokio::time::Instant,
 ) -> Result<(UpstreamResponse, bool), UpstreamError> {
-    let conditional_headers = outbound.headers.clone();
-    let unconditional = (outbound.headers.contains_key(IF_NONE_MATCH)
+    let conditional = (outbound.headers.contains_key(IF_NONE_MATCH)
         || outbound.headers.contains_key(IF_MODIFIED_SINCE))
     .then(|| {
+        let conditional_headers = outbound.headers.clone();
         let mut request = outbound.clone();
         request.headers.remove(IF_NONE_MATCH);
         request.headers.remove(IF_MODIFIED_SINCE);
-        request
+        (conditional_headers, request)
     });
     let response = send_preferring_direct(inner, direct, outbound, playback, deadline).await?;
-    let Some(unconditional) = unconditional.filter(|_| response.status == StatusCode::NOT_MODIFIED)
+    let Some((conditional_headers, unconditional)) =
+        conditional.filter(|_| response.status == StatusCode::NOT_MODIFIED)
     else {
         return Ok((response, false));
     };
