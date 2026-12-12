@@ -105,6 +105,7 @@ struct Inner {
     validators: validators::MediaValidators,
     retries: Arc<super::retry::RetryMemory>,
     slow: super::direct::SlowStreams,
+    startup_prefetch: Arc<super::prefetch::StartupPrefetch>,
     failed_plays: Mutex<HashMap<String, SystemTime>>,
     served_plays: Mutex<HashMap<String, SystemTime>>,
     last_connection_warn: Mutex<Option<Instant>>,
@@ -169,6 +170,7 @@ impl RelayServer {
             validators: validators::MediaValidators::default(),
             retries: Arc::new(super::retry::RetryMemory::default()),
             slow: super::direct::SlowStreams::default(),
+            startup_prefetch: Arc::new(super::prefetch::StartupPrefetch::default()),
             failed_plays: Mutex::new(HashMap::new()),
             served_plays: Mutex::new(HashMap::new()),
             last_connection_warn: Mutex::new(None),
@@ -199,6 +201,15 @@ impl RelayServer {
         self.inner.targets.remembered()
     }
 
+    pub fn warm_playback_url(&self, url: &str) {
+        self.inner.startup_prefetch.warm(
+            Arc::clone(&self.inner.dependencies.upstream),
+            url.to_owned(),
+            self.inner.shutdown.clone(),
+            &self.inner.tasks,
+        );
+    }
+
     pub async fn stop(&self) {
         self.inner.shutdown.cancel();
         self.inner.tasks.close();
@@ -214,35 +225,6 @@ impl RelayServer {
 impl Drop for RelayServer {
     fn drop(&mut self) {
         self.inner.shutdown.cancel();
-    }
-}
-
-async fn accept_loop(inner: Arc<Inner>, listener: TcpListener) {
-    loop {
-        let accepted = tokio::select! {
-            () = inner.shutdown.cancelled() => return,
-            result = listener.accept() => result,
-        };
-        match accepted {
-            Ok((stream, _)) => {
-                let _ = stream.set_nodelay(true);
-                let connection = Arc::clone(&inner);
-                inner.tasks.spawn(async move {
-                    serve_connection(connection, stream).await;
-                });
-            }
-            Err(error) => {
-                inner.connection_failure(
-                    &inner.next_id("accept"),
-                    Instant::now(),
-                    &format!("accept_{:?}", error.kind()),
-                );
-                tokio::select! {
-                    () = inner.shutdown.cancelled() => return,
-                    () = tokio::time::sleep(Duration::from_millis(100)) => {}
-                }
-            }
-        }
     }
 }
 
@@ -583,15 +565,9 @@ impl Inner {
     }
 }
 
-pub fn play_url(port: u16, scheme: &str, play_id: &str, file: &str, target: &str) -> String {
-    format!(
-        "{scheme}://127.0.0.1:{port}/play/{play_id}/{file}?target={}",
-        targets::encode_target_parameter(target)
-    )
-}
-
 mod range;
 mod streaming;
+pub use streaming::play_url;
 use streaming::*;
 
 mod retry;

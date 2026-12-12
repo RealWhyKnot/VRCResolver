@@ -104,6 +104,19 @@ impl App {
         .emitted(std::sync::Arc::clone(&emitted))
         .first_party(mesh.first_party())
         .native_fallback(mesh.native_fallback())
+        .on_resolved_playback({
+            let parts = std::sync::Arc::clone(&self.parts);
+            move |url| {
+                let relay = parts
+                    .relay
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .clone();
+                if let Some(server) = relay {
+                    server.warm_playback_url(url);
+                }
+            }
+        })
         .build();
         mesh.on_revocation(crate::mesh::revocation::handler(
             std::sync::Arc::clone(&cache),

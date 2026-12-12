@@ -7,6 +7,7 @@ mod hls;
 pub mod live;
 pub mod manifest;
 pub mod ports;
+pub(crate) mod prefetch;
 pub mod retry;
 pub mod security;
 pub mod server;

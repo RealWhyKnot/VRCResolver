@@ -25,6 +25,15 @@ impl Inner {
 
     pub(super) async fn send_pong(&self, link: Option<&Arc<Link>>) {
         if let Some(link) = link.filter(|link| link.is_open()) {
+            let is_v5 = lock(&self.server).is_v5;
+            if is_v5
+                && let Ok(bytes) = frames::encode_msgpack_control(
+                    &serde_json::json!({"action": wire::action::PONG}),
+                )
+            {
+                let _ = self.send_binary(link, bytes).await;
+                return;
+            }
             let _ = self.send_text(link, frames::PONG_FRAME.to_owned()).await;
         }
     }
@@ -232,9 +241,12 @@ impl Inner {
                 return;
             }
         };
-        let negotiated = welcome
-            .protocol_version
-            .clamp(1, wire::CLIENT_PROTOCOL_VERSION);
+        let max_version = if lock(&self.server).is_v5 {
+            wire::CLIENT_PROTOCOL_VERSION_V5
+        } else {
+            wire::CLIENT_PROTOCOL_VERSION
+        };
+        let negotiated = welcome.protocol_version.clamp(1, max_version);
         let negotiated_format = welcome
             .negotiated_format
             .clone()
@@ -338,9 +350,12 @@ impl Inner {
             Self::abort_link(link);
             return;
         };
-        let negotiated = cached
-            .protocol_version
-            .clamp(1, wire::CLIENT_PROTOCOL_VERSION);
+        let max_version = if lock(&self.server).is_v5 {
+            wire::CLIENT_PROTOCOL_VERSION_V5
+        } else {
+            wire::CLIENT_PROTOCOL_VERSION
+        };
+        let negotiated = cached.protocol_version.clamp(1, max_version);
         let negotiated_format = cached
             .negotiated_format
             .clone()
@@ -501,8 +516,11 @@ impl Inner {
             )),
             BinaryFrame::Pong => {
                 *lock(&self.last_pong) = Some(Self::now());
-                self.log
-                    .line("[mesh] pong received via binary path (server should send as Text per v3.1 spec)");
+                if !lock(&self.server).is_v5 {
+                    self.log.line(
+                        "[mesh] pong received via binary path (server should send as Text per v3.1 spec)",
+                    );
+                }
             }
             BinaryFrame::Ping => {
                 self.log
