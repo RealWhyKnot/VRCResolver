@@ -17,7 +17,7 @@ use url::{Host, Url};
 
 use vrcr_shared::wire::{
     HEADER_ACCEPT_FORMATS, HEADER_CLIENT_ID, HEADER_CLIENT_KIND, HEADER_WELCOME_HASH,
-    SUBPROTOCOL_V3, SUBPROTOCOL_V4_NATIVE, format as wire_format,
+    SUBPROTOCOL_V3, SUBPROTOCOL_V4_NATIVE, SUBPROTOCOL_V5, format as wire_format,
 };
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -383,7 +383,7 @@ pub fn upgrade_request_with_headers(
          Upgrade: websocket\r\n\
          Sec-WebSocket-Version: 13\r\n\
          Sec-WebSocket-Key: {key}\r\n\
-         Sec-WebSocket-Protocol: {SUBPROTOCOL_V4_NATIVE}, {SUBPROTOCOL_V3}\r\n\
+         Sec-WebSocket-Protocol: {SUBPROTOCOL_V5}, {SUBPROTOCOL_V4_NATIVE}, {SUBPROTOCOL_V3}\r\n\
          {HEADER_CLIENT_KIND}: native\r\n\
          {HEADER_ACCEPT_FORMATS}: {formats}\r\n\
          User-Agent: {user_agent}\r\n"
@@ -510,7 +510,11 @@ pub fn check_upgrade_response(head: &str, key: &str) -> Result<Option<String>, S
     }
     match protocol.filter(|part| !part.is_empty()) {
         None => Ok(None),
-        Some(part) if part == SUBPROTOCOL_V3 || part == SUBPROTOCOL_V4_NATIVE => {
+        Some(part)
+            if part == SUBPROTOCOL_V3
+                || part == SUBPROTOCOL_V4_NATIVE
+                || part == SUBPROTOCOL_V5 =>
+        {
             Ok(Some(part.to_owned()))
         }
         Some(part) => Err(format!(

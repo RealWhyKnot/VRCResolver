@@ -3,6 +3,28 @@ use crate::relay::upstream::UpstreamError;
 
 const BACKOFFS: [Duration; 2] = [Duration::from_millis(150), Duration::from_millis(350)];
 const TRANSIENT_ERRORS: [&str; 3] = ["connect_error", "request_error", "timeout"];
+const DIRECT_HEADER_DEADLINE: Duration = Duration::from_secs(3);
+
+pub(super) async fn send_preferring_direct(
+    inner: &Inner,
+    direct: Option<UpstreamRequest>,
+    proxied: UpstreamRequest,
+    playback: &str,
+    deadline: tokio::time::Instant,
+) -> Result<UpstreamResponse, UpstreamError> {
+    if let Some(request) = direct {
+        match tokio::time::timeout(
+            DIRECT_HEADER_DEADLINE,
+            inner.dependencies.upstream.send(request),
+        )
+        .await
+        {
+            Ok(Ok(response)) if response.status.is_success() => return Ok(response),
+            _ => inner.slow.give_up(playback, &inner.dependencies.console),
+        }
+    }
+    send(inner.dependencies.upstream.as_ref(), proxied, deadline).await
+}
 
 pub(super) async fn send(
     upstream: &dyn Upstream,

@@ -83,6 +83,7 @@ pub fn og_failed_detail_for(reason: Option<&str>) -> &'static str {
 
 type Codecs = Arc<dyn Fn() -> Option<Vec<String>> + Send + Sync>;
 type FallbackSink = Arc<dyn Fn(&ResolveRequest, &str) + Send + Sync>;
+type PlaybackWarmSink = Arc<dyn Fn(&str) + Send + Sync>;
 
 pub struct IpcBuilder<M: Mesh> {
     ipc: Ipc<M>,
@@ -145,6 +146,11 @@ impl<M: Mesh> IpcBuilder<M> {
         self
     }
 
+    pub fn on_resolved_playback(mut self, callback: impl Fn(&str) + Send + Sync + 'static) -> Self {
+        self.ipc.warm_playback = Arc::new(callback);
+        self
+    }
+
     pub fn build(self) -> Arc<Ipc<M>> {
         Arc::new(self.ipc)
     }
@@ -164,6 +170,7 @@ pub struct Ipc<M: Mesh> {
     emitted: Option<Arc<EmittedUrls>>,
     first_party: Arc<RwLock<FirstPartyPolicy>>,
     native_fallback: Arc<RwLock<NativeFallbackHosts>>,
+    warm_playback: PlaybackWarmSink,
 }
 
 enum Failure {
@@ -197,6 +204,7 @@ impl<M: Mesh> Ipc<M> {
                 emitted: None,
                 first_party: Arc::new(RwLock::new(FirstPartyPolicy::default())),
                 native_fallback: Arc::new(RwLock::new(NativeFallbackHosts::default())),
+                warm_playback: Arc::new(|_| {}),
             },
         }
     }

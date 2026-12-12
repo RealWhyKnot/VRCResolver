@@ -270,6 +270,7 @@ mod tests {
             validators: validators::MediaValidators::default(),
             retries: Arc::new(crate::relay::retry::RetryMemory::default()),
             slow: crate::relay::direct::SlowStreams::default(),
+            startup_prefetch: Arc::new(crate::relay::prefetch::StartupPrefetch::default()),
             failed_plays: Mutex::new(HashMap::new()),
             served_plays: Mutex::new(HashMap::new()),
             last_connection_warn: Mutex::new(None),

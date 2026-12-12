@@ -185,6 +185,7 @@ struct Server {
     yt_dlp_version: Option<String>,
     is_v3: bool,
     is_v4_native: bool,
+    is_v5: bool,
     negotiated_format: String,
     is_msgpack: bool,
     current_host: String,

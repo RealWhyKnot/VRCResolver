@@ -3,8 +3,6 @@ use crate::relay::upstream::UpstreamError;
 use crate::stats::RelayKind;
 use http::header::{IF_MODIFIED_SINCE, IF_NONE_MATCH};
 
-const DIRECT_HEADER_DEADLINE: Duration = Duration::from_secs(3);
-
 pub(super) async fn handle(
     inner: Arc<Inner>,
     request: Request<Incoming>,
@@ -251,6 +249,19 @@ pub(super) async fn handle(
         exchange.suppressed = true;
         exchange.retry_reason = Some(answer.reason.to_owned());
         retry::response(answer)
+    } else if upstream_class
+        && method == Method::GET
+        && let Some(prefetched) = inner
+            .startup_prefetch
+            .take_or_wait(
+                &exchange.target,
+                request.headers(),
+                tokio::time::Instant::now() + inner.header_deadline,
+                &inner.shutdown,
+            )
+            .await
+    {
+        prefetched.into_response()
     } else {
         exchange.retry_attempt = Some(inner.retries.begin(&key, &playback));
         let deadline = tokio::time::Instant::now() + inner.header_deadline;
@@ -530,7 +541,8 @@ async fn send_player_response(
         request.headers.remove(IF_MODIFIED_SINCE);
         (conditional_headers, request)
     });
-    let response = send_preferring_direct(inner, direct, outbound, playback, deadline).await?;
+    let response =
+        super::resend::send_preferring_direct(inner, direct, outbound, playback, deadline).await?;
     let Some((conditional_headers, unconditional)) =
         conditional.filter(|_| response.status == StatusCode::NOT_MODIFIED)
     else {
@@ -576,25 +588,4 @@ async fn send_player_response(
         return Ok((refreshed, true));
     }
     Ok((response, false))
-}
-
-async fn send_preferring_direct(
-    inner: &Inner,
-    direct: Option<UpstreamRequest>,
-    proxied: UpstreamRequest,
-    playback: &str,
-    deadline: tokio::time::Instant,
-) -> Result<UpstreamResponse, UpstreamError> {
-    if let Some(request) = direct {
-        match tokio::time::timeout(
-            DIRECT_HEADER_DEADLINE,
-            inner.dependencies.upstream.send(request),
-        )
-        .await
-        {
-            Ok(Ok(response)) if response.status.is_success() => return Ok(response),
-            _ => inner.slow.give_up(playback, &inner.dependencies.console),
-        }
-    }
-    super::resend::send(inner.dependencies.upstream.as_ref(), proxied, deadline).await
 }

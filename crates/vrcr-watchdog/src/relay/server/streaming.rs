@@ -1,6 +1,42 @@
 use super::*;
 use url::Url;
 
+pub fn play_url(port: u16, scheme: &str, play_id: &str, file: &str, target: &str) -> String {
+    format!(
+        "{scheme}://127.0.0.1:{port}/play/{play_id}/{file}?target={}",
+        targets::encode_target_parameter(target)
+    )
+}
+
+pub(super) async fn accept_loop(inner: Arc<Inner>, listener: TcpListener) {
+    loop {
+        let accepted = tokio::select! {
+            () = inner.shutdown.cancelled() => return,
+            result = listener.accept() => result,
+        };
+        match accepted {
+            Ok((stream, _)) => {
+                let _ = stream.set_nodelay(true);
+                let connection = Arc::clone(&inner);
+                inner.tasks.spawn(async move {
+                    serve_connection(connection, stream).await;
+                });
+            }
+            Err(error) => {
+                inner.connection_failure(
+                    &inner.next_id("accept"),
+                    Instant::now(),
+                    &format!("accept_{:?}", error.kind()),
+                );
+                tokio::select! {
+                    () = inner.shutdown.cancelled() => return,
+                    () = tokio::time::sleep(Duration::from_millis(100)) => {}
+                }
+            }
+        }
+    }
+}
+
 pub(super) fn respond_manifest(
     inner: &Arc<Inner>,
     exchange: Exchange,

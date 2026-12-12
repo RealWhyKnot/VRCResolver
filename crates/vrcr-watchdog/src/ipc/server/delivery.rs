@@ -12,6 +12,7 @@ pub(super) struct Delivery<'a> {
 struct Recorded {
     caller_id: String,
     unity: Option<ServedDelivery>,
+    warm_url: Option<String>,
 }
 
 fn correlation(request: &ResolveRequest, correlation_id: Option<&str>) -> String {
@@ -112,6 +113,9 @@ impl<M: Mesh> Ipc<M> {
             trace.reply(frame, cached);
         }
         if let Some(recorded) = recorded {
+            if let Some(warm_url) = recorded.warm_url.as_deref() {
+                (self.warm_playback)(warm_url);
+            }
             self.remember_ids(request, correlation_id, &recorded.caller_id);
             if let (Some(served), Some(hint)) = (recorded.unity, self.hint.as_deref()) {
                 hint.unity_served_for_request(served, Some(&recorded.caller_id));
@@ -135,6 +139,7 @@ impl<M: Mesh> Ipc<M> {
             return Some(Recorded {
                 caller_id,
                 unity: None,
+                warm_url: None,
             });
         };
         let served = ServedDelivery {
@@ -143,6 +148,7 @@ impl<M: Mesh> Ipc<M> {
             correlation_id: Some(correlation(request, delivery.correlation)),
             candidate: delivery.candidate,
         };
+        let mut warm_url = None;
         if self.is_first_party_playback(&served.resolved_url) {
             self.stats.playback.gateway_delivered(
                 &trace.request.id,
@@ -152,10 +158,14 @@ impl<M: Mesh> Ipc<M> {
             if let Some(emitted) = &self.emitted {
                 emitted.remember_delivery(&caller_id, player, served.clone());
             }
+            if player == Player::AvPro && parsed.protocol.as_deref() == Some("hls") {
+                warm_url = Some(served.resolved_url.clone());
+            }
         }
         Some(Recorded {
             caller_id,
             unity: (player == Player::Unity).then_some(served),
+            warm_url,
         })
     }
 

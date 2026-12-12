@@ -188,19 +188,22 @@ impl Inner {
         opened: connect::Opened,
     ) -> Attempt {
         let node = self.config.proxy_host.clone();
-        let is_v4_native = opened.subprotocol.as_deref() == Some(wire::SUBPROTOCOL_V4_NATIVE);
+        let is_v5 = opened.subprotocol.as_deref() == Some(wire::SUBPROTOCOL_V5);
+        let is_v4_native =
+            is_v5 || opened.subprotocol.as_deref() == Some(wire::SUBPROTOCOL_V4_NATIVE);
         let is_v3 = is_v4_native || should_send_client_hello(opened.subprotocol.as_deref());
         {
             let mut server = lock(&self.server);
             server.is_v3 = is_v3;
             server.is_v4_native = is_v4_native;
+            server.is_v5 = is_v5;
             if is_v4_native {
                 server.is_msgpack = true;
                 server.negotiated_format = format::MSGPACK.to_owned();
             }
         }
         self.log.line(&format!(
-            "[mesh][v3] negotiated subprotocol={} v3={is_v3} deflate-offered=false v4-native={is_v4_native}",
+            "[mesh][v3] negotiated subprotocol={} v3={is_v3} deflate-offered=false v4-native={is_v4_native} v5={is_v5}",
             opened.subprotocol.as_deref().unwrap_or("<none>")
         ));
 
@@ -350,9 +353,13 @@ impl Inner {
         let Some(entry) = self.welcome_cache.get(node) else {
             return;
         };
-        let negotiated = entry
-            .protocol_version
-            .clamp(1, wire::CLIENT_PROTOCOL_VERSION);
+        let is_v5 = lock(&self.server).is_v5;
+        let max_version = if is_v5 {
+            wire::CLIENT_PROTOCOL_VERSION_V5
+        } else {
+            wire::CLIENT_PROTOCOL_VERSION
+        };
+        let negotiated = entry.protocol_version.clamp(1, max_version);
         {
             let mut server = lock(&self.server);
             server.protocol_version = negotiated;
@@ -459,11 +466,16 @@ impl Inner {
                 return;
             }
             let sent_at = Self::now();
-            if self
-                .send_text(&link, frames::PING_FRAME.to_owned())
-                .await
-                .is_err()
-            {
+            let is_v5 = lock(&self.server).is_v5;
+            let ping_outcome = if is_v5
+                && let Ok(bytes) = frames::encode_msgpack_control(
+                    &serde_json::json!({"action": wire::action::PING}),
+                ) {
+                self.send_binary(&link, bytes).await
+            } else {
+                self.send_text(&link, frames::PING_FRAME.to_owned()).await
+            };
+            if ping_outcome.is_err() {
                 link.abort();
                 return;
             }
@@ -498,7 +510,16 @@ impl Inner {
 
     pub(super) async fn probe_link(self: Arc<Self>, link: Arc<Link>) {
         let probe_at = Self::now();
-        match self.send_text(&link, frames::PING_FRAME.to_owned()).await {
+        let is_v5 = lock(&self.server).is_v5;
+        let outcome = if is_v5
+            && let Ok(bytes) =
+                frames::encode_msgpack_control(&serde_json::json!({"action": wire::action::PING}))
+        {
+            self.send_binary(&link, bytes).await
+        } else {
+            self.send_text(&link, frames::PING_FRAME.to_owned()).await
+        };
+        match outcome {
             Err(_) => link.abort(),
             Ok(false) => {}
             Ok(true) => {

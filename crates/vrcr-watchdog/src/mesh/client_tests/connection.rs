@@ -79,9 +79,9 @@ async fn client_hello_failure_clears_current_and_ends_attempt_without_link() {
 }
 
 #[test]
-fn upgrade_response_accepts_v4_native_and_v3_only() {
+fn upgrade_response_accepts_v5_v4_native_and_v3_only() {
     use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
-    use vrcr_shared::wire::SUBPROTOCOL_V4_NATIVE;
+    use vrcr_shared::wire::{SUBPROTOCOL_V4_NATIVE, SUBPROTOCOL_V5};
 
     use crate::mesh::connect::check_upgrade_response;
 
@@ -96,6 +96,10 @@ fn upgrade_response_accepts_v4_native_and_v3_only() {
         );
         check_upgrade_response(&head, key)
     };
+    assert_eq!(
+        check(Some(SUBPROTOCOL_V5)),
+        Ok(Some(SUBPROTOCOL_V5.to_owned()))
+    );
     assert_eq!(
         check(Some(SUBPROTOCOL_V4_NATIVE)),
         Ok(Some(SUBPROTOCOL_V4_NATIVE.to_owned()))
