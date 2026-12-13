@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="88" height="38" viewBox="0 0 88 38" role="img" aria-labelledby="title">
+  <title id="title">Website</title>
+  <path d="M9 4H87L80 37H1Z" fill="#8f455e"/>
+  <path d="M9 1H87L80 34H1Z" fill="#2c213d" stroke="#e47878" stroke-width="1.5" stroke-linejoin="round"/>
+  <path d="M4 31H79l-.5 2H3.5Z" fill="#e47878"/>
+  <text x="44" y="22.5" text-anchor="middle" fill="#fff1df" font-family="Trebuchet MS, Arial, sans-serif" font-style="italic" font-size="15" font-weight="bold" letter-spacing="-.4">Website</text>
+</svg>
