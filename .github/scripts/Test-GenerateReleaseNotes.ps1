@@ -1,5 +1,5 @@
 #!/usr/bin/env pwsh
-#Requires -Version 7.4
+#Requires -Version 7.6
 
 [CmdletBinding()]
 param()
@@ -86,7 +86,7 @@ $PushedLocation = $false
 
 try {
     $null = New-Item -ItemType Directory -Force -Path $TempRoot
-    Push-Location $TempRoot
+    Push-Location -LiteralPath $TempRoot
     $PushedLocation = $true
 
     Invoke-Git -Arguments @('init', '-q')

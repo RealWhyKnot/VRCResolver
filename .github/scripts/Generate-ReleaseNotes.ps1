@@ -1,5 +1,5 @@
 #!/usr/bin/env pwsh
-#Requires -Version 7.4
+#Requires -Version 7.6
 
 [CmdletBinding()]
 param(
@@ -85,10 +85,10 @@ function Get-LoginsBySha {
             if ($data -isnot [Collections.IDictionary]) { return $map }
             @($data['commits'])
         } else { @($data) }
-        foreach ($c in $commits) {
-            if ($c -is [Collections.IDictionary] -and $c['sha'] -and
-                $c['author'] -is [Collections.IDictionary] -and $c['author']['login']) {
-                $map[$c['sha']] = $c['author']['login']
+        foreach ($commit in $commits) {
+            if ($commit -is [Collections.IDictionary] -and $commit['sha'] -and
+                $commit['author'] -is [Collections.IDictionary] -and $commit['author']['login']) {
+                $map[$commit['sha']] = $commit['author']['login']
             }
         }
     } catch [System.ArgumentException] {
@@ -251,16 +251,16 @@ if (-not $changelogNotes) {
             "::warning::$($nonConforming.Count) commit(s) in range $range do not follow " +
             "conventional-commit prefixes; bucketed under 'Other Changes':"
         )
-        foreach ($e in $nonConforming) {
-            Write-Host "::warning::  $($e.Short)  $($e.Subject)"
+        foreach ($entry in $nonConforming) {
+            Write-Host "::warning::  $($entry.Short)  $($entry.Subject)"
         }
     }
 }
 
 $useGroups = $false
 if (-not $changelogNotes) {
-    foreach ($e in $entries) {
-        if ($e.Subject -match '^(feat|fix|perf|refactor|revert|docs|style|test|ci|build|chore)(\(.+?\))?!?:') {
+    foreach ($entry in $entries) {
+        if ($entry.Subject -match '^(feat|fix|perf|refactor|revert|docs|style|test|ci|build|chore)(\(.+?\))?!?:') {
             $useGroups = $true
             break
         }
@@ -316,22 +316,22 @@ if ($changelogNotes) {
     $null = $sb.AppendLine($changelogNotes)
     $null = $sb.AppendLine()
 } elseif ($useGroups) {
-    $tagged = foreach ($e in $entries) {
-        $cat = Get-Category $e.Subject
-        [pscustomobject]@{ Order = $cat.Order; Name = $cat.Name; Entry = $e }
+    $tagged = foreach ($entry in $entries) {
+        $cat = Get-Category $entry.Subject
+        [pscustomobject]@{ Order = $cat.Order; Name = $cat.Name; Entry = $entry }
     }
     $groups = $tagged | Group-Object Name | Sort-Object { ($_.Group | Select-Object -First 1).Order }
-    foreach ($g in $groups) {
-        $null = $sb.AppendLine("### $($g.Name)")
-        foreach ($t in $g.Group) {
-            $e = $t.Entry
-            $null = $sb.AppendLine("- $($e.Subject) by $(Format-AuthorCredit $e.Author) in $($e.Short)")
+    foreach ($group in $groups) {
+        $null = $sb.AppendLine("### $($group.Name)")
+        foreach ($taggedEntry in $group.Group) {
+            $entry = $taggedEntry.Entry
+            $null = $sb.AppendLine("- $($entry.Subject) by $(Format-AuthorCredit $entry.Author) in $($entry.Short)")
         }
         $null = $sb.AppendLine()
     }
 } else {
-    foreach ($e in $entries) {
-        $null = $sb.AppendLine("- $($e.Subject) by $(Format-AuthorCredit $e.Author) in $($e.Short)")
+    foreach ($entry in $entries) {
+        $null = $sb.AppendLine("- $($entry.Subject) by $(Format-AuthorCredit $entry.Author) in $($entry.Short)")
     }
     $null = $sb.AppendLine()
 }
@@ -404,14 +404,14 @@ if (-not $SkipScrub) {
     $lineNumber = 0
     $offenders = foreach ($line in ($body -split "`r?`n")) {
         $lineNumber++
-        for ($i = 0; $i -lt $line.Length; $i++) {
-            $ch = $line[$i]
+        for ($index = 0; $index -lt $line.Length; $index++) {
+            $ch = $line[$index]
             $code = [int][char]$ch
             $isAllowed = ($code -ge 0x20 -and $code -le 0x7E) -or $code -eq 9
             if (-not $isAllowed) {
                 [pscustomobject]@{
                     Line = $lineNumber
-                    Col  = $i + 1
+                    Col  = $index + 1
                     Char = $ch
                     Code = ('U+{0:X4}' -f $code)
                     Text = $line
@@ -458,8 +458,8 @@ if (-not $SkipScrub) {
     )
     $voiceMatches = foreach ($pat in $forbiddenPatterns) {
         $found = [regex]::Matches($body, $pat, 'IgnoreCase')
-        foreach ($m in $found) {
-            [pscustomobject]@{ Pattern = $pat; Match = $m.Value; Index = $m.Index }
+        foreach ($match in $found) {
+            [pscustomobject]@{ Pattern = $pat; Match = $match.Value; Index = $match.Index }
         }
     }
     if ($voiceMatches) {

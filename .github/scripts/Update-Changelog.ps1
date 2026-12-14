@@ -1,5 +1,5 @@
 #!/usr/bin/env pwsh
-#Requires -Version 7.4
+#Requires -Version 7.6
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)]
@@ -83,18 +83,18 @@ function ConvertFrom-CommitSubject {
 
     $pattern = '^(?<type>feat|fix|perf|refactor|docs|build|ci|chore|test|revert)' +
     '(?:\((?<scope>[^)]+)\))?(?<bang>!)?:\s+(?<desc>.+)$'
-    $m = [regex]::Match($stripped, $pattern)
-    if (-not $m.Success) {
+    $match = [regex]::Match($stripped, $pattern)
+    if (-not $match.Success) {
         return @{
             Bucket = 'Changed'
             Bullet = "- $stripped (" + $Sha.Substring(0, 7) + ')'
         }
     }
 
-    $type = $m.Groups['type'].Value
-    $scope = $m.Groups['scope'].Value
-    $isBreaking = $m.Groups['bang'].Success
-    $desc = $m.Groups['desc'].Value
+    $type = $match.Groups['type'].Value
+    $scope = $match.Groups['scope'].Value
+    $isBreaking = $match.Groups['bang'].Success
+    $desc = $match.Groups['desc'].Value
 
     if ($desc.Length -gt 0) {
         $desc = $desc.Substring(0, 1).ToUpper() + $desc.Substring(1)
@@ -130,22 +130,22 @@ function Find-UnreleasedSection {
 
     $lines = $Content -split "`n"
     $startIdx = -1
-    for ($i = 0; $i -lt $lines.Length; $i++) {
-        if ($lines[$i] -match '^##\s+Unreleased\s*$') {
-            $startIdx = $i
+    for ($index = 0; $index -lt $lines.Length; $index++) {
+        if ($lines[$index] -match '^##\s+Unreleased\s*$') {
+            $startIdx = $index
             break
         }
     }
     if ($startIdx -lt 0) { return $null }
 
     $endIdx = $lines.Length
-    for ($j = $startIdx + 1; $j -lt $lines.Length; $j++) {
-        if ($lines[$j] -match '^---\s*$') {
-            $endIdx = $j
+    for ($next = $startIdx + 1; $next -lt $lines.Length; $next++) {
+        if ($lines[$next] -match '^---\s*$') {
+            $endIdx = $next
             break
         }
-        if ($lines[$j] -match '^##\s+') {
-            $endIdx = $j
+        if ($lines[$next] -match '^##\s+') {
+            $endIdx = $next
             break
         }
     }
@@ -263,19 +263,19 @@ function Update-OneFile {
 }
 
 if (-not $RepoRoot) {
-    $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+    $RepoRoot = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..\..')).Path
 }
 
 $RootChangelog = Join-Path $RepoRoot 'CHANGELOG.md'
 
-if (-not (Test-Path $RootChangelog)) { throw "CHANGELOG.md not found at $RootChangelog" }
+if (-not (Test-Path -LiteralPath $RootChangelog)) { throw "CHANGELOG.md not found at $RootChangelog" }
 
 $BucketOrder = @('Breaking', 'Added', 'Changed', 'Fixed')
 
 if ($Mode -eq 'Append') {
     if (-not $Range) { throw 'Append mode requires -Range (e.g. abc..def).' }
 
-    Push-Location $RepoRoot
+    Push-Location -LiteralPath $RepoRoot
     try {
         $log = & git log --no-merges --format='%H%x09%s%x09%ae' $Range 2>$null
         if ($LASTEXITCODE -ne 0) {
@@ -344,8 +344,8 @@ if ($Mode -eq 'Promote') {
     $bodyLines = if ($bodyEnd -ge $bodyStart) { $lines[$bodyStart..$bodyEnd] } else { @() }
 
     $hasReal = $false
-    foreach ($l in $bodyLines) {
-        if ($l -match '^\s*- ' -or $l -match '^###\s+') { $hasReal = $true; break }
+    foreach ($line in $bodyLines) {
+        if ($line -match '^\s*- ' -or $line -match '^###\s+') { $hasReal = $true; break }
     }
     if (-not $hasReal) {
         $bodyLines = @('', '_No user-visible changes in this release._', '')
@@ -379,12 +379,12 @@ if ($Mode -eq 'Notes') {
         if (-not $Version) { throw 'Notes -ForVersion requires -Version.' }
         $escaped = [regex]::Escape($Version)
         $pattern = '(?ms)^##\s+\[' + $escaped + '\][^\n]*\n(.*?)(?=^---\s*$|^##\s+|\z)'
-        $m = [regex]::Match($content, $pattern)
-        if (-not $m.Success) {
+        $match = [regex]::Match($content, $pattern)
+        if (-not $match.Success) {
             [Console]::Error.WriteLine("No section found for $Version in CHANGELOG.md.")
             exit 1
         }
-        Write-Output $m.Groups[1].Value.Trim()
+        Write-Output $match.Groups[1].Value.Trim()
         return
     }
 

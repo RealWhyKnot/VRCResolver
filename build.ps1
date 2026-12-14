@@ -1,4 +1,5 @@
 #!/usr/bin/env pwsh
+#Requires -Version 5.1
 [CmdletBinding()]
 param(
     [string]$Version = '',
@@ -13,10 +14,7 @@ param(
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
-Set-Location $PSScriptRoot
-
-& { $ErrorActionPreference = 'Continue'; git config --local core.hooksPath .githooks 2>$null }
-if ($LASTEXITCODE -ne 0) { Write-Warning 'Could not set the local hooks path.' }
+Set-Location -LiteralPath $PSScriptRoot
 
 $BuildDir = Join-Path $PSScriptRoot 'dist'
 $StateFile = Join-Path $PSScriptRoot '.local_build_state.json'
@@ -33,7 +31,7 @@ if ($Version) {
 } else {
     $Today = Get-Date -Format 'yyyy.M.d'
     $BuildCount = 0
-    if (Test-Path $StateFile) {
+    if (Test-Path -LiteralPath $StateFile) {
         $State = [IO.File]::ReadAllText($StateFile) | ConvertFrom-Json
         $stateDate = $State.PSObject.Properties['Date']
         $stateCount = $State.PSObject.Properties['Count']
@@ -98,12 +96,13 @@ $Outputs = [ordered]@{
 }
 foreach ($Name in $Outputs.Keys) {
     $Source = Join-Path $ReleaseDir $Name
-    if (-not (Test-Path $Source)) { throw "$Name missing after cargo build" }
-    Copy-Item $Source (Join-Path $BuildDir $Outputs[$Name]) -Force
+    if (-not (Test-Path -LiteralPath $Source)) { throw "$Name missing after cargo build" }
+    Copy-Item -LiteralPath $Source (Join-Path $BuildDir $Outputs[$Name]) -Force
 }
-Copy-Item (Join-Path $BuildDir 'vrcresolver.Updater.exe') (Join-Path $BuildDir 'vrcresolver.Updater.next.exe') -Force
+$updaterExe = Join-Path $BuildDir 'vrcresolver.Updater.exe'
+Copy-Item -LiteralPath $updaterExe -Destination (Join-Path $BuildDir 'vrcresolver.Updater.next.exe') -Force
 
-foreach ($Exe in Get-ChildItem $BuildDir -Filter '*.exe' -Recurse) {
+foreach ($Exe in Get-ChildItem -LiteralPath $BuildDir -Filter '*.exe' -Recurse) {
     $Stamped = $Exe.VersionInfo.FileVersion
     if ($Stamped -ne $AsmVersion) { throw "$($Exe.Name) carries FileVersion '$Stamped', expected '$AsmVersion'" }
 }
@@ -111,20 +110,20 @@ foreach ($Exe in Get-ChildItem $BuildDir -Filter '*.exe' -Recurse) {
 $BuildData = Join-Path $BuildDir 'data'
 $null = New-Item -ItemType Directory $BuildData -Force
 $KnownHashesSrc = Join-Path $PSScriptRoot 'data/wrapper_hashes.txt'
-if (Test-Path $KnownHashesSrc) {
-    Copy-Item $KnownHashesSrc (Join-Path $BuildData 'wrapper_hashes.txt') -Force
+if (Test-Path -LiteralPath $KnownHashesSrc) {
+    Copy-Item -LiteralPath $KnownHashesSrc (Join-Path $BuildData 'wrapper_hashes.txt') -Force
 } else {
     Write-Warning 'data/wrapper_hashes.txt missing from repo -- shipping empty list'
     [IO.File]::WriteAllText((Join-Path -Path $BuildData -ChildPath 'wrapper_hashes.txt'), '')
 }
 
 $InstallManifestPath = Join-Path $BuildData 'release-manifest.tsv'
-$InstallManifestLines = Get-ChildItem $BuildDir -Recurse -File |
+$InstallManifestLines = Get-ChildItem -LiteralPath $BuildDir -Recurse -File |
     Where-Object { $_.FullName -ne $InstallManifestPath } |
     Sort-Object FullName |
     ForEach-Object {
         $relPath = $_.FullName.Substring($BuildDir.Length + 1) -replace '\\', '/'
-        $sha = (Get-FileHash $_.FullName -Algorithm SHA256).Hash
+        $sha = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash
         "$sha`t$($_.Length)`t$relPath"
     }
 [System.IO.File]::WriteAllLines(
@@ -136,20 +135,20 @@ if ($CreatePackage) {
     if (-not [System.IO.Path]::IsPathRooted($ArtifactRoot)) {
         $ArtifactRoot = Join-Path $PSScriptRoot $ArtifactRoot
     }
-    if (-not (Test-Path $ArtifactRoot)) { $null = New-Item -ItemType Directory $ArtifactRoot -Force }
+    if (-not (Test-Path -LiteralPath $ArtifactRoot)) { $null = New-Item -ItemType Directory $ArtifactRoot -Force }
 
     $ManifestPath = Join-Path $ArtifactRoot "vrcresolver-v$FullVersion.manifest.tsv"
     $ZipPath = Join-Path $ArtifactRoot "vrcresolver-v$FullVersion.zip"
-    if (Test-Path $ZipPath) { Remove-Item $ZipPath -Force }
+    if (Test-Path -LiteralPath $ZipPath) { Remove-Item -LiteralPath $ZipPath -Force }
 
-    $PackageFiles = Get-ChildItem $BuildDir -Recurse -File |
+    $PackageFiles = Get-ChildItem -LiteralPath $BuildDir -Recurse -File |
         Sort-Object FullName
     $manifestLines = foreach ($packageFile in $PackageFiles) {
         $relPath = $packageFile.FullName.Substring($BuildDir.Length + 1) -replace '\\', '/'
-        $sha = (Get-FileHash $packageFile.FullName -Algorithm SHA256).Hash
+        $sha = (Get-FileHash -LiteralPath $packageFile.FullName -Algorithm SHA256).Hash
         "$sha`t$($packageFile.Length)`t$relPath"
     }
-    $PackageInputs = Get-ChildItem $BuildDir -Force | ForEach-Object { $_.FullName }
+    $PackageInputs = Get-ChildItem -LiteralPath $BuildDir -Force | ForEach-Object { $_.FullName }
     [System.IO.File]::WriteAllLines($ManifestPath, [string[]]$manifestLines, [System.Text.UTF8Encoding]::new($false))
     Write-Host "Manifest: $ManifestPath ($(@($manifestLines).Count) files)" -ForegroundColor Cyan
 

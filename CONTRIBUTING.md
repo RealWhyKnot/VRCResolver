@@ -20,12 +20,10 @@ cd VRCResolver
 powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
-The first `build.ps1` run also sets `git config core.hooksPath .githooks`, which turns on the commit hooks.
-
 Before anything goes up for review:
 
-- `.github/lint/lint.ps1` and `cargo test --workspace` pass. The lint script runs `cargo fmt --check` and `cargo clippy` with warnings treated as errors.
-- `powershell -File build.ps1 -SkipZip` succeeds. It builds the release exes and checks their version stamps, which a plain `cargo build` skips. CI runs the same command.
+- `cargo fmt --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings` and `cargo test --workspace` pass.
+- `powershell -File build.ps1 -SkipZip` succeeds. It builds the release exes and checks their version stamps, which a plain `cargo build` skips.
 
 ## If we agree on a PR
 
@@ -40,7 +38,6 @@ Before anything goes up for review:
 
 Subjects follow the existing log: `type(scope?): short summary (YYYY.M.D.N-XXXX)`.
 
-- `type` is one of `feat`, `fix`, `chore`, `ci`, `docs`, `refactor`, `revert`, `test`, `perf`, `diag`, `style`. The `commit-msg` hook enforces this, with an optional lowercase `(scope)`.
-- The `(YYYY.M.D.N-XXXX)` part is a build-version stamp. A `prepare-commit-msg` hook appends it from `version.txt`, which `build.ps1` updates (the hook makes one for the day if none exists). Don't type it yourself.
-- The `commit-msg` hook rejects a subject that has more than one stamp.
+- `type` is one of `feat`, `fix`, `chore`, `ci`, `docs`, `refactor`, `revert`, `test`, `perf`, `diag`, `style`. A lowercase `(scope)` is optional.
+- The `(YYYY.M.D.N-XXXX)` part is a build-version stamp. I add it when I merge, so leave it out.
 - The body, if there is one, explains why. The diff already shows what.

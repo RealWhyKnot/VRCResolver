@@ -11,8 +11,7 @@ on:
         required: true
 
 permissions:
-  contents: write
-  actions: read
+  contents: read
 
 concurrency:
   group: changelog-append
@@ -32,24 +31,18 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 0
           fetch-tags: true
           ref: ${{ github.event.inputs.tag || github.ref }}
-          token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Resolve release tag
         id: release_tag
         uses: RealWhyKnot/workflows/resolve-tag@v1
         with:
           tag: ${{ github.event.inputs.tag }}
-
-      - name: Wait for CI
-        uses: RealWhyKnot/workflows/wait-for-ci@v1
-        with:
-          sha: ${{ steps.release_tag.outputs.sha }}
-          workflow: ci.yml
 
       - name: Validate changelog scripts
         shell: pwsh
@@ -82,8 +75,9 @@ jobs:
         shell: pwsh
         env:
           GITHUB_REPOSITORY: ${{ github.repository }}
+          TAG_NAME: ${{ steps.release_tag.outputs.tag }}
         run: |
-          $tag = '${{ steps.release_tag.outputs.tag }}'
+          $tag = $env:TAG_NAME
           $prevTag = ''
           $global:LASTEXITCODE = 0
           $prevOutput = & git describe --tags --abbrev=0 --exclude '*-*' "$tag^" 2>$null
@@ -163,6 +157,11 @@ jobs:
         id: changelog
         shell: pwsh
         env:
+          ZIP_PATH: ${{ steps.zip.outputs.path }}
+          ZIP_NAME: ${{ steps.zip.outputs.name }}
+          ZIP_SIZE: ${{ steps.zip.outputs.size }}
+          ZIP_SHA256: ${{ steps.integrity.outputs.sha256 }}
+          MANIFEST_PATH: ${{ steps.zip.outputs.manifest }}
           TAG_NAME: ${{ steps.release_tag.outputs.tag }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -174,31 +173,19 @@ jobs:
           # See .github/scripts/Generate-ReleaseNotes.ps1 for filtering rules,
           # token substitution, and scrub gates.
           $body = & ./.github/scripts/Generate-ReleaseNotes.ps1 `
-            -ZipPath   '${{ steps.zip.outputs.path }}' `
-            -ZipName   '${{ steps.zip.outputs.name }}' `
-            -ZipSize   '${{ steps.zip.outputs.size }}' `
-            -ZipSha256 '${{ steps.integrity.outputs.sha256 }}' `
-            -Manifest  '${{ steps.zip.outputs.manifest }}'
+            -ZipPath   $env:ZIP_PATH `
+            -ZipName   $env:ZIP_NAME `
+            -ZipSize   $env:ZIP_SIZE `
+            -ZipSha256 $env:ZIP_SHA256 `
+            -Manifest  $env:MANIFEST_PATH
           if (-not $body) {
             throw "Generate-ReleaseNotes.ps1 returned empty output. Inspect the workflow log for warnings."
           }
-          $delim = "EOF_" + [Guid]::NewGuid().ToString('N')
-          "body<<$delim" >> $env:GITHUB_OUTPUT
-          $body          >> $env:GITHUB_OUTPUT
-          $delim         >> $env:GITHUB_OUTPUT
-
-      - name: Write the release body
-        id: publish
-        shell: pwsh
-        run: |
-          $notes = @'
-          ${{ steps.changelog.outputs.body }}
-          '@
           # Persist the input body so the verify step can diff against what
           # GitHub actually serves. Doing it here avoids re-deriving the body
           # in a second step and risking divergence.
           $notesPath = Join-Path $env:RUNNER_TEMP 'release-body-input.md'
-          $notes | Out-File -LiteralPath $notesPath -Encoding utf8 -NoNewline
+          [System.IO.File]::WriteAllText($notesPath, (@($body) -join "`n"), [System.Text.UTF8Encoding]::new($false))
           "input_path=$notesPath" >> $env:GITHUB_OUTPUT
 
       - name: Stage Windows release bundle
@@ -208,7 +195,7 @@ jobs:
           ZIP_PATH: ${{ steps.zip.outputs.path }}
           INTEGRITY_PATH: ${{ steps.integrity.outputs.integrity }}
           SIDECAR_PATH: ${{ steps.checksums.outputs.sidecars }}
-          NOTES_PATH: ${{ steps.publish.outputs.input_path }}
+          NOTES_PATH: ${{ steps.changelog.outputs.input_path }}
         run: |
           $stage = Join-Path $env:RUNNER_TEMP 'windows-release-bundle'
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
@@ -224,7 +211,7 @@ jobs:
           "sidecar_name=$([System.IO.Path]::GetFileName($sidecar))" >> $env:GITHUB_OUTPUT
 
       - name: Upload Windows release bundle
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-release-bundle
           path: ${{ steps.bundle.outputs.stage }}
@@ -242,8 +229,9 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           ref: ${{ needs.build-windows.outputs.tag }}
 
       - name: Toolchain
@@ -252,7 +240,7 @@ jobs:
           cache: 'false'
 
       - name: Download Windows release bundle
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: windows-release-bundle
           path: ${{ runner.temp }}/windows-release-bundle
@@ -287,7 +275,7 @@ jobs:
           } >>"${GITHUB_OUTPUT}"
 
       - name: Upload Linux release bundle
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: linux-release-bundle
           path: ${{ steps.package.outputs.stage }}
@@ -298,21 +286,24 @@ jobs:
     needs: [build-windows, build-linux]
     runs-on: windows-latest
     timeout-minutes: 15
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           ref: ${{ needs.build-windows.outputs.tag }}
 
       - name: Download Windows release bundle
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: windows-release-bundle
           path: ${{ runner.temp }}/windows-release-bundle
 
       - name: Download Linux release bundle
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: linux-release-bundle
           path: ${{ runner.temp }}/linux-release-bundle

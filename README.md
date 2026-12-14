@@ -79,8 +79,6 @@ Client logs live in `%USERPROFILE%\AppData\LocalLow\vrcresolver\logs\` on Window
 
 ## Building
 
-<a href="https://github.com/RealWhyKnot/VRCResolver/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/RealWhyKnot/VRCResolver/ci.yml?branch=main&amp;label=build&amp;style=flat&amp;labelColor=30223e"></a>
-
 On Windows (64-bit Windows 10/11, stable Rust, Visual Studio C++ build tools, PowerShell 5.1+, Git):
 
 ```powershell

@@ -1,5 +1,5 @@
 #!/usr/bin/env pwsh
-#Requires -Version 7.4
+#Requires -Version 7.6
 [CmdletBinding()]
 param(
     [string] $RepoRoot = '',
@@ -223,7 +223,7 @@ function Write-GitHubOutput {
 }
 
 $repoRootPath = Resolve-RepoRoot -Value $RepoRoot
-Push-Location $repoRootPath
+Push-Location -LiteralPath $repoRootPath
 try {
     if (-not [string]::IsNullOrWhiteSpace($Tag) -and $Tag -notmatch '^v\d{4}\.\d+\.\d+\.\d+-beta$') {
         throw 'Nightly beta tags must match vYYYY.M.D.N-beta.'

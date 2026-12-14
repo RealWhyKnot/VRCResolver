@@ -1,5 +1,5 @@
 #!/usr/bin/env pwsh
-#Requires -Version 7.4
+#Requires -Version 7.6
 [CmdletBinding()]
 param()
 
@@ -15,7 +15,7 @@ function Invoke-TestGit {
         [string[]] $Arguments
     )
 
-    Push-Location $RepoRoot
+    Push-Location -LiteralPath $RepoRoot
     try {
         $output = & git @Arguments
         if ($LASTEXITCODE -ne 0) {
