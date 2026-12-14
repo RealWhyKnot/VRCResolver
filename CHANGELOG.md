@@ -11,7 +11,9 @@ Release entries are listed newest first. This changelog starts with the first pu
 
 ## Unreleased
 
-_No notable changes since the last release._
+### Added
+
+- Add opt-in 18+ site gate (8a7a04f)
 
 ---
 
