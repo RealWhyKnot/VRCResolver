@@ -15,6 +15,10 @@ Release entries are listed newest first. This changelog starts with the first pu
 
 - Add opt-in 18+ site gate (8a7a04f)
 
+### Changed
+
+- Spell out generic names (fa47389)
+
 ---
 
 ## [v2026.12.12.2](https://github.com/RealWhyKnot/VRCResolver/releases/tag/v2026.12.12.2) - 2026-12-12
