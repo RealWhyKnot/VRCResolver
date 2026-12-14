@@ -1,5 +1,4 @@
 line-length = 120
-per-file-target-version = { ".github/lint/**" = "py311" }
 extend-exclude = [
   "vendor",
   "third_party",

@@ -19,6 +19,7 @@ VERSION_PATTERN = re.compile(r"^\d{4}\.\d+\.\d+\.\d+(-([A-Fa-f0-9]{4}|beta))?$")
 BINARIES = ("vrcresolver", "vrcresolver-updater", "vrcresolver-uninstaller")
 MANIFEST_RELATIVE = "data/release-manifest.tsv"
 CARGO_TIMEOUT_SECONDS = 900
+CREATION_FLAGS = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 @dataclass(frozen=True)
@@ -62,7 +63,7 @@ def git_output(repo_root: Path, arguments: list[str]) -> str:
             text=True,
             encoding="utf-8",
             timeout=15,
-            **({"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if os.name == "nt" else {}),
+            creationflags=CREATION_FLAGS,
         )
     except OSError:
         return ""
@@ -140,7 +141,7 @@ def stage_ytdlp_wrapper(
             text=True,
             encoding="utf-8",
             timeout=15,
-            **({"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if os.name == "nt" else {}),
+            creationflags=CREATION_FLAGS,
         )
         if targets.returncode == 0 and "x86_64-pc-windows-gnu" in targets.stdout.splitlines():
             cargo_program = find_program("cargo")
@@ -159,7 +160,7 @@ def stage_ytdlp_wrapper(
                 env=environment,
                 timeout=CARGO_TIMEOUT_SECONDS,
                 check=True,
-                **({"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if os.name == "nt" else {}),
+                creationflags=CREATION_FLAGS,
             )
             built = layout.target_dir / "x86_64-pc-windows-gnu" / "release" / "yt-dlp.exe"
             shutil.copy2(built, destination)
@@ -301,7 +302,7 @@ def main() -> int:
         env=environment,
         timeout=CARGO_TIMEOUT_SECONDS,
         check=True,
-        **({"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if os.name == "nt" else {}),
+        creationflags=CREATION_FLAGS,
     )
 
     target_dir = Path(environment["CARGO_TARGET_DIR"]) if environment.get("CARGO_TARGET_DIR") else repo_root / "target"

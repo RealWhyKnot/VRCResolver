@@ -8,12 +8,10 @@ build/
 node_modules/
 .context/
 .docs/
-GEMINI.md
 
 
 .vs/
 .vscode/
-.claude/
 
 dist-ssr/
 wwwroot/

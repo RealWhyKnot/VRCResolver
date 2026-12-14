@@ -25,4 +25,3 @@ jobs:
       no-changes-message: No proxy changes since the latest release tag.
       ignore-paths: |
         data/wrapper_hashes.txt
-      ci-workflow: ci.yml
