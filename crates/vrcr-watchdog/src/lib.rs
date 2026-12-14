@@ -1,3 +1,4 @@
+pub mod adult;
 pub mod app;
 pub mod clock;
 pub mod diagnostics;

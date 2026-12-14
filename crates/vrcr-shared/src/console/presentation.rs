@@ -35,6 +35,8 @@ impl VideoStatus {
 
 pub const NATIVE_FALLBACK_SENTENCE: &str =
     "This site blocks our servers, so VRChat plays it directly.";
+pub const ADULT_CONTENT_DISABLED_SENTENCE: &str =
+    "18+ content is off. Type adult on or start with --allow-adult to allow it.";
 
 pub fn fallback_sentence(reason: &str) -> &'static str {
     match reason {
@@ -54,6 +56,7 @@ pub fn fallback_sentence(reason: &str) -> &'static str {
         fallback::SPOTIFY_UNSUPPORTED_URL => "Only Spotify track links work.",
         fallback::SPOTIFY_TRACK_NO_MATCH => "Couldn't find this track on YouTube Music.",
         fallback::SPOTIFY_LOOKUP_TIMEOUT => "Couldn't look up this Spotify track. Try again.",
+        fallback::ADULT_CONTENT_DISABLED => ADULT_CONTENT_DISABLED_SENTENCE,
         _ => "The server couldn't get this video.",
     }
 }
@@ -230,7 +233,7 @@ impl Console {
         } else {
             &clean
         };
-        if spotify {
+        if spotify || reason == fallback::ADULT_CONTENT_DISABLED {
             self.video(VideoStatus::Skipped, host, why);
         } else {
             self.video(

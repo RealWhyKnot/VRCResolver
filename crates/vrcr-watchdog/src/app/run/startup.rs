@@ -17,6 +17,12 @@ impl App {
             legacy::env_with_fallback("ANONYMOUS_REPORTING").as_deref(),
             &self.console,
         );
+        self.adult.seed(
+            &settings,
+            self.allow_adult_flag,
+            legacy::env_with_fallback(crate::adult::ENVIRONMENT_NAME).as_deref(),
+            &self.console,
+        );
         self.banner(&state_root);
         if self.build.development {
             let json = serde_json::json!({ "maintenance": { "include_prereleases": include_prereleases } }).to_string();
@@ -104,6 +110,7 @@ impl App {
         .emitted(std::sync::Arc::clone(&emitted))
         .first_party(mesh.first_party())
         .native_fallback(mesh.native_fallback())
+        .allow_adult(self.adult.clone())
         .on_resolved_playback({
             let parts = std::sync::Arc::clone(&self.parts);
             move |url| {
@@ -526,5 +533,39 @@ impl App {
         );
         self.life.shutdown("console-exit", false, None);
         0
+    }
+
+    fn update_prompter(
+        &self,
+        settings: &Arc<Store>,
+        gate: &update::UpdateGate,
+    ) -> update::Prompter {
+        let console = self.console.clone();
+        update::Prompter {
+            settings: Arc::clone(settings),
+            gate: gate.clone(),
+            flight: update::CheckFlight::default(),
+            install_dir: self.install_dir.clone(),
+            spawn: update::spawn_detached,
+            current: self.build.version.clone(),
+            interactive: cfg!(windows) && terminal_interactive(),
+            closing: self.life.closing.clone(),
+            console: self.console.clone(),
+            prompt: Arc::new(move |release, current, closing| {
+                update_dialog::ask(release, current, closing, &console)
+            }),
+        }
+    }
+
+    fn reports_prompter(&self, settings: &Arc<Store>) -> reports_prompt::ReportsPrompter {
+        let console = self.console.clone();
+        reports_prompt::ReportsPrompter {
+            settings: Arc::clone(settings),
+            switch: self.reports.clone(),
+            interactive: terminal_interactive(),
+            closing: self.life.closing.clone(),
+            console: self.console.clone(),
+            prompt: Arc::new(move |closing| reports_dialog::ask(closing, &console)),
+        }
     }
 }

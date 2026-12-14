@@ -1,6 +1,7 @@
 use super::blocks::Item;
 use super::renderer::Renderer;
 use super::text::normalize_verb;
+use crate::adult;
 use crate::maintenance::update::CheckStart;
 use crate::reports;
 
@@ -87,12 +88,18 @@ impl Registry {
             "See or change whether error reports are sent to help fix bugs.",
             reports_command,
         );
+        registry.add(
+            "adult",
+            "See or change whether 18+ content like Fansly is allowed.",
+            adult_command,
+        );
         registry.add("clear", "Clear the console.", |context, _| {
             context.renderer.clear_screen()
         });
         registry.set_completer("help", complete_help);
         registry.set_completer("update", complete_update);
         registry.set_completer("reports", complete_reports);
+        registry.set_completer("adult", complete_adult);
         registry
     }
 
@@ -285,6 +292,9 @@ fn help(context: &Context<'_>, arguments: &str) {
             "reports" => context
                 .renderer
                 .render_command_options("reports", &REPORTS_OPTIONS),
+            "adult" => context
+                .renderer
+                .render_command_options("adult", &ADULT_OPTIONS),
             _ => {}
         }
     } else {
@@ -414,6 +424,41 @@ fn reports_command(context: &Context<'_>, arguments: &str) {
 
 fn complete_reports(_registry: &Registry, input: CompletionInput<'_>) -> Completion {
     complete_option("reports", &REPORTS_OPTIONS, input)
+}
+
+const ADULT_OPTIONS: [(&str, &str); 2] = [
+    ("on", "Allow 18+ sites like Fansly."),
+    ("off", "Block 18+ sites like Fansly."),
+];
+
+fn adult_command(context: &Context<'_>, arguments: &str) {
+    let switch = context.renderer.adult();
+    let is_on = match arguments.trim().to_ascii_lowercase().as_str() {
+        "" => {
+            context.renderer.inform(switch.notice());
+            return;
+        }
+        "on" => true,
+        "off" => false,
+        _ => {
+            context.renderer.warn("Type adult, adult on, or adult off.");
+            return;
+        }
+    };
+    if switch
+        .record_choice(context.renderer.settings(), is_on)
+        .is_err()
+    {
+        context
+            .renderer
+            .error("Couldn't save your 18+ content choice. It applies until VRCResolver closes.");
+        return;
+    }
+    context.renderer.success(adult::notice(is_on));
+}
+
+fn complete_adult(_registry: &Registry, input: CompletionInput<'_>) -> Completion {
+    complete_option("adult", &ADULT_OPTIONS, input)
 }
 
 fn complete_option(verb: &str, options: &[(&str, &str)], input: CompletionInput<'_>) -> Completion {

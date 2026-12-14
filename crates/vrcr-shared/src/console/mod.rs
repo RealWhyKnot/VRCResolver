@@ -2,7 +2,8 @@ mod notices;
 pub use notices::Notice;
 mod presentation;
 pub use presentation::{
-    NATIVE_FALLBACK_SENTENCE, VideoStatus, connection_duration, fallback_sentence,
+    ADULT_CONTENT_DISABLED_SENTENCE, NATIVE_FALLBACK_SENTENCE, VideoStatus, connection_duration,
+    fallback_sentence,
 };
 
 use std::io::{self, Write};

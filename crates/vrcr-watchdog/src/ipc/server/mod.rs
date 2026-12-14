@@ -19,6 +19,7 @@ use vrcr_shared::wire::{
 
 use super::framing::{self, correlation_id_suffix};
 use super::{Feedback, Mesh, MeshResult, caller_opted_into_v2};
+use crate::adult::AdultSwitch;
 use crate::emitted::{EmittedUrls, Origin};
 use crate::health::{self, HealthGate, Transition};
 use crate::local::{self, Ask, Step};
@@ -146,6 +147,11 @@ impl<M: Mesh> IpcBuilder<M> {
         self
     }
 
+    pub fn allow_adult(mut self, switch: AdultSwitch) -> Self {
+        self.ipc.allow_adult = switch;
+        self
+    }
+
     pub fn on_resolved_playback(mut self, callback: impl Fn(&str) + Send + Sync + 'static) -> Self {
         self.ipc.warm_playback = Arc::new(callback);
         self
@@ -170,6 +176,7 @@ pub struct Ipc<M: Mesh> {
     emitted: Option<Arc<EmittedUrls>>,
     first_party: Arc<RwLock<FirstPartyPolicy>>,
     native_fallback: Arc<RwLock<NativeFallbackHosts>>,
+    allow_adult: AdultSwitch,
     warm_playback: PlaybackWarmSink,
 }
 
@@ -204,6 +211,7 @@ impl<M: Mesh> Ipc<M> {
                 emitted: None,
                 first_party: Arc::new(RwLock::new(FirstPartyPolicy::default())),
                 native_fallback: Arc::new(RwLock::new(NativeFallbackHosts::default())),
+                allow_adult: AdultSwitch::default(),
                 warm_playback: Arc::new(|_| {}),
             },
         }
