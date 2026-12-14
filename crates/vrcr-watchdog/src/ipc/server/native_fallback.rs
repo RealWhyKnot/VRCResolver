@@ -2,7 +2,7 @@ use crate::diagnostics::resolve::ResolveTrace;
 
 use super::*;
 
-impl<M: Mesh> Ipc<M> {
+impl<MeshClient: Mesh> Ipc<MeshClient> {
     pub(super) fn is_native_fallback_host(&self, url: &str) -> bool {
         self.native_fallback
             .read()
@@ -10,9 +10,9 @@ impl<M: Mesh> Ipc<M> {
             .matches_url(url)
     }
 
-    pub(super) async fn answer_native_fallback<S: AsyncWrite + Unpin>(
+    pub(super) async fn answer_native_fallback<Pipe: AsyncWrite + Unpin>(
         &self,
-        pipe: &mut S,
+        pipe: &mut Pipe,
         trace: &mut ResolveTrace<'_>,
         host: &str,
         correlation_id: Option<&str>,
@@ -35,9 +35,9 @@ impl<M: Mesh> Ipc<M> {
             ),
         );
     }
-    pub(super) async fn answer_adult_disabled<S: AsyncWrite + Unpin>(
+    pub(super) async fn answer_adult_disabled<Pipe: AsyncWrite + Unpin>(
         &self,
-        pipe: &mut S,
+        pipe: &mut Pipe,
         trace: &mut ResolveTrace<'_>,
         host: &str,
         correlation_id: Option<&str>,

@@ -82,28 +82,28 @@ fn header(name: &str) -> bool {
     )
 }
 
-struct Segment<'a> {
+struct Segment<'body> {
     start: usize,
     uri: usize,
     duration: Duration,
     date: Option<Duration>,
-    key: Option<&'a str>,
-    map: Option<(&'a str, Option<&'a str>)>,
+    key: Option<&'body str>,
+    map: Option<(&'body str, Option<&'body str>)>,
     range: Option<(u64, u64)>,
     discontinuities: u64,
 }
 
-struct Playlist<'a> {
-    lines: Vec<&'a str>,
-    segments: Vec<Segment<'a>>,
+struct Playlist<'body> {
+    lines: Vec<&'body str>,
+    segments: Vec<Segment<'body>>,
     sequence: u64,
     target: u64,
     live: bool,
     safe: bool,
 }
 
-impl<'a> Playlist<'a> {
-    fn parse(body: &'a str) -> Option<Self> {
+impl<'body> Playlist<'body> {
+    fn parse(body: &'body str) -> Option<Self> {
         if body.len() > MAX_INPUT_BYTES {
             return None;
         }

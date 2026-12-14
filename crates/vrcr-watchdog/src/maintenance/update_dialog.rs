@@ -312,9 +312,9 @@ fn wide(text: &str) -> Vec<u16> {
 }
 
 #[cfg(windows)]
-struct CallbackContext<'a> {
-    closing: &'a CancellationToken,
-    console: &'a Console,
+struct CallbackContext<'dialog> {
+    closing: &'dialog CancellationToken,
+    console: &'dialog Console,
 }
 
 #[cfg(windows)]

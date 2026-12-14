@@ -17,9 +17,9 @@ impl Item {
     }
 }
 
-pub struct PaletteCommand<'a> {
-    pub name: &'a str,
-    pub description: &'a str,
+pub struct PaletteCommand<'text> {
+    pub name: &'text str,
+    pub description: &'text str,
 }
 
 fn title_frame(title: &str) -> Frame {

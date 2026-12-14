@@ -158,8 +158,8 @@ pub enum CreateError {
 }
 
 #[derive(Debug)]
-pub enum Instance<M> {
-    Acquired(Vec<M>),
+pub enum Instance<Handle> {
+    Acquired(Vec<Handle>),
     AlreadyRunning,
     Failed(String),
 }
@@ -171,9 +171,9 @@ fn describe(error: CreateError) -> String {
     }
 }
 
-fn create_pair<M>(
-    create: &impl Fn(&str) -> Result<M, CreateError>,
-) -> Result<(M, M, bool), String> {
+fn create_pair<Handle>(
+    create: &impl Fn(&str) -> Result<Handle, CreateError>,
+) -> Result<(Handle, Handle, bool), String> {
     let primary = match create(wire::WATCHDOG_MUTEX) {
         Ok(message) => message,
         Err(CreateError::AccessDenied) => {
@@ -193,9 +193,9 @@ fn create_pair<M>(
     }
 }
 
-pub fn acquire_instance<M: InstanceMutex>(
-    create: impl Fn(&str) -> Result<M, CreateError>,
-) -> (Instance<M>, bool) {
+pub fn acquire_instance<Handle: InstanceMutex>(
+    create: impl Fn(&str) -> Result<Handle, CreateError>,
+) -> (Instance<Handle>, bool) {
     let (mut primary, mut legacy, local) = match create_pair(&create) {
         Ok(created) => created,
         Err(text) => return (Instance::Failed(text), false),
@@ -211,16 +211,16 @@ pub fn acquire_instance<M: InstanceMutex>(
 
 pub type ServerTls = Option<Arc<rustls::ServerConfig>>;
 
-async fn start_on_current_port<T, S, Fut>(
+async fn start_on_current_port<Server, Start, Fut>(
     ports: &RelayPortManager,
     https_allowed: bool,
     tls_for: &impl Fn(u16) -> ServerTls,
-    start: &S,
+    start: &Start,
     console: &Console,
-) -> Result<(T, &'static str), String>
+) -> Result<(Server, &'static str), String>
 where
-    S: Fn(u16, ServerTls) -> Fut,
-    Fut: Future<Output = io::Result<T>>,
+    Start: Fn(u16, ServerTls) -> Fut,
+    Fut: Future<Output = io::Result<Server>>,
 {
     let port = ports.current_port();
     let tls = if https_allowed { tls_for(port) } else { None };
@@ -264,16 +264,16 @@ where
     }
 }
 
-pub async fn start_relay<T, S, Fut>(
+pub async fn start_relay<Server, Start, Fut>(
     ports: &RelayPortManager,
     https_allowed: bool,
     tls_for: impl Fn(u16) -> ServerTls,
-    start: S,
+    start: Start,
     console: &Console,
-) -> Option<(T, &'static str)>
+) -> Option<(Server, &'static str)>
 where
-    S: Fn(u16, ServerTls) -> Fut,
-    Fut: Future<Output = io::Result<T>>,
+    Start: Fn(u16, ServerTls) -> Fut,
+    Fut: Future<Output = io::Result<Server>>,
 {
     let failure = match start_on_current_port(ports, https_allowed, &tls_for, &start, console).await
     {

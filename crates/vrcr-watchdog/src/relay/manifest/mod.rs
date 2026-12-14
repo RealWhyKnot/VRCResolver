@@ -119,30 +119,30 @@ pub fn localize(policy: &FirstPartyPolicy, content: &str) -> String {
     output
 }
 
-pub async fn localize_stream<S, W>(
+pub async fn localize_stream<Source, Sink>(
     policy: &FirstPartyPolicy,
-    input: S,
-    output: &mut W,
+    input: Source,
+    output: &mut Sink,
     max_bytes: u64,
 ) -> io::Result<LocalizeResult>
 where
-    S: Stream<Item = io::Result<Bytes>> + Unpin,
-    W: ManifestSink,
+    Source: Stream<Item = io::Result<Bytes>> + Unpin,
+    Sink: ManifestSink,
 {
     localize_stream_with_ending(policy, input, output, max_bytes, b"\n", None).await
 }
 
-async fn localize_stream_with_ending<S, W>(
+async fn localize_stream_with_ending<Source, Sink>(
     policy: &FirstPartyPolicy,
-    mut input: S,
-    output: &mut W,
+    mut input: Source,
+    output: &mut Sink,
     max_bytes: u64,
     ending: &[u8],
     binding: Option<Binding<'_>>,
 ) -> io::Result<LocalizeResult>
 where
-    S: Stream<Item = io::Result<Bytes>> + Unpin,
-    W: ManifestSink,
+    Source: Stream<Item = io::Result<Bytes>> + Unpin,
+    Sink: ManifestSink,
 {
     let mut result = LocalizeResult::default();
     let mut binding = binding.map(bindings::PlaylistBinding::new);
@@ -252,15 +252,15 @@ where
     Ok(result)
 }
 
-pub async fn localize_relay_stream<S, W>(
+pub async fn localize_relay_stream<Source, Sink>(
     policy: &FirstPartyPolicy,
-    input: S,
-    output: &mut W,
+    input: Source,
+    output: &mut Sink,
     max_bytes: u64,
 ) -> io::Result<LocalizeResult>
 where
-    S: Stream<Item = io::Result<Bytes>> + Unpin,
-    W: ManifestSink,
+    Source: Stream<Item = io::Result<Bytes>> + Unpin,
+    Sink: ManifestSink,
 {
     localize_relay_stream_with_budget(
         policy,
@@ -280,18 +280,18 @@ pub(crate) enum Buffering {
     Small,
 }
 
-pub(crate) async fn localize_relay_stream_with_budget<S, W>(
+pub(crate) async fn localize_relay_stream_with_budget<Source, Sink>(
     policy: &FirstPartyPolicy,
-    mut input: S,
-    output: &mut W,
+    mut input: Source,
+    output: &mut Sink,
     max_bytes: u64,
     budget: Duration,
     buffering: Buffering,
     binding: Option<Binding<'_>>,
 ) -> io::Result<LocalizeResult>
 where
-    S: Stream<Item = io::Result<Bytes>> + Unpin,
-    W: ManifestSink,
+    Source: Stream<Item = io::Result<Bytes>> + Unpin,
+    Sink: ManifestSink,
 {
     let mut buffered = BytesMut::new();
     let mut splitter = LineSplitter::default();
@@ -442,17 +442,17 @@ where
     Ok(result)
 }
 
-async fn stream_untrimmed<S, W>(
+async fn stream_untrimmed<Source, Sink>(
     policy: &FirstPartyPolicy,
-    input: S,
-    output: &mut W,
+    input: Source,
+    output: &mut Sink,
     max_bytes: u64,
     reason: &'static str,
     binding: Option<Binding<'_>>,
 ) -> io::Result<LocalizeResult>
 where
-    S: Stream<Item = io::Result<Bytes>> + Unpin,
-    W: ManifestSink,
+    Source: Stream<Item = io::Result<Bytes>> + Unpin,
+    Sink: ManifestSink,
 {
     let mut result =
         localize_stream_with_ending(policy, input, output, max_bytes, b"\n", binding).await?;
@@ -462,11 +462,11 @@ where
     Ok(result)
 }
 
-pub fn localize_line<'a>(policy: &FirstPartyPolicy, line: &'a str) -> Cow<'a, str> {
+pub fn localize_line<'line>(policy: &FirstPartyPolicy, line: &'line str) -> Cow<'line, str> {
     if line.trim_start().starts_with("#EXT-X-DEFINE:") {
         return Cow::Borrowed(line);
     }
-    let mut localized: Cow<'a, str> = if line.contains("://") {
+    let mut localized: Cow<'line, str> = if line.contains("://") {
         rewrite_absolute_urls(policy, line)
     } else {
         Cow::Borrowed(line)
@@ -485,7 +485,7 @@ pub fn localize_line<'a>(policy: &FirstPartyPolicy, line: &'a str) -> Cow<'a, st
     localized
 }
 
-fn rewrite_absolute_urls<'a>(policy: &FirstPartyPolicy, line: &'a str) -> Cow<'a, str> {
+fn rewrite_absolute_urls<'line>(policy: &FirstPartyPolicy, line: &'line str) -> Cow<'line, str> {
     let mut hit = false;
     let replaced = ABSOLUTE_URL.replace_all(line, |caps: &Captures<'_>| {
         let found = &caps[0];

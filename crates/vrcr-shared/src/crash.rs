@@ -15,16 +15,16 @@ pub struct Crash {
     snapshot: Arc<Mutex<Option<Snapshot>>>,
 }
 
-pub struct Report<'a> {
-    pub component: &'a str,
-    pub kind: &'a str,
+pub struct Report<'text> {
+    pub component: &'text str,
+    pub kind: &'text str,
     pub terminating: bool,
     pub pid: u32,
-    pub version: &'a str,
-    pub basedir: &'a str,
-    pub os: &'a str,
+    pub version: &'text str,
+    pub basedir: &'text str,
+    pub os: &'text str,
     pub snapshot: Option<String>,
-    pub detail: &'a str,
+    pub detail: &'text str,
 }
 
 impl Crash {

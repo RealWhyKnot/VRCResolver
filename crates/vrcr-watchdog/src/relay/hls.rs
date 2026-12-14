@@ -95,7 +95,7 @@ pub(super) fn bound_target(route: &str, query: &str) -> Option<Url> {
     Some(url)
 }
 
-fn restore_archive<'a>(query: &'a str, digest: &str) -> Cow<'a, str> {
+fn restore_archive<'query>(query: &'query str, digest: &str) -> Cow<'query, str> {
     let mut fields: Vec<_> = query.split('&').collect();
     let archived = fields.iter().enumerate().rev().find_map(|(index, field)| {
         let (name, value) = form_urlencoded::parse(field.as_bytes()).next()?;

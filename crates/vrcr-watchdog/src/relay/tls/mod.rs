@@ -78,22 +78,22 @@ pub fn disabled_value(value: Option<&str>) -> bool {
     matches!(value, Some(value) if value == "1" || value.eq_ignore_ascii_case("true"))
 }
 
-pub struct RelayTls<'a> {
-    host: &'a dyn TlsHost,
+pub struct RelayTls<'host> {
+    host: &'host dyn TlsHost,
     state_dir: PathBuf,
     console: Console,
     now: Now,
     disabled: bool,
-    approve: &'a dyn Fn() -> bool,
+    approve: &'host dyn Fn() -> bool,
 }
 
-impl<'a> RelayTls<'a> {
+impl<'host> RelayTls<'host> {
     pub fn new(
-        host: &'a dyn TlsHost,
+        host: &'host dyn TlsHost,
         state_dir: &Path,
         console: Console,
         now: Now,
-    ) -> RelayTls<'a> {
+    ) -> RelayTls<'host> {
         RelayTls {
             host,
             state_dir: state_dir.to_path_buf(),
@@ -104,13 +104,13 @@ impl<'a> RelayTls<'a> {
         }
     }
 
-    pub fn disabled(mut self, disabled: bool) -> RelayTls<'a> {
+    pub fn disabled(mut self, disabled: bool) -> RelayTls<'host> {
         self.disabled = disabled;
         self
     }
 
     #[cfg(any(test, windows, target_os = "linux"))]
-    pub(crate) fn with_permission(mut self, approve: &'a dyn Fn() -> bool) -> Self {
+    pub(crate) fn with_permission(mut self, approve: &'host dyn Fn() -> bool) -> Self {
         self.approve = approve;
         self
     }

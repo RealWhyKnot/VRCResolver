@@ -5,19 +5,23 @@ use vrcr_shared::wire::{ResolveRequest, ResolveResponse};
 
 use super::{PlaybackLog, host, token};
 
-pub struct ResolveTrace<'a> {
+pub struct ResolveTrace<'trace> {
     pub request: ResolveRequest,
     pub reason: &'static str,
     pub sent: &'static str,
     pub retried: bool,
     pub finished: bool,
     started: Instant,
-    playback: &'a PlaybackLog,
-    console: &'a Console,
+    playback: &'trace PlaybackLog,
+    console: &'trace Console,
 }
 
-impl<'a> ResolveTrace<'a> {
-    pub fn new(request: &ResolveRequest, playback: &'a PlaybackLog, console: &'a Console) -> Self {
+impl<'trace> ResolveTrace<'trace> {
+    pub fn new(
+        request: &ResolveRequest,
+        playback: &'trace PlaybackLog,
+        console: &'trace Console,
+    ) -> Self {
         playback.resolving(request, SystemTime::now(), console);
         Self {
             request: request.clone(),

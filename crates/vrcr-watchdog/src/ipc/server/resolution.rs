@@ -1,10 +1,10 @@
 use super::delivery::Delivery;
 use super::*;
 
-impl<M: Mesh> Ipc<M> {
-    pub(super) async fn resolve<S: AsyncWrite + Unpin>(
+impl<MeshClient: Mesh> Ipc<MeshClient> {
+    pub(super) async fn resolve<Pipe: AsyncWrite + Unpin>(
         &self,
-        pipe: &mut S,
+        pipe: &mut Pipe,
         mut request: ResolveRequest,
         started: Instant,
     ) {

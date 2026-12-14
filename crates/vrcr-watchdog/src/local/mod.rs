@@ -33,8 +33,8 @@ const PLAYER_CAP: usize = 4 * 1024 * 1024;
 const MASTER_CAP: usize = 1024 * 1024;
 const PLAYLIST_HEAD: usize = 64 * 1024;
 
-pub struct Ask<'a> {
-    pub url: &'a str,
+pub struct Ask<'text> {
+    pub url: &'text str,
     pub max_height: Option<i32>,
 }
 
@@ -46,11 +46,12 @@ pub struct Play {
     pub audio_codec: Option<String>,
 }
 
-pub type Attempt<'a> = Pin<Box<dyn Future<Output = Result<Play, &'static str>> + Send + 'a>>;
+pub type Attempt<'attempt> =
+    Pin<Box<dyn Future<Output = Result<Play, &'static str>> + Send + 'attempt>>;
 
 pub trait Step: Send + Sync {
     fn covers(&self, url: &str) -> bool;
-    fn play<'a>(&'a self, ask: Ask<'a>) -> Attempt<'a>;
+    fn play<'attempt>(&'attempt self, ask: Ask<'attempt>) -> Attempt<'attempt>;
 }
 
 pub fn token(path: &str) -> Option<&str> {
@@ -318,7 +319,7 @@ impl Step for Local {
         youtube::video_id(url).is_some()
     }
 
-    fn play<'a>(&'a self, ask: Ask<'a>) -> Attempt<'a> {
+    fn play<'attempt>(&'attempt self, ask: Ask<'attempt>) -> Attempt<'attempt> {
         Box::pin(self.watched(ask))
     }
 }

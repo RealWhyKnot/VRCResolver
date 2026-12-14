@@ -244,23 +244,23 @@ struct Parts {
     vrchat: Mutex<Option<vrchat::WatchHandle>>,
 }
 
-fn put<T>(slot: &Mutex<Option<T>>, value: T) {
+fn put<Item>(slot: &Mutex<Option<Item>>, value: Item) {
     *slot.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(value);
 }
 
-fn take<T>(slot: &Mutex<Option<T>>) -> Option<T> {
+fn take<Item>(slot: &Mutex<Option<Item>>) -> Option<Item> {
     slot.lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .take()
 }
 
-fn peek<T: Clone>(slot: &Mutex<Option<T>>) -> Option<T> {
+fn peek<Item: Clone>(slot: &Mutex<Option<Item>>) -> Option<Item> {
     slot.lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .clone()
 }
 
-fn present<T>(slot: &Mutex<Option<T>>) -> bool {
+fn present<Item>(slot: &Mutex<Option<Item>>) -> bool {
     slot.lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
         .is_some()
@@ -276,9 +276,9 @@ async fn cancel_task((cancel, handle): Task) -> Result<(), String> {
     cancel.cancel();
     handle.await.map_err(|error| panic_text(&error))
 }
-fn step<F, Fut>(name: &str, run: F) -> ShutdownStep
+fn step<Run, Fut>(name: &str, run: Run) -> ShutdownStep
 where
-    F: FnOnce() -> Fut + Send + 'static,
+    Run: FnOnce() -> Fut + Send + 'static,
     Fut: Future<Output = Result<(), String>> + Send + 'static,
 {
     ShutdownStep::new(name, step_budget(name), run)

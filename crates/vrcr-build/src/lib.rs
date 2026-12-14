@@ -8,10 +8,10 @@ pub const BUILD_VARS: [&str; 4] = [
     "VRCR_CHANNEL",
 ];
 
-pub struct Executable<'a> {
-    pub description: &'a str,
-    pub internal_name: &'a str,
-    pub original_filename: &'a str,
+pub struct Executable<'text> {
+    pub description: &'text str,
+    pub internal_name: &'text str,
+    pub original_filename: &'text str,
 }
 
 pub fn numeric_version(version: &str) -> [u16; 4] {

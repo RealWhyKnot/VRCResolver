@@ -18,14 +18,14 @@ struct StatusFields {
 pub const PROMPT: &str = "vrcr> ";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LineInput<'a> {
+pub struct LineInput<'text> {
     pub mesh_connected: bool,
     pub spinner: usize,
     pub width: usize,
-    pub input: &'a str,
+    pub input: &'text str,
     pub animations: bool,
     pub unicode: bool,
-    pub ghost: &'a str,
+    pub ghost: &'text str,
     pub cursor: Option<usize>,
 }
 

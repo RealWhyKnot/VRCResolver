@@ -523,9 +523,9 @@ fn ask_is_live(ask: &UnityAsk, now: SystemTime) -> bool {
     elapsed(ask.at, now) < UNITY_ROUTE_TTL
 }
 
-fn keep_newest<K: Clone + Eq + std::hash::Hash, V>(
-    map: &mut HashMap<K, V>,
-    age: impl Fn(&V) -> SystemTime,
+fn keep_newest<Key: Clone + Eq + std::hash::Hash, Entry>(
+    map: &mut HashMap<Key, Entry>,
+    age: impl Fn(&Entry) -> SystemTime,
 ) {
     while map.len() > MAX_ENTRIES {
         let Some(oldest) = map

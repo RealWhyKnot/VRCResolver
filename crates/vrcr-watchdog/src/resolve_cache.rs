@@ -46,9 +46,9 @@ fn one() -> i32 {
     1
 }
 
-fn null_map<'de, D: serde::Deserializer<'de>>(
-    delta: D,
-) -> Result<BTreeMap<String, Entry>, D::Error> {
+fn null_map<'de, MapDeserializer: serde::Deserializer<'de>>(
+    delta: MapDeserializer,
+) -> Result<BTreeMap<String, Entry>, MapDeserializer::Error> {
     Ok(Option::deserialize(delta)?.unwrap_or_default())
 }
 
@@ -85,27 +85,27 @@ struct Entry {
 }
 
 #[derive(Default, Serialize)]
-pub struct Key<'a> {
-    pub node: &'a str,
-    pub url: &'a str,
-    pub player: Option<&'a str>,
-    pub format_arg: Option<&'a str>,
+pub struct Key<'request> {
+    pub node: &'request str,
+    pub url: &'request str,
+    pub player: Option<&'request str>,
+    pub format_arg: Option<&'request str>,
     pub max_height: Option<i32>,
-    pub selection: Selection<'a>,
+    pub selection: Selection<'request>,
 }
 
 #[derive(Default, Serialize)]
-pub struct Selection<'a> {
-    accept_protocols: Option<Vec<&'a str>>,
-    accept_codecs: Option<Vec<&'a str>>,
+pub struct Selection<'request> {
+    accept_protocols: Option<Vec<&'request str>>,
+    accept_codecs: Option<Vec<&'request str>>,
     max_audio_channels: Option<i32>,
     prefer_highest: bool,
-    audio_lang: Option<&'a str>,
+    audio_lang: Option<&'request str>,
     protocol_version: Option<i32>,
 }
 
-impl<'a> Key<'a> {
-    pub(crate) fn for_request(node: &'a str, request: &'a ResolveRequest) -> Self {
+impl<'request> Key<'request> {
+    pub(crate) fn for_request(node: &'request str, request: &'request ResolveRequest) -> Self {
         Self {
             node,
             url: &request.url,

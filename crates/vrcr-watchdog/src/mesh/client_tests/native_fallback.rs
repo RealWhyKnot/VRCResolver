@@ -117,7 +117,7 @@ async fn cached_welcome_keeps_the_list_from_the_last_full_welcome() {
 }
 
 #[tokio::test]
-async fn unparseable_welcome_clears_the_native_fallback_hosts() {
+async fn unparsable_welcome_clears_the_native_fallback_hosts() {
     let harness = Harness::v3(false);
     harness.json(r#"{"action":"welcome","protocol_version":3,"node":"node1","features":[],"native_fallback_hosts":["ksync.arcanescripts.com"]}"#)
         .await;

@@ -152,8 +152,8 @@ pub const UNITY_MAX_AUDIO_CHANNELS: i32 = 2;
 pub const DEFAULT_MAX_HEIGHT: i32 = 1080;
 pub const EXTENSION_BACKED_VIDEO_CODECS: [&str; 3] = ["h265", "vp9", "av1"];
 
-pub fn build_accept_codecs<S: AsRef<str>>(
-    verified_video_codecs: Option<&[S]>,
+pub fn build_accept_codecs<CodecName: AsRef<str>>(
+    verified_video_codecs: Option<&[CodecName]>,
 ) -> Vec<&'static str> {
     AVPRO_ACCEPT_CODECS
         .iter()
@@ -387,7 +387,7 @@ pub struct WrapperEventNotify {
     pub public_message: Option<String>,
 }
 
-pub fn to_line<T: Serialize>(frame: &T) -> serde_json::Result<Vec<u8>> {
+pub fn to_line<Payload: Serialize>(frame: &Payload) -> serde_json::Result<Vec<u8>> {
     let mut output = serde_json::to_vec(frame)?;
     output.push(b'\n');
     Ok(output)

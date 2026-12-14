@@ -212,9 +212,9 @@ pub fn local_hour_minute_second() -> (u16, u16, u16) {
 }
 
 #[cfg(windows)]
-pub struct RegistryDword<'a> {
-    pub key: &'a HkcuKey,
-    pub name: &'a str,
+pub struct RegistryDword<'key> {
+    pub key: &'key HkcuKey,
+    pub name: &'key str,
 }
 
 #[cfg(windows)]

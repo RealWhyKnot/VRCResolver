@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256};
 
 pub type Invalidator = Arc<dyn Fn(&str) + Send + Sync>;
 pub type Reporter = Arc<dyn Fn(crate::ipc::Feedback) + Send + Sync>;
-pub type Failer = Arc<dyn Fn(&RouteFailure) + Send + Sync>;
+pub type FailureHook = Arc<dyn Fn(&RouteFailure) + Send + Sync>;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RouteFailure {
@@ -21,7 +21,7 @@ pub struct RouteFailure {
 pub struct Hooks {
     pub invalidate: Option<Invalidator>,
     pub report: Option<Reporter>,
-    pub failed: Option<Failer>,
+    pub failed: Option<FailureHook>,
 }
 
 pub fn route_failure_handler(
@@ -29,7 +29,7 @@ pub fn route_failure_handler(
     hint: Arc<crate::og_hint::OgFallbackHint>,
     emitted: Arc<crate::emitted::EmittedUrls>,
     console: vrcr_shared::console::Console,
-) -> Failer {
+) -> FailureHook {
     Arc::new(move |failure| {
         let source = failure.source_url.clone().or_else(|| {
             emitted
@@ -139,7 +139,10 @@ pub(crate) struct RetryAttempt {
 }
 
 impl RetryAttempt {
-    pub(crate) fn while_current<T>(&self, operation: impl FnOnce() -> T) -> Option<T> {
+    pub(crate) fn while_current<Returned>(
+        &self,
+        operation: impl FnOnce() -> Returned,
+    ) -> Option<Returned> {
         let flights = self.memory.flights();
         let current = flights
             .get(&self.playback)

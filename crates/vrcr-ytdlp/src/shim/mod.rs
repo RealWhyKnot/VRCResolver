@@ -65,10 +65,10 @@ impl PipeOutcome {
     }
 }
 
-struct ReAsk<'a> {
-    url: &'a str,
+struct ReAsk<'text> {
+    url: &'text str,
     player: Player,
-    format_argument: Option<&'a str>,
+    format_argument: Option<&'text str>,
 }
 
 pub struct Shim {
@@ -362,9 +362,9 @@ impl Shim {
         result
     }
 
-    async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(
+    async fn exchange<Pipe: AsyncRead + AsyncWrite + Unpin>(
         &mut self,
-        stream: &mut S,
+        stream: &mut Pipe,
         request: &wire::ResolveRequest,
         player: Player,
         total_ms: i64,

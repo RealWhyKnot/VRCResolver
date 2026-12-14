@@ -33,7 +33,7 @@ const PER_ADDRESS_CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 const HAPPY_EYEBALLS_DELAY: Duration = Duration::from_millis(250);
 
 pub trait Io: AsyncRead + AsyncWrite + Unpin + Send {}
-impl<T: AsyncRead + AsyncWrite + Unpin + Send> Io for T {}
+impl<Transport: AsyncRead + AsyncWrite + Unpin + Send> Io for Transport {}
 
 pub type Socket = WebSocketStream<Box<dyn Io>>;
 

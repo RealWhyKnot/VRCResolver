@@ -334,14 +334,14 @@ impl Exchange {
     }
 }
 
-struct HeaderAttempt<'a> {
-    inner: &'a Inner,
-    exchange: &'a Exchange,
+struct HeaderAttempt<'exchange> {
+    inner: &'exchange Inner,
+    exchange: &'exchange Exchange,
     complete: bool,
 }
 
-impl<'a> HeaderAttempt<'a> {
-    fn new(inner: &'a Inner, exchange: &'a Exchange) -> Self {
+impl<'exchange> HeaderAttempt<'exchange> {
+    fn new(inner: &'exchange Inner, exchange: &'exchange Exchange) -> Self {
         Self {
             inner,
             exchange,

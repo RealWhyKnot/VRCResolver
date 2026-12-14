@@ -239,7 +239,10 @@ impl Console {
         }
     }
 
-    pub fn with_lock<R>(&self, callback: impl FnOnce(&mut dyn Write) -> R) -> R {
+    pub fn with_lock<Returned>(
+        &self,
+        callback: impl FnOnce(&mut dyn Write) -> Returned,
+    ) -> Returned {
         let mut state = self.state();
         callback(&mut *state.output)
     }
@@ -248,7 +251,10 @@ impl Console {
         self.state().tee = Some(log);
     }
 
-    pub fn with_overlay_cleared<R>(&self, callback: impl FnOnce(&mut dyn Write) -> R) -> R {
+    pub fn with_overlay_cleared<Returned>(
+        &self,
+        callback: impl FnOnce(&mut dyn Write) -> Returned,
+    ) -> Returned {
         let mut state = self.state();
         clear_overlay(&mut state);
         let result = callback(&mut *state.output);
@@ -387,16 +393,16 @@ fn render_overlay(state: &mut State) {
     }
 }
 
-pub struct Outcome<'a> {
-    pub host: &'a str,
+pub struct Outcome<'text> {
+    pub host: &'text str,
     pub height: Option<i32>,
-    pub player: &'a str,
+    pub player: &'text str,
     pub status: ResolveStatus,
     pub via_cache: bool,
     pub via_lh_yt: bool,
     pub elapsed: Duration,
-    pub reason: Option<&'a str>,
-    pub public_message: Option<&'a str>,
+    pub reason: Option<&'text str>,
+    pub public_message: Option<&'text str>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -485,13 +491,13 @@ pub fn resolve_outcome_line(bullet: &str, outcome: &Outcome<'_>) -> (Color, Stri
     (color, line)
 }
 
-pub struct Banner<'a> {
-    pub version: &'a str,
-    pub channel: Option<&'a str>,
-    pub sha: &'a str,
-    pub build_time: &'a str,
+pub struct Banner<'text> {
+    pub version: &'text str,
+    pub channel: Option<&'text str>,
+    pub sha: &'text str,
+    pub build_time: &'text str,
     pub development: bool,
-    pub paths: &'a [(&'a str, String)],
+    pub paths: &'text [(&'text str, String)],
 }
 
 pub fn banner_lines(banner: &Banner<'_>) -> Vec<(Color, String)> {

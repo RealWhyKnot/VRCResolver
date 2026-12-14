@@ -19,7 +19,9 @@ pub const WIRE_DEADLINE_MARGIN_MS: i64 = 500;
 pub const PING_FRAME: &str = r#"{"action":"ping"}"#;
 pub const PONG_FRAME: &str = r#"{"action":"pong"}"#;
 
-pub fn encode_msgpack_control<T: serde::Serialize>(frame: &T) -> Result<Vec<u8>, String> {
+pub fn encode_msgpack_control<Payload: serde::Serialize>(
+    frame: &Payload,
+) -> Result<Vec<u8>, String> {
     let json_value = serde_json::to_value(frame)
         .map_err(|error| format!("convert control frame to value: {error}"))?;
     let packed = json_to_msgpack(json_value);
@@ -117,7 +119,7 @@ pub fn fallback_native_line(id: &str, reason: Option<&str>) -> String {
     }
 }
 
-pub fn string_field<'a>(root: &'a Value, name: &str) -> Option<&'a str> {
+pub fn string_field<'root>(root: &'root Value, name: &str) -> Option<&'root str> {
     root.get(name).and_then(Value::as_str)
 }
 
@@ -155,18 +157,18 @@ pub fn resolve_log_line(root: &Value) -> String {
     )
 }
 #[derive(Clone, Copy)]
-pub struct PlaybackFeedback<'a> {
-    pub url: &'a str,
-    pub kind: &'a str,
+pub struct PlaybackFeedback<'text> {
+    pub url: &'text str,
+    pub kind: &'text str,
     pub ms_since_open: i32,
-    pub client_id: &'a str,
-    pub correlation_id: Option<&'a str>,
-    pub source_url: Option<&'a str>,
+    pub client_id: &'text str,
+    pub correlation_id: Option<&'text str>,
+    pub source_url: Option<&'text str>,
     pub timestamp: SystemTime,
     pub delivered_height: Option<i32>,
-    pub detail: Option<&'a str>,
-    pub context: Option<&'a crate::diagnostics::FailureContext>,
-    pub signals: Option<&'a crate::diagnostics::PlaybackSignals>,
+    pub detail: Option<&'text str>,
+    pub context: Option<&'text crate::diagnostics::FailureContext>,
+    pub signals: Option<&'text crate::diagnostics::PlaybackSignals>,
 }
 
 pub fn playback_feedback_payload(input: PlaybackFeedback<'_>) -> String {
@@ -412,8 +414,8 @@ pub fn decode_binary(payload: &[u8]) -> Result<BinaryFrame, String> {
     }
 }
 
-struct Fields<'a> {
-    items: &'a mut [MessagePack],
+struct Fields<'frame> {
+    items: &'frame mut [MessagePack],
     what: &'static str,
 }
 

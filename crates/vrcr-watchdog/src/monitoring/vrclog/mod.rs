@@ -76,7 +76,7 @@ pub trait PlaybackSink: Send + Sync {
     fn send_playback_feedback(&self, feedback: Feedback);
 }
 
-impl<T: Mesh> PlaybackSink for T {
+impl<MeshClient: Mesh> PlaybackSink for MeshClient {
     fn send_playback_feedback(&self, feedback: Feedback) {
         Mesh::send_playback_feedback(self, feedback);
     }

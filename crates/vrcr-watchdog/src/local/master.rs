@@ -114,7 +114,7 @@ fn pick_variant(variants: &[Variant], limit: u32) -> Option<&Variant> {
     })
 }
 
-fn pick_audio<'a>(audio: &'a [Audio], group: &str) -> Option<&'a Audio> {
+fn pick_audio<'audio>(audio: &'audio [Audio], group: &str) -> Option<&'audio Audio> {
     let renditions = || audio.iter().filter(|rendition| rendition.group == group);
     let has_youtube_audio =
         renditions().any(|rendition| rendition.content.is_some() || rendition.has_content_id);
@@ -211,7 +211,10 @@ fn web_url(target: &str, base: &Url) -> Option<Url> {
     matches!(url.scheme(), "http" | "https").then_some(url)
 }
 
-fn value<'a>(attributes: &'a [(String, String)], name: &str) -> Option<&'a str> {
+fn value<'attributes>(
+    attributes: &'attributes [(String, String)],
+    name: &str,
+) -> Option<&'attributes str> {
     attributes
         .iter()
         .find(|(key, _)| key == name)

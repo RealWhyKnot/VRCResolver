@@ -3,8 +3,8 @@ use crate::emitted::ServedDelivery;
 use crate::resolve_cache::CacheCandidate;
 
 #[derive(Default)]
-pub(super) struct Delivery<'a> {
-    pub(super) correlation: Option<&'a str>,
+pub(super) struct Delivery<'text> {
+    pub(super) correlation: Option<&'text str>,
     pub(super) candidate: Option<CacheCandidate>,
     pub(super) cached: bool,
 }
@@ -28,7 +28,7 @@ fn origin(request: &ResolveRequest, correlation_id: Option<&str>) -> Origin {
     }
 }
 
-impl<M: Mesh> Ipc<M> {
+impl<MeshClient: Mesh> Ipc<MeshClient> {
     pub(super) fn is_first_party_playback(&self, url: &str) -> bool {
         self.first_party
             .read()
@@ -69,9 +69,9 @@ impl<M: Mesh> Ipc<M> {
         Some((url.to_owned(), parsed.id.clone()))
     }
 
-    pub(super) async fn deliver_frame<S: AsyncWrite + Unpin>(
+    pub(super) async fn deliver_frame<Pipe: AsyncWrite + Unpin>(
         &self,
-        pipe: &mut S,
+        pipe: &mut Pipe,
         request: &ResolveRequest,
         frame: &[u8],
         trace: &mut crate::diagnostics::resolve::ResolveTrace<'_>,
@@ -82,9 +82,9 @@ impl<M: Mesh> Ipc<M> {
             .await
     }
 
-    pub(super) async fn deliver_frame_parsed<S: AsyncWrite + Unpin>(
+    pub(super) async fn deliver_frame_parsed<Pipe: AsyncWrite + Unpin>(
         &self,
-        pipe: &mut S,
+        pipe: &mut Pipe,
         request: &ResolveRequest,
         frame: &[u8],
         parsed: Option<&ResolveResponse>,

@@ -179,7 +179,7 @@ pub mod version {
             .collect()
     }
 
-    fn query_raw<'a>(block: &'a [u8], query_path: &str) -> Option<&'a [u8]> {
+    fn query_raw<'block>(block: &'block [u8], query_path: &str) -> Option<&'block [u8]> {
         let wide_query = wide(query_path);
         let mut pointer: *mut c_void = std::ptr::null_mut();
         let mut len: u32 = 0;

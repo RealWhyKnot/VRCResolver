@@ -63,12 +63,14 @@ impl Default for Preferences {
     }
 }
 
-fn null_default<'de, D, T>(delta: D) -> Result<T, D::Error>
+fn null_default<'de, FieldDeserializer, Field>(
+    delta: FieldDeserializer,
+) -> Result<Field, FieldDeserializer::Error>
 where
-    D: Deserializer<'de>,
-    T: Default + Deserialize<'de>,
+    FieldDeserializer: Deserializer<'de>,
+    Field: Default + Deserialize<'de>,
 {
-    Ok(Option::<T>::deserialize(delta)?.unwrap_or_default())
+    Ok(Option::<Field>::deserialize(delta)?.unwrap_or_default())
 }
 
 pub struct Store {
@@ -139,7 +141,7 @@ impl Store {
         })
     }
 
-    fn read<T>(&self, field: impl FnOnce(&Preferences) -> T) -> T {
+    fn read<Field>(&self, field: impl FnOnce(&Preferences) -> Field) -> Field {
         field(self.loaded().get_or_insert_with(|| self.load()))
     }
 

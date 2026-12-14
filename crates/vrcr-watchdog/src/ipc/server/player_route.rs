@@ -1,6 +1,6 @@
 use super::*;
 
-impl<M: Mesh> Ipc<M> {
+impl<MeshClient: Mesh> Ipc<MeshClient> {
     pub(super) fn route_by_player_history(&self, request: &mut ResolveRequest) {
         let Some(hint) = self.hint.as_deref() else {
             return;

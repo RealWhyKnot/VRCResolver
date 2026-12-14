@@ -78,8 +78,8 @@ pub fn spawn(
     Some(WatchHandle { stop })
 }
 
-struct Watcher<'a> {
-    session: &'a dyn Session,
+struct Watcher<'session> {
+    session: &'session dyn Session,
     timing: Timing,
     seen: bool,
     paused: bool,
@@ -88,8 +88,8 @@ struct Watcher<'a> {
     claimed: Option<u32>,
 }
 
-impl<'a> Watcher<'a> {
-    fn new(session: &'a dyn Session, timing: Timing) -> Watcher<'a> {
+impl<'session> Watcher<'session> {
+    fn new(session: &'session dyn Session, timing: Timing) -> Watcher<'session> {
         Watcher {
             session,
             timing,

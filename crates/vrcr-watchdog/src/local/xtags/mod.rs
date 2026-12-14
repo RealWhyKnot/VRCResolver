@@ -28,7 +28,7 @@ pub(super) fn audio_content(encoded: &str) -> Option<String> {
     content.map(str::to_owned)
 }
 
-fn field<'a>(remaining: &mut &'a [u8]) -> Option<(u64, Option<&'a [u8]>)> {
+fn field<'bytes>(remaining: &mut &'bytes [u8]) -> Option<(u64, Option<&'bytes [u8]>)> {
     let tag = varint(remaining)?;
     let number = tag >> 3;
     if !(1..=0x1fff_ffff).contains(&number) {

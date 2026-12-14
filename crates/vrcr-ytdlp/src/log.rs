@@ -65,13 +65,13 @@ impl ShimLog {
     }
 }
 
-pub struct StartInformation<'a> {
+pub struct StartInformation<'text> {
     pub pid: u32,
-    pub version: &'a str,
-    pub arguments: &'a [String],
-    pub url: &'a str,
-    pub player: &'a str,
-    pub format_argument: Option<&'a str>,
+    pub version: &'text str,
+    pub arguments: &'text [String],
+    pub url: &'text str,
+    pub player: &'text str,
+    pub format_argument: Option<&'text str>,
 }
 
 pub fn start_banner(information: &StartInformation<'_>) -> String {
