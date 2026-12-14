@@ -1,6 +1,6 @@
 # Terms of service
 
-**Effective 15 October 2026.**
+**Effective 13 December 2026.**
 
 The live version is at [vrcresolver.com/terms](https://vrcresolver.com/terms). This copy is updated
 automatically when the live version changes.
@@ -17,20 +17,21 @@ away.
 <a id="s1"></a>
 
 "Service" means the vrcresolver.com website and its subdomains, the resolver and media proxy API,
-the peer relay, browser streaming, the VRCResolver desktop application, and the patched `yt-dlp`
-shim the desktop application installs. "You" means whoever uses any of it.
+the peer relay, streaming through the browser or the VRCResolver OBS plugin, the VRCResolver desktop
+application, and the patched `yt-dlp` shim the desktop application installs. "You" means whoever
+uses any of it.
 
-Using the Service means you accept these terms. That includes automated use by the desktop client
-running on your machine, which acts on your behalf.
+Using the Service means you accept these terms. That includes automated requests the desktop client
+or OBS plugin makes on your behalf.
 
 You must be at least 13 years old. If you're under 18, you may use the Service only with the consent
 of a parent or guardian, who accepts these terms with you. If you use the Service on behalf of an
 organisation, you warrant that you can bind it.
 
-The desktop client is separately licensed under the GPL-3.0-or-later. That licence applies to the
-software itself: your right to run, study, modify, and redistribute the code. These terms apply to
-the hosted service the client talks to. Where the two overlap, the licence controls questions about
-the code and these terms control questions about the service.
+The desktop client and OBS plugin are licensed under the GPL-3.0-or-later. That licence covers your
+right to run, study, modify, and redistribute the code. These terms apply to the hosted service they
+connect to. Where the two overlap, the licence controls questions about the code and these terms
+control questions about the service.
 
 ## 2. We transmit traffic. We don't publish it
 
@@ -61,8 +62,8 @@ these terms.
 
 <a id="s3"></a>
 
-Every time you submit a URL, share a file over the relay, stream from your browser, or otherwise
-direct the Service to fetch something, you warrant that:
+Every time you submit a URL, share a file over the relay, stream from your browser or OBS, or
+otherwise direct the Service to fetch something, you warrant that:
 
 - you own the material or have the rights and licences needed to do what you're asking for;
 - your request is lawful where you are, and would be lawful where our servers are;
@@ -120,8 +121,9 @@ a defence, and it's your problem rather than ours.
 
 You may not:
 
-- access the Service by automated means other than the desktop client and the website as published,
-  including scripts, bots, headless browsers, scrapers, or reimplementations of the protocol;
+- access the Service by automated means other than the desktop client, OBS plugin, and website as
+  published by WhyKnot. Prohibited methods include scripts, bots, headless browsers, scrapers, and
+  reimplementations of the protocol;
 - mirror, scrape, or bulk enumerate the Service, its API, or anything reachable through it;
 - resell, sublicense, rent, or otherwise commercially redistribute access or capacity, whether or
   not you charge for it;
@@ -138,17 +140,28 @@ You may not:
 - misrepresent your traffic as something it is not, including by spoofing headers or forging client
   identifiers.
 
-## 7. Excessive use
+## 7. Streaming and fair use
 
 <a id="s7"></a>
 
-The Service is free, and capacity is finite and shared. It's sized for ordinary personal use:
-resolving links you're about to watch, in a world you're actually in.
+VRCResolver streaming is for VRChat. Before streaming elsewhere, email
+[contact@whyknot.dev](mailto:contact@whyknot.dev) to request an exception.
 
-Rate limits apply per address across the resolver, the media proxy, the relay, and browser
-streaming, and we may enforce them at any time. **We don't publish the thresholds.** Publishing them
-would show abusive users exactly where the limits are, and would tie us to numbers we adjust as load
-changes. They may change at any time without notice.
+When bandwidth runs low, we first restrict streams that use excessive bandwidth or run outside
+VRChat without approval. We may revoke access only to the affected services.
+
+We consider each request individually. Patreon supporters help pay the server bills, so we're more
+likely to grant them an exception.
+
+### Shared capacity
+
+The Service is free. Capacity is shared and sized for ordinary personal use, including resolving
+links, relaying files, and streaming to VRChat.
+
+Rate limits apply per address across the resolver, the media proxy, the relay, and streaming, and we
+may enforce them at any time. **We don't publish the thresholds.** Publishing them would show
+abusive users exactly where the limits are, and would tie us to numbers we adjust as load changes.
+They may change at any time without notice.
 
 Whether your use is excessive is determined by us, acting in our sole discretion. Sustained volume
 disproportionate to ordinary personal use is excessive whether or not it trips a limit, and whether
@@ -162,11 +175,12 @@ use doesn't create any entitlement to continue.
 
 <a id="s8"></a>
 
-We may throttle, suspend, block, or permanently terminate access for any user, IP address, address
-range, network, or client installation, at any time, with or without notice, with or without cause,
-in our sole and absolute discretion. Breach of these terms is sufficient reason. So is a good-faith
-belief that a breach is likely, or that continued access risks harm to the Service, to us, or to
-anyone else.
+Section 7 governs streaming restrictions due to bandwidth shortages. In other cases, we may
+throttle, suspend, block, or permanently terminate access for any user, IP address, address range,
+network, or client installation, at any time, with or without notice, with or without cause, in our
+sole and absolute discretion. Breach of these terms is sufficient reason. So is a good-faith belief
+that a breach is likely, or that continued access risks harm to the Service, to us, or to anyone
+else.
 
 We're under no obligation to tell you that you've been blocked, to explain why, to identify the
 conduct involved, to give you an opportunity to fix it, to preserve any data, or to offer an appeal
@@ -239,8 +253,8 @@ will be corrected, that any link will resolve, that any stream will play, or tha
 servers that run it are free of harmful components. No advice or information you get from us, in any
 form, creates a warranty not stated here.
 
-The desktop client has its own warranty disclaimer under the GPL-3.0-or-later. This section
-supplements it and doesn't replace it.
+The desktop client and OBS plugin have their own warranty disclaimer under the GPL-3.0-or-later.
+This section supplements it and doesn't replace it.
 
 Some jurisdictions don't allow the exclusion of certain warranties. Where that's so, the exclusions
 above apply to the maximum extent that jurisdiction permits, and nothing here affects non-excludable
