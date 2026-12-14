@@ -18,6 +18,7 @@ Release entries are listed newest first. This changelog starts with the first pu
 ### Changed
 
 - Spell out generic names (fa47389)
+- **deps:** Bump serde past the yanked release (a80fb63)
 
 ---
 
