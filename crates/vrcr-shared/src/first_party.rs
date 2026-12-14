@@ -21,13 +21,13 @@ pub struct FirstPartyPolicy {
 }
 
 impl FirstPartyPolicy {
-    pub fn with_server_provided<H, P>(
-        host_families: Option<&[H]>,
-        proxy_paths: Option<&[P]>,
+    pub fn with_server_provided<HostFamily, ProxyPath>(
+        host_families: Option<&[HostFamily]>,
+        proxy_paths: Option<&[ProxyPath]>,
     ) -> Self
     where
-        H: AsRef<str>,
-        P: AsRef<str>,
+        HostFamily: AsRef<str>,
+        ProxyPath: AsRef<str>,
     {
         Self {
             host_families: sanitize(host_families, sanitize_host_family),
@@ -114,8 +114,8 @@ pub fn allowed_extension_from_path(path: &str) -> &'static str {
         .unwrap_or("")
 }
 
-fn sanitize<S: AsRef<str>>(
-    entries: Option<&[S]>,
+fn sanitize<Entry: AsRef<str>>(
+    entries: Option<&[Entry]>,
     accept: fn(&str) -> Option<String>,
 ) -> Vec<String> {
     entries

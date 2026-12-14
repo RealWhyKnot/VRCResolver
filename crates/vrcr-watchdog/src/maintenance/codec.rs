@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::ffi::OsStr;
 use std::fs;
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -218,11 +219,16 @@ mod iso_time {
     use serde::{Deserialize, Deserializer, Serializer};
     use vrcr_shared::logutil::{iso8601_utc, parse_iso8601_utc};
 
-    pub(super) fn serialize<S: Serializer>(time: &SystemTime, text: S) -> Result<S::Ok, S::Error> {
+    pub(super) fn serialize<TimeSerializer: Serializer>(
+        time: &SystemTime,
+        text: TimeSerializer,
+    ) -> Result<TimeSerializer::Ok, TimeSerializer::Error> {
         text.serialize_str(&iso8601_utc(*time))
     }
 
-    pub(super) fn deserialize<'de, D: Deserializer<'de>>(delta: D) -> Result<SystemTime, D::Error> {
+    pub(super) fn deserialize<'de, TimeDeserializer: Deserializer<'de>>(
+        delta: TimeDeserializer,
+    ) -> Result<SystemTime, TimeDeserializer::Error> {
         let raw = Option::<String>::deserialize(delta)?;
         Ok(raw
             .as_deref()
@@ -288,12 +294,12 @@ pub trait CodecEnv {
     fn now(&self) -> SystemTime;
 }
 
-pub struct Installer<E> {
-    env: E,
+pub struct Installer<Environment> {
+    env: Environment,
 }
 
-impl<E: CodecEnv> Installer<E> {
-    pub fn new(env: E) -> Installer<E> {
+impl<Environment: CodecEnv> Installer<Environment> {
+    pub fn new(env: Environment) -> Installer<Environment> {
         Installer { env }
     }
 
@@ -388,7 +394,14 @@ impl<E: CodecEnv> Installer<E> {
     }
 }
 
-fn hidden(program: &str) -> tokio::process::Command {
+pub fn windows_powershell() -> PathBuf {
+    std::env::var_os("SystemRoot")
+        .map(|root| PathBuf::from(root).join(r"System32\WindowsPowerShell\v1.0\powershell.exe"))
+        .filter(|path| path.is_file())
+        .unwrap_or_else(|| PathBuf::from("powershell.exe"))
+}
+
+fn hidden(program: impl AsRef<OsStr>) -> tokio::process::Command {
     let mut command = tokio::process::Command::new(program);
     command
         .stdin(Stdio::null())
@@ -431,7 +444,7 @@ impl CodecEnv for SystemEnv {
     }
 
     async fn appx_probe(&self, package: &str) -> bool {
-        let mut command = hidden("powershell.exe");
+        let mut command = hidden(windows_powershell());
         command.args([
             "-NoProfile",
             "-ExecutionPolicy",
@@ -524,8 +537,8 @@ pub fn report_message(outcome: &CodecOutcome) -> (bool, String) {
     }
 }
 
-pub async fn run_check<E: CodecEnv>(
-    installer: &Installer<E>,
+pub async fn run_check<Environment: CodecEnv>(
+    installer: &Installer<Environment>,
     state_path: &Path,
     capabilities: &CodecCapabilities,
     console: &Console,

@@ -99,9 +99,12 @@ fn same_version(left: &str, right: &str) -> bool {
     normalize_version(left).eq_ignore_ascii_case(normalize_version(right))
 }
 
-pub async fn check_and_offer<F, Fut>(include_prereleases: bool, prompter: Prompter, fetch: F)
-where
-    F: FnOnce(&'static str) -> Fut,
+pub async fn check_and_offer<Fetch, Fut>(
+    include_prereleases: bool,
+    prompter: Prompter,
+    fetch: Fetch,
+) where
+    Fetch: FnOnce(&'static str) -> Fut,
     Fut: Future<Output = Option<String>>,
 {
     let Some(ticket) = prompter.flight.try_enter() else {
@@ -117,13 +120,13 @@ where
     .await;
 }
 
-pub async fn check_and_offer_manual<F, Fut>(
+pub async fn check_and_offer_manual<Fetch, Fut>(
     include_prereleases: bool,
     prompter: Prompter,
     ticket: CheckTicket,
-    fetch: F,
+    fetch: Fetch,
 ) where
-    F: FnOnce(&'static str) -> Fut,
+    Fetch: FnOnce(&'static str) -> Fut,
     Fut: Future<Output = Option<String>>,
 {
     run_check(
@@ -136,14 +139,14 @@ pub async fn check_and_offer_manual<F, Fut>(
     .await;
 }
 
-async fn run_check<F, Fut>(
+async fn run_check<Fetch, Fut>(
     trigger: Trigger,
     include_prereleases: bool,
     prompter: Prompter,
     ticket: CheckTicket,
-    fetch: F,
+    fetch: Fetch,
 ) where
-    F: FnOnce(&'static str) -> Fut,
+    Fetch: FnOnce(&'static str) -> Fut,
     Fut: Future<Output = Option<String>>,
 {
     let outcome = check(include_prereleases, &prompter.current, fetch).await;

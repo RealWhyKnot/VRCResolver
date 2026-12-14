@@ -126,10 +126,10 @@ pub struct NativeFallbackHosts {
 }
 
 impl NativeFallbackHosts {
-    pub fn new<I, S>(entries: I) -> Self
+    pub fn new<Entries, Entry>(entries: Entries) -> Self
     where
-        I: IntoIterator<Item = S>,
-        S: AsRef<str>,
+        Entries: IntoIterator<Item = Entry>,
+        Entry: AsRef<str>,
     {
         let mut rules = BTreeSet::new();
         'entries: for entry in entries {

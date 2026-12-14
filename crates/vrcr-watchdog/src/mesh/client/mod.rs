@@ -112,7 +112,7 @@ impl Config {
     }
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+fn lock<Guarded>(mutex: &Mutex<Guarded>) -> MutexGuard<'_, Guarded> {
     mutex
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -496,8 +496,8 @@ impl Mesh for MeshClient {
     }
 }
 
-struct PendingGuard<'a> {
-    inner: &'a Inner,
+struct PendingGuard<'client> {
+    inner: &'client Inner,
     id: String,
 }
 

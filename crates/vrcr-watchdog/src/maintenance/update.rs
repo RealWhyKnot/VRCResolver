@@ -133,9 +133,9 @@ impl Release {
     }
 }
 
-pub async fn check<F, Fut>(include_prereleases: bool, local: &str, fetch: F) -> CheckOutcome
+pub async fn check<Fetch, Fut>(include_prereleases: bool, local: &str, fetch: Fetch) -> CheckOutcome
 where
-    F: FnOnce(&'static str) -> Fut,
+    Fetch: FnOnce(&'static str) -> Fut,
     Fut: Future<Output = Option<String>>,
 {
     let url = if include_prereleases {

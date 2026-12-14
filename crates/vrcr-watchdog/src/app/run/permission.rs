@@ -31,9 +31,9 @@ const TIMEOUT_MS: u32 = 60_000;
 const TITLE: &str = "VRCResolver needs your permission";
 
 #[cfg(windows)]
-struct DialogState<'a> {
-    closing: &'a CancellationToken,
-    console: &'a Console,
+struct DialogState<'dialog> {
+    closing: &'dialog CancellationToken,
+    console: &'dialog Console,
     stopped: Cell<Option<Decision>>,
 }
 

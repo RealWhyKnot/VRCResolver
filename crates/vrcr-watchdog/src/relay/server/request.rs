@@ -235,7 +235,8 @@ pub(super) async fn handle(
     let variant_headers = validators::variant(&outbound.headers);
     outbound.headers.insert(
         "x-request-id",
-        HeaderValue::from_str(&exchange.request_id).expect("generated request id"),
+        HeaderValue::from_str(&exchange.request_id)
+            .expect("generated request IDs are always ASCII"),
     );
     let now = (inner.dependencies.now)();
     let retired = inner.retries.is_retired(&playback, now);

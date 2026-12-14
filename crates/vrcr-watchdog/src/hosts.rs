@@ -219,12 +219,12 @@ impl HostsManager {
     }
 
     #[cfg(any(test, windows, target_os = "linux"))]
-    pub(crate) fn setup_pass<T>(
+    pub(crate) fn setup_pass<Before>(
         &self,
         repair: bool,
-        before_hosts: impl FnOnce() -> T,
+        before_hosts: impl FnOnce() -> Before,
         approve: &dyn Fn() -> bool,
-    ) -> (T, Result<bool, SetupError>) {
+    ) -> (Before, Result<bool, SetupError>) {
         let _guard = self
             .prompt
             .lock()

@@ -31,15 +31,15 @@ pub fn console_style(redirected: bool, no_color: Option<&str>) -> Style {
     Style::detect(redirected, no_color, Some("1"))
 }
 
-pub struct Environment<'a> {
-    pub version: &'a str,
-    pub os: &'a str,
-    pub server: &'a str,
+pub struct Environment<'text> {
+    pub version: &'text str,
+    pub os: &'text str,
+    pub server: &'text str,
     pub port: u16,
-    pub tls: &'a str,
-    pub hosts: &'a str,
+    pub tls: &'text str,
+    pub hosts: &'text str,
     pub vrchat: bool,
-    pub previous: &'a str,
+    pub previous: &'text str,
 }
 
 pub fn line(environment: &Environment<'_>) -> String {

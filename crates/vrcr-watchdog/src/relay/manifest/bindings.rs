@@ -9,24 +9,26 @@ use vrcr_shared::first_party::FirstPartyPolicy;
 use crate::relay::hls;
 
 static ATTRIBUTE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"(?:^|,)([A-Z0-9-]+)=(?:"([^"]*)"|[^,"]*)"#).expect("HLS attribute")
+    Regex::new(r#"(?:^|,)([A-Z0-9-]+)=(?:"([^"]*)"|[^,"]*)"#)
+        .expect("the HLS attribute pattern is a valid constant")
 });
-static VARIABLE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\{\$([A-Za-z0-9_-]+)\}").expect("HLS variable reference"));
+static VARIABLE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\{\$([A-Za-z0-9_-]+)\}").expect("the HLS variable pattern is a valid constant")
+});
 
 const MAX_VARIABLE_BYTES: usize = 4096;
 const MAX_EXPANDED_URI_BYTES: usize = 64 * 1024;
 
 #[derive(Clone, Copy)]
-pub(crate) struct Binding<'a> {
-    pub(crate) base: &'a Url,
-    pub(crate) play: &'a str,
-    pub(crate) player_query: &'a str,
-    pub(crate) parent_variables: &'a hls::Variables,
+pub(crate) struct Binding<'binding> {
+    pub(crate) base: &'binding Url,
+    pub(crate) play: &'binding str,
+    pub(crate) player_query: &'binding str,
+    pub(crate) parent_variables: &'binding hls::Variables,
 }
 
-pub(super) struct PlaylistBinding<'a> {
-    binding: Binding<'a>,
+pub(super) struct PlaylistBinding<'binding> {
+    binding: Binding<'binding>,
     variables: hls::Variables,
     variable_bytes: usize,
     serialized: OnceCell<String>,
@@ -34,8 +36,8 @@ pub(super) struct PlaylistBinding<'a> {
     pending_variant: bool,
 }
 
-impl<'a> PlaylistBinding<'a> {
-    pub(super) fn new(binding: Binding<'a>) -> Self {
+impl<'binding> PlaylistBinding<'binding> {
+    pub(super) fn new(binding: Binding<'binding>) -> Self {
         Self {
             binding,
             variables: hls::Variables::new(),

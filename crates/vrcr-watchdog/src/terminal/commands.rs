@@ -7,16 +7,16 @@ use crate::reports;
 
 pub const MAX_SUGGESTION_SCORE: usize = 3;
 
-pub struct Context<'a> {
-    pub renderer: &'a Renderer,
-    pub commands: &'a Registry,
+pub struct Context<'terminal> {
+    pub renderer: &'terminal Renderer,
+    pub commands: &'terminal Registry,
 }
 
 pub type Handler = fn(&Context<'_>, &str);
 #[derive(Clone, Copy)]
-pub struct CompletionInput<'a> {
+pub struct CompletionInput<'text> {
     pub slash: bool,
-    pub tokens: &'a [&'a str],
+    pub tokens: &'text [&'text str],
     pub ends_with_space: bool,
 }
 

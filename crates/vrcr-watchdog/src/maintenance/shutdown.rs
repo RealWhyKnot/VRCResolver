@@ -22,9 +22,9 @@ pub struct ShutdownStep {
 }
 
 impl ShutdownStep {
-    pub fn new<F, Fut>(name: &str, budget: Duration, run: F) -> ShutdownStep
+    pub fn new<Run, Fut>(name: &str, budget: Duration, run: Run) -> ShutdownStep
     where
-        F: FnOnce() -> Fut + Send + 'static,
+        Run: FnOnce() -> Fut + Send + 'static,
         Fut: Future<Output = Result<(), String>> + Send + 'static,
     {
         ShutdownStep {

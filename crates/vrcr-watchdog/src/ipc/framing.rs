@@ -15,7 +15,7 @@ pub struct Line {
     pub truncated: bool,
 }
 
-pub async fn read_line<S: AsyncRead + Unpin>(text: &mut S) -> std::io::Result<Line> {
+pub async fn read_line<Pipe: AsyncRead + Unpin>(text: &mut Pipe) -> std::io::Result<Line> {
     let mut output = Vec::new();
     let mut buffer = [0u8; 4096];
     let mut saw_newline = false;
@@ -56,7 +56,10 @@ pub async fn read_line<S: AsyncRead + Unpin>(text: &mut S) -> std::io::Result<Li
     })
 }
 
-pub async fn write_frame<S: AsyncWrite + Unpin>(text: &mut S, frame: &[u8]) -> std::io::Result<()> {
+pub async fn write_frame<Pipe: AsyncWrite + Unpin>(
+    text: &mut Pipe,
+    frame: &[u8],
+) -> std::io::Result<()> {
     let mut payload = Vec::with_capacity(frame.len() + 1);
     payload.extend_from_slice(frame);
     payload.push(b'\n');
@@ -81,7 +84,7 @@ pub fn fallback_frame(id: &str, reason: &str) -> Vec<u8> {
     serde_json::to_vec(&frame).unwrap_or_default()
 }
 
-pub async fn write_fallback<S: AsyncWrite + Unpin>(text: &mut S, id: &str, reason: &str) {
+pub async fn write_fallback<Pipe: AsyncWrite + Unpin>(text: &mut Pipe, id: &str, reason: &str) {
     let _ = write_frame(text, &fallback_frame(id, reason)).await;
 }
 

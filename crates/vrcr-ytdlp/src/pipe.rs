@@ -194,7 +194,9 @@ async fn connect_tcp(
     }
 }
 
-pub async fn read_line<R: AsyncRead + Unpin>(stream: &mut R) -> io::Result<Option<String>> {
+pub async fn read_line<Reader: AsyncRead + Unpin>(
+    stream: &mut Reader,
+) -> io::Result<Option<String>> {
     let mut output = Vec::new();
     let mut buffer = [0u8; 4096];
     while output.len() < MAX_RESPONSE_BYTES {
@@ -219,7 +221,10 @@ pub async fn read_line<R: AsyncRead + Unpin>(stream: &mut R) -> io::Result<Optio
     Ok((!output.is_empty()).then(|| String::from_utf8_lossy(&output).into_owned()))
 }
 
-pub async fn send_frame<W: AsyncWrite + Unpin>(stream: &mut W, frame: &[u8]) -> io::Result<()> {
+pub async fn send_frame<Writer: AsyncWrite + Unpin>(
+    stream: &mut Writer,
+    frame: &[u8],
+) -> io::Result<()> {
     stream.write_all(frame).await?;
     stream.flush().await
 }

@@ -24,8 +24,8 @@ const DNS_CACHE_TTL: Duration = Duration::from_secs(60);
 const DNS_CACHE_CAPACITY: usize = 64;
 
 pub type BodyStream = Pin<Box<dyn Stream<Item = io::Result<Bytes>> + Send>>;
-pub type Sending<'a> =
-    Pin<Box<dyn Future<Output = Result<UpstreamResponse, UpstreamError>> + Send + 'a>>;
+pub type Sending<'request> =
+    Pin<Box<dyn Future<Output = Result<UpstreamResponse, UpstreamError>> + Send + 'request>>;
 
 #[derive(Clone)]
 pub struct UpstreamRequest {

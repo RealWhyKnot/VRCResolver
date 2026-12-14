@@ -31,14 +31,14 @@ pub(super) fn approve(decision: Decision, console: &Console) -> bool {
     decision == Decision::Yes
 }
 
-pub(super) fn run<T>(
+pub(super) fn run<Before>(
     hosts: &HostsManager,
     repair: bool,
     closing: &CancellationToken,
     dialog: &dyn Fn(Changes) -> Decision,
     console: &Console,
-    certificate: impl FnOnce(&dyn Fn() -> bool) -> T,
-) -> (T, Result<bool, SetupError>) {
+    certificate: impl FnOnce(&dyn Fn() -> bool) -> Before,
+) -> (Before, Result<bool, SetupError>) {
     let answer = Cell::new(None);
     let ask = |changes| {
         if closing.is_cancelled() {

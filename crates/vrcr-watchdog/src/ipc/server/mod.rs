@@ -86,11 +86,11 @@ type Codecs = Arc<dyn Fn() -> Option<Vec<String>> + Send + Sync>;
 type FallbackSink = Arc<dyn Fn(&ResolveRequest, &str) + Send + Sync>;
 type PlaybackWarmSink = Arc<dyn Fn(&str) + Send + Sync>;
 
-pub struct IpcBuilder<M: Mesh> {
-    ipc: Ipc<M>,
+pub struct IpcBuilder<MeshClient: Mesh> {
+    ipc: Ipc<MeshClient>,
 }
 
-impl<M: Mesh> IpcBuilder<M> {
+impl<MeshClient: Mesh> IpcBuilder<MeshClient> {
     pub fn cache(mut self, cache: Arc<ResolveCache>) -> Self {
         self.ipc.cache = Some(cache);
         self
@@ -157,13 +157,13 @@ impl<M: Mesh> IpcBuilder<M> {
         self
     }
 
-    pub fn build(self) -> Arc<Ipc<M>> {
+    pub fn build(self) -> Arc<Ipc<MeshClient>> {
         Arc::new(self.ipc)
     }
 }
 
-pub struct Ipc<M: Mesh> {
-    mesh: Arc<M>,
+pub struct Ipc<MeshClient: Mesh> {
+    mesh: Arc<MeshClient>,
     console: Console,
     log: Log,
     cache: Option<Arc<ResolveCache>>,
@@ -194,8 +194,8 @@ impl Failure {
     }
 }
 
-impl<M: Mesh> Ipc<M> {
-    pub fn builder(mesh: Arc<M>, console: Console, log: Log) -> IpcBuilder<M> {
+impl<MeshClient: Mesh> Ipc<MeshClient> {
+    pub fn builder(mesh: Arc<MeshClient>, console: Console, log: Log) -> IpcBuilder<MeshClient> {
         IpcBuilder {
             ipc: Ipc {
                 mesh,
@@ -221,7 +221,7 @@ impl<M: Mesh> Ipc<M> {
         &self.stats
     }
 
-    pub async fn handle<S: AsyncRead + AsyncWrite + Unpin>(&self, pipe: &mut S) {
+    pub async fn handle<Pipe: AsyncRead + AsyncWrite + Unpin>(&self, pipe: &mut Pipe) {
         let started = Instant::now();
         let ingress_id = format!("ipc-{}", uuid::Uuid::new_v4().simple());
         let line = match tokio::time::timeout(PER_REQUEST_TIMEOUT, framing::read_line(pipe)).await {
