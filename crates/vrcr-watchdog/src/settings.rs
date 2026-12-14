@@ -23,6 +23,12 @@ struct Reports {
     prompted: bool,
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+struct Content {
+    allow_adult: bool,
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 struct Preferences {
@@ -31,10 +37,19 @@ struct Preferences {
     maintenance: Maintenance,
     #[serde(deserialize_with = "null_default", skip_serializing_if = "is_unset")]
     reports: Reports,
+    #[serde(
+        deserialize_with = "null_default",
+        skip_serializing_if = "is_content_unset"
+    )]
+    content: Content,
 }
 
 fn is_unset(reports: &Reports) -> bool {
     *reports == Reports::default()
+}
+
+fn is_content_unset(content: &Content) -> bool {
+    *content == Content::default()
 }
 
 impl Default for Preferences {
@@ -43,6 +58,7 @@ impl Default for Preferences {
             schema_version: 1,
             maintenance: Maintenance::default(),
             reports: Reports::default(),
+            content: Content::default(),
         }
     }
 }
@@ -86,6 +102,10 @@ impl Store {
         self.read(|preferences| preferences.reports.prompted)
     }
 
+    pub fn allow_adult(&self) -> bool {
+        self.read(|preferences| preferences.content.allow_adult)
+    }
+
     pub fn set_include_prereleases(&self, include_prereleases: bool) -> std::io::Result<()> {
         self.update(|preferences| {
             let maintenance = &mut preferences.maintenance;
@@ -110,6 +130,12 @@ impl Store {
                 enabled,
                 prompted: true,
             };
+        })
+    }
+
+    pub fn set_allow_adult(&self, allow_adult: bool) -> std::io::Result<()> {
+        self.update(|preferences| {
+            preferences.content.allow_adult = allow_adult;
         })
     }
 

@@ -89,6 +89,15 @@ impl<M: Mesh> Ipc<M> {
         let hint = self.hint.as_deref();
 
         let first_party = self.is_first_party_playback(&request.url);
+        let adult_source = !first_party && vrcr_shared::adult::is_adult_url(&request.url);
+        if adult_source && !self.allow_adult.is_enabled() {
+            self.answer_adult_disabled(pipe, &mut trace, &host, correlation_id.as_deref())
+                .await;
+            return;
+        }
+        if adult_source {
+            request.allow_adult = Some(true);
+        }
         if !first_party && self.is_native_fallback_host(&request.url) {
             self.answer_native_fallback(pipe, &mut trace, &host, correlation_id.as_deref())
                 .await;
@@ -286,6 +295,11 @@ impl<M: Mesh> Ipc<M> {
             {
                 Ok(result) if native_fallback::is_native_fallback_reply(&result) => {
                     self.answer_native_fallback(pipe, &mut trace, &host, correlation_id.as_deref())
+                        .await;
+                    return;
+                }
+                Ok(result) if native_fallback::is_adult_disabled_reply(&result) => {
+                    self.answer_adult_disabled(pipe, &mut trace, &host, correlation_id.as_deref())
                         .await;
                     return;
                 }

@@ -37,6 +37,7 @@
     "welcome_native_fallback"
   ],
   "fallback_reasons": [
+    "adult_content_disabled",
     "all_configs_failed",
     "content_not_found",
     "discovery_in_progress",

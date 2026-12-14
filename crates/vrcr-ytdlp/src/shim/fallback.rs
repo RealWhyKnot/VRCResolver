@@ -32,6 +32,97 @@ pub fn exec_og_without_runtime(config: &ShimConfig, arguments: &[String]) -> i32
 }
 
 impl Shim {
+    pub(super) async fn fall_back(
+        &mut self,
+        arguments: &[String],
+        url: &str,
+        player: Player,
+        format_argument: Option<&str>,
+        reason: &'static str,
+        public_message: Option<String>,
+    ) -> (i32, &'static str) {
+        if reason == og_reason::ADULT_CONTENT_DISABLED {
+            let notice = public_message
+                .as_deref()
+                .filter(|text| !text.trim().is_empty())
+                .unwrap_or(vrcr_shared::console::ADULT_CONTENT_DISABLED_SENTENCE);
+            let _ = writeln!(self.stderr, "ERROR: {notice}");
+            let _ = self.stderr.flush();
+            self.log(&format!(
+                "BLOCKED adult content disabled host={}",
+                bare_host(url)
+            ));
+            return (1, "adult-content-disabled");
+        }
+        if self.server_fallback_reason.is_none() {
+            self.server_fallback_reason = Some(reason.to_owned());
+        }
+        if !matches!(
+            reason,
+            og_reason::AVPRO_INCOMPATIBLE | og_reason::RESOLVED_URL_REJECTED
+        ) {
+            let elapsed = self.elapsed_ms();
+            self.notify_og_fallback(Some(url), reason, elapsed, public_message)
+                .await;
+        }
+        if source_url::is_direct_media(url) && url_guard::is_safe_to_emit(Some(url)) {
+            self.write_url(url);
+            self.log(&format!(
+                "FALLBACK direct media: emitted source URL host={} reason={reason}",
+                bare_host(url)
+            ));
+            return (0, "direct-media-fallback");
+        }
+        let re_ask = ReAsk {
+            url,
+            player,
+            format_argument,
+        };
+        let allowed = re_ask_allowed(reason);
+        if !allowed {
+            self.log(&format!("FALLBACK og result is final reason={reason}"));
+        }
+        let outcome = if reason == og_reason::SERVER_FALLBACK_NATIVE {
+            "server-fallback-og"
+        } else {
+            "pipe-failed-og-fallback"
+        };
+        (
+            self.exec_fallback(arguments, Some(url), allowed.then_some(&re_ask), true)
+                .await,
+            outcome,
+        )
+    }
+
+    pub async fn notify_og_fallback(
+        &mut self,
+        url: Option<&str>,
+        reason: &str,
+        elapsed_ms: i64,
+        public_message: Option<String>,
+    ) {
+        let frame = self.fallback_notice(url, reason, elapsed_ms, public_message);
+        self.send_notify(&frame).await;
+    }
+
+    pub(super) fn fallback_notice(
+        &self,
+        url: Option<&str>,
+        reason: &str,
+        elapsed_ms: i64,
+        public_message: Option<String>,
+    ) -> WrapperEventNotify {
+        WrapperEventNotify {
+            action: action::OG_FALLBACK_NOTIFY.to_owned(),
+            url: url.map(str::to_owned),
+            reason: Some(reason.to_owned()),
+            elapsed_ms,
+            rid: Some(self.log.rid().to_owned()),
+            public_message,
+            ..WrapperEventNotify::default()
+        }
+    }
+
     pub async fn notify_og_failed(
         &mut self,
         url: &str,

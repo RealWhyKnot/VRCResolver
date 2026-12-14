@@ -28,6 +28,7 @@ use super::{
     MeshSnapshot, ServerTls, Snapshot, TOOLS_NOT_FOUND, acquire_instance, child_mode,
     legacy_program_data_root, snapshot_state, stage_wrapper_hashes, start_relay, step_budget,
 };
+use crate::adult::AdultSwitch;
 use crate::clock;
 use crate::emitted::EmittedUrls;
 use crate::health::{self, HealthGate};
@@ -112,6 +113,8 @@ pub fn run(build: BuildInformation, arguments: &[String]) -> i32 {
     console.tee_to(log.clone());
 
     let reports = ReportsSwitch::default();
+    let adult = AdultSwitch::default();
+    let allow_adult_flag = crate::adult::has_cli_flag(arguments);
     let reporter = Arc::new(Reporter::from_env(
         &build.version,
         console.clone(),
@@ -175,6 +178,8 @@ pub fn run(build: BuildInformation, arguments: &[String]) -> i32 {
             log,
             reporter,
             reports,
+            adult,
+            allow_adult_flag,
             crash,
             parts: Arc::new(Parts::default()),
             life: Arc::clone(&life),
@@ -382,6 +387,8 @@ struct App {
     log: Log,
     reporter: Arc<Reporter>,
     reports: ReportsSwitch,
+    adult: AdultSwitch,
+    allow_adult_flag: bool,
     crash: Crash,
     parts: Arc<Parts>,
     life: Arc<Lifecycle>,
@@ -522,6 +529,7 @@ impl App {
             repair,
             update_check,
             reports: self.reports.clone(),
+            adult: self.adult.clone(),
             width: windows::console_width,
             animations_available: animations_allowed(
                 crate::terminal::interactive::OutputSupport {
@@ -537,40 +545,6 @@ impl App {
         put(&self.parts.terminal, std::sync::Arc::clone(&terminal));
         if terminal_interactive() {
             terminal.start();
-        }
-    }
-
-    fn update_prompter(
-        &self,
-        settings: &Arc<Store>,
-        gate: &update::UpdateGate,
-    ) -> update::Prompter {
-        let console = self.console.clone();
-        update::Prompter {
-            settings: Arc::clone(settings),
-            gate: gate.clone(),
-            flight: update::CheckFlight::default(),
-            install_dir: self.install_dir.clone(),
-            spawn: update::spawn_detached,
-            current: self.build.version.clone(),
-            interactive: cfg!(windows) && terminal_interactive(),
-            closing: self.life.closing.clone(),
-            console: self.console.clone(),
-            prompt: Arc::new(move |release, current, closing| {
-                update_dialog::ask(release, current, closing, &console)
-            }),
-        }
-    }
-
-    fn reports_prompter(&self, settings: &Arc<Store>) -> reports_prompt::ReportsPrompter {
-        let console = self.console.clone();
-        reports_prompt::ReportsPrompter {
-            settings: Arc::clone(settings),
-            switch: self.reports.clone(),
-            interactive: terminal_interactive(),
-            closing: self.life.closing.clone(),
-            console: self.console.clone(),
-            prompt: Arc::new(move |closing| reports_dialog::ask(closing, &console)),
         }
     }
 }

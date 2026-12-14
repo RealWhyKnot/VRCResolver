@@ -13,6 +13,7 @@ use super::input::InputBuffer;
 use super::overlay::{OverlayLine, park_caret, write_frame_line};
 use super::status::{FrameGate, LineInput, PROMPT};
 use super::text::{Frame, Glyphs, Run, fast_refresh, glyphs, sparkline};
+use crate::adult::AdultSwitch;
 use crate::display::{format_bytes, format_bytes_per_second};
 use crate::maintenance::update::CheckStart;
 use crate::reports::ReportsSwitch;
@@ -35,6 +36,7 @@ pub struct Services {
     pub repair: Action,
     pub update_check: UpdateCheck,
     pub reports: ReportsSwitch,
+    pub adult: AdultSwitch,
     pub width: fn() -> Option<usize>,
     pub animations_available: bool,
     pub now: fn() -> SystemTime,
@@ -88,6 +90,10 @@ impl Renderer {
 
     pub fn reports(&self) -> &ReportsSwitch {
         &self.inner.services.reports
+    }
+
+    pub fn adult(&self) -> &AdultSwitch {
+        &self.inner.services.adult
     }
 
     pub fn repair(&self) {

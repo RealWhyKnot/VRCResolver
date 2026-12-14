@@ -59,6 +59,7 @@ pub mod og_reason {
     pub const AVPRO_INCOMPATIBLE: &str = "avpro_incompatible";
     pub const RESOLVED_URL_REJECTED: &str = "resolved_url_rejected";
     pub const RESOLVER_UNHEALTHY: &str = "resolver_unhealthy";
+    pub const ADULT_CONTENT_DISABLED: &str = "adult_content_disabled";
 }
 
 pub mod fallback {
@@ -77,6 +78,7 @@ pub mod fallback {
     pub const WARP_DOWN: &str = "warp_down";
     pub const PLAYBACK_FAILED: &str = "playback_failed";
     pub const NATIVE_FALLBACK_HOST: &str = "native_fallback_host";
+    pub const ADULT_CONTENT_DISABLED: &str = "adult_content_disabled";
     pub const VALIDATION_FAILED_PREFIX: &str = "validation_failed_";
 }
 
@@ -196,6 +198,8 @@ pub struct ResolveRequest {
     pub prefer_highest: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub skip_native_hint: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub allow_adult: Option<bool>,
     #[serde(flatten)]
     pub extra: Map<String, Value>,
 }
@@ -217,6 +221,7 @@ impl Default for ResolveRequest {
             wrapper_deadline_ms: None,
             prefer_highest: None,
             skip_native_hint: None,
+            allow_adult: None,
             extra: Map::new(),
         }
     }

@@ -1,3 +1,4 @@
+pub mod adult;
 pub mod base64_url;
 pub mod budget;
 pub mod console;
