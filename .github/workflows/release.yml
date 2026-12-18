@@ -81,7 +81,9 @@ jobs:
           $prevTag = ''
           $global:LASTEXITCODE = 0
           $prevOutput = & git describe --tags --abbrev=0 --exclude '*-*' "$tag^" 2>$null
-          if ($LASTEXITCODE -eq 0 -and $prevOutput) {
+          $found = $LASTEXITCODE -eq 0 -and $prevOutput
+          $global:LASTEXITCODE = 0
+          if ($found) {
             $prevTag = [string]$prevOutput
             Write-Host "Preloading changelog entries from $prevTag..$tag before promotion."
             ./.github/scripts/Update-Changelog.ps1 -Mode Append -Range "$prevTag..$tag"
