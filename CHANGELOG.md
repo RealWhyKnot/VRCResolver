@@ -21,6 +21,10 @@ Release entries are listed newest first. This changelog starts with the first pu
 - **deps:** Bump serde past the yanked release (a80fb63)
 - **deps:** Bump the minor-and-patch group with 5 updates (#94) (52fcd6b)
 
+### Fixed
+
+- Keep the player sim silent (88f81c4)
+
 ---
 
 ## [v2026.12.12.2](https://github.com/RealWhyKnot/VRCResolver/releases/tag/v2026.12.12.2) - 2026-12-12
