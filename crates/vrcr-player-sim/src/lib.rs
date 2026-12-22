@@ -6,4 +6,6 @@ mod media_foundation;
 pub mod report;
 mod server_sidecar;
 pub mod server_stack;
+#[cfg(windows)]
+mod silence;
 pub mod unity;

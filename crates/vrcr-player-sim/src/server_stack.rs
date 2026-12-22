@@ -541,7 +541,7 @@ fn generate_server_stack_fixtures(root: &Path) -> Result<(), String> {
         "-f",
         "lavfi",
         "-i",
-        "sine=frequency=440:sample_rate=48000:duration=15",
+        "sine=frequency=440:sample_rate=48000:duration=15,volume=0",
         "-c:v",
         "libx264",
         "-preset",

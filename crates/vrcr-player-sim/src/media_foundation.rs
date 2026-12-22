@@ -14,13 +14,16 @@ use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Media::MediaFoundation::{
     CLSID_MFMediaEngineClassFactory, IMFAttributes, IMFDXGIDeviceManager, IMFMediaEngine,
     IMFMediaEngineClassFactory, IMFMediaEngineNotify, IMFMediaEngineNotify_Impl,
-    MF_MEDIA_ENGINE_CALLBACK, MF_MEDIA_ENGINE_DXGI_MANAGER, MF_MEDIA_ENGINE_VIDEO_OUTPUT_FORMAT,
-    MF_VERSION, MFCreateAttributes, MFCreateDXGIDeviceManager, MFSTARTUP_FULL, MFStartup,
+    MF_MEDIA_ENGINE_CALLBACK, MF_MEDIA_ENGINE_DXGI_MANAGER, MF_MEDIA_ENGINE_FORCEMUTE,
+    MF_MEDIA_ENGINE_VIDEO_OUTPUT_FORMAT, MF_VERSION, MFCreateAttributes, MFCreateDXGIDeviceManager,
+    MFSTARTUP_FULL, MFStartup,
 };
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
 };
 use windows_core::{Interface, implement};
+
+use crate::silence::Silence;
 
 const TICKS_PER_SECOND: u64 = 10_000_000;
 const CALLBACK_DRAIN_TIMEOUT: Duration = Duration::from_millis(500);
@@ -206,6 +209,7 @@ struct MediaEngineGuard {
     engine: Option<IMFMediaEngine>,
     callback_state: Arc<CallbackState>,
     video_support: Option<HeadlessVideoSupport>,
+    _silence: Silence,
 }
 
 impl Drop for MediaEngineGuard {
@@ -266,6 +270,7 @@ where
 }
 
 fn create_media_engine(sender: Sender<EngineEvent>) -> Result<MediaEngineGuard, String> {
+    let silence = Silence::keep()?;
     let mut attributes_option: Option<IMFAttributes> = None;
     // SAFETY: attributes_option is a valid writable output pointer for MFCreateAttributes.
     unsafe { MFCreateAttributes(&mut attributes_option, 4) }
@@ -302,8 +307,9 @@ fn create_media_engine(sender: Sender<EngineEvent>) -> Result<MediaEngineGuard, 
         unsafe { CoCreateInstance(&CLSID_MFMediaEngineClassFactory, None, CLSCTX_INPROC_SERVER) }
             .map_err(|error| format!("creating IMFMediaEngineClassFactory failed: {error}"))?;
 
-    // SAFETY: Creating a frame-server media engine with flags=0 and configured attributes requires no HWND.
-    let engine = unsafe { factory.CreateInstance(0, &attributes) }
+    let force_mute = MF_MEDIA_ENGINE_FORCEMUTE.0.cast_unsigned();
+    // SAFETY: Creating a frame-server media engine with configured attributes requires no HWND.
+    let engine = unsafe { factory.CreateInstance(force_mute, &attributes) }
         .map_err(|error| format!("creating IMFMediaEngine instance failed: {error}"))?;
 
     drop(factory);
@@ -314,6 +320,7 @@ fn create_media_engine(sender: Sender<EngineEvent>) -> Result<MediaEngineGuard, 
         engine: Some(engine),
         callback_state,
         video_support,
+        _silence: silence,
     })
 }
 
