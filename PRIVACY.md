@@ -1,6 +1,6 @@
 # Privacy policy
 
-**Effective 8 December 2026.**
+**Effective 22 December 2026.**
 
 The live version is at [vrcresolver.com/privacy](https://vrcresolver.com/privacy). This copy is
 updated automatically when the live version changes.
@@ -144,9 +144,10 @@ only counts how many requests come from an IP address.
   server keeps the last 12 seconds or so of video for viewers who are catching up, and drops older
   segments as new ones come in. Whatever's left is dropped within a minute of the stream ending.
   Anyone with the link can watch while you're live.
-- **Relayed files.** We don't store these. The relay pulls chunks from the sharing browser as
-  they're requested and passes them on without saving them on the server. Closing the tab ends the
-  share.
+- **Relayed files.** These aren't written to disk. The relay pulls chunks from the sharing browser
+  as they're requested and keeps recent ones in memory, so a room full of viewers can share one
+  upload. They're dropped when you stop sharing, about 30 seconds after you close the tab, or within
+  10 minutes if nobody is watching.
 
 ## 7. Who we disclose it to
 
