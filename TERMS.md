@@ -1,6 +1,6 @@
 # Terms of service
 
-**Effective 13 December 2026.**
+**Effective 22 December 2026.**
 
 The live version is at [vrcresolver.com/terms](https://vrcresolver.com/terms). This copy is updated
 automatically when the live version changes.
@@ -77,8 +77,9 @@ narrow, non-exclusive, worldwide, royalty-free licence needed to receive, transc
 transmit it to deliver it to you or to the recipient you chose, and that licence ends when delivery
 ends.
 
-Files shared over the peer relay are streamed from your own browser, in chunks, on demand. They
-aren't stored on our servers. When you close the tab, the share stops working.
+Files shared over the peer relay are streamed from your own browser, in chunks, on demand. Recent
+chunks stay in the server's memory for a short time so viewers can share them, and nothing is
+written to disk. When you close the tab, the share stops working.
 
 Browser streams are encoded in your browser and passed through our servers to whoever has the link.
 The server keeps only the last few seconds in memory so viewers can catch up, and nothing is
