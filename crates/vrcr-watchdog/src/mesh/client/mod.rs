@@ -42,6 +42,8 @@ const MAX_RATE_LIMIT_COOLDOWN_SECONDS: i32 = 60;
 const MAX_IDS_IN_LINE: usize = 8;
 const PARSE_FAILURE_WINDOW: Duration = Duration::from_secs(60);
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
+const MAX_QUIET_HANDOFFS: u32 = 2;
+const HANDOFF_RECONNECT_MS: u64 = 150;
 
 type UrlFor = Arc<dyn Fn(&str) -> String + Send + Sync>;
 type Backoff = Arc<dyn Fn(u32) -> u64 + Send + Sync>;
@@ -196,6 +198,12 @@ enum Attempt {
     Ended(Option<Arc<Link>>),
 }
 
+pub(super) enum CloseOutcome {
+    GoingAway { reason: String },
+    Clean { code: Option<u16>, reason: String },
+    Error(String),
+}
+
 enum LinkWait {
     Ready(Arc<Link>),
     Reply(MeshResult),
@@ -247,6 +255,8 @@ struct Inner {
     last_inbound: Mutex<Option<Instant>>,
     reconnect_attempt: AtomicU32,
     was_connected: AtomicBool,
+    quiet_handoff: AtomicBool,
+    consecutive_handoffs: AtomicU32,
     console_outage: Mutex<Option<Instant>>,
     rate_limited_until: Mutex<Option<Instant>>,
     last_probe: Mutex<Probe>,
@@ -297,6 +307,8 @@ impl MeshClient {
                 last_inbound: Mutex::new(None),
                 reconnect_attempt: AtomicU32::new(0),
                 was_connected: AtomicBool::new(false),
+                quiet_handoff: AtomicBool::new(false),
+                consecutive_handoffs: AtomicU32::new(0),
                 console_outage: Mutex::new(None),
                 rate_limited_until: Mutex::new(None),
                 last_probe: Mutex::new(Probe::default()),
@@ -547,6 +559,8 @@ fn json_frame(response: &ResolveResponse) -> Vec<u8> {
 mod tests;
 
 mod connection;
+
+mod heartbeat;
 
 mod resolution;
 

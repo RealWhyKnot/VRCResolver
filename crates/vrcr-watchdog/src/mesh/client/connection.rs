@@ -15,6 +15,17 @@ impl Inner {
             if *shutdown.borrow() {
                 break;
             }
+            if self.quiet_handoff.load(Ordering::SeqCst) {
+                self.reconnect_attempt.store(0, Ordering::SeqCst);
+                self.stats.record_reconnect();
+                if !self
+                    .wait_before_reconnect(HANDOFF_RECONNECT_MS, &mut shutdown)
+                    .await
+                {
+                    break;
+                }
+                continue;
+            }
             let stayed_up = link
                 .as_ref()
                 .is_some_and(|link| link.was_ready.load(Ordering::SeqCst))
@@ -22,6 +33,7 @@ impl Inner {
                     .is_some_and(|instant| instant.elapsed() >= self.config.stable_link_after);
             if stayed_up {
                 self.reconnect_attempt.store(0, Ordering::SeqCst);
+                self.consecutive_handoffs.store(0, Ordering::SeqCst);
             }
             let attempt = self.reconnect_attempt.fetch_add(1, Ordering::SeqCst) + 1;
             self.stats.record_reconnect();
@@ -85,6 +97,8 @@ impl Inner {
     }
 
     pub(super) fn report_failure(&self, text: &str) {
+        self.quiet_handoff.store(false, Ordering::SeqCst);
+        self.consecutive_handoffs.store(0, Ordering::SeqCst);
         let attempt = self.reconnect_attempt.load(Ordering::SeqCst);
         if self.was_connected.load(Ordering::SeqCst) || attempt == 0 {
             self.console.log_warn(Component::Mesh, text);
@@ -106,6 +120,11 @@ impl Inner {
 
     pub(super) fn console_connected(&self) {
         self.was_connected.store(true, Ordering::SeqCst);
+        if self.quiet_handoff.swap(false, Ordering::SeqCst) {
+            self.log
+                .line("[mesh] reconnected seamlessly after server handoff");
+            return;
+        }
         let message = lock(&self.console_outage).take().map_or_else(
             || "Connected to the server.".to_owned(),
             |start| {
@@ -236,17 +255,66 @@ impl Inner {
             result = self.pump(&link, stream) => Some(result),
             _ = shutdown.wait_for(|flag| *flag) => None,
         };
+        let mut notify_disconnect = true;
         match &pumped {
-            Some(Ok(())) => self
-                .console
-                .log_write(Component::Mesh, "disconnected (clean close)"),
-            Some(Err(text)) => self.report_failure(&format!(
-                "disconnected (error): {}",
-                sanitize_for_console(text, 160)
-            )),
-            None => {}
+            Some(CloseOutcome::GoingAway { reason }) => {
+                let text = if reason.is_empty() {
+                    "-"
+                } else {
+                    reason.as_str()
+                };
+                self.console.log_write(
+                    Component::Mesh,
+                    &format!(
+                        "server handoff (close code=1001 reason={})",
+                        sanitize_for_console(text, 120)
+                    ),
+                );
+                let stayed_up = link.was_ready.load(Ordering::SeqCst)
+                    && lock(&self.link_ready_at)
+                        .is_some_and(|instant| instant.elapsed() >= self.config.stable_link_after);
+                if stayed_up {
+                    self.consecutive_handoffs.store(0, Ordering::SeqCst);
+                }
+                let handoffs = self.consecutive_handoffs.fetch_add(1, Ordering::SeqCst) + 1;
+                if link.was_ready.load(Ordering::SeqCst) && handoffs <= MAX_QUIET_HANDOFFS {
+                    self.quiet_handoff.store(true, Ordering::SeqCst);
+                    notify_disconnect = false;
+                } else {
+                    self.quiet_handoff.store(false, Ordering::SeqCst);
+                }
+            }
+            Some(CloseOutcome::Clean { code, reason }) => {
+                self.quiet_handoff.store(false, Ordering::SeqCst);
+                self.consecutive_handoffs.store(0, Ordering::SeqCst);
+                let code_text = code.map_or_else(|| "none".to_owned(), |value| value.to_string());
+                let reason_text = if reason.is_empty() {
+                    "-"
+                } else {
+                    reason.as_str()
+                };
+                self.console.log_write(
+                    Component::Mesh,
+                    &format!(
+                        "disconnected (clean close code={code_text} reason={})",
+                        sanitize_for_console(reason_text, 120)
+                    ),
+                );
+            }
+            Some(CloseOutcome::Error(text)) => {
+                self.report_failure(&format!(
+                    "disconnected (error): {}",
+                    sanitize_for_console(text, 160)
+                ));
+                notify_disconnect = false;
+            }
+            None => {
+                self.quiet_handoff.store(false, Ordering::SeqCst);
+            }
         }
-        self.console_disconnected();
+        if notify_disconnect {
+            self.console_disconnected();
+        }
         self.finish_link(&link);
         match pumped {
             None => Attempt::Cancelled,
@@ -422,17 +490,23 @@ impl Inner {
         self: &Arc<Self>,
         link: &Arc<Link>,
         mut stream: SplitStream<Socket>,
-    ) -> Result<(), String> {
+    ) -> CloseOutcome {
         let _heartbeat = AbortOnDrop(tokio::spawn(Arc::clone(self).heartbeat(Arc::clone(link))));
         let mut abort = link.abort.subscribe();
         loop {
             let next = tokio::select! {
-                _ = abort.wait_for(|flag| *flag) => return Err("connection aborted".to_owned()),
+                _ = abort.wait_for(|flag| *flag) => {
+                    return CloseOutcome::Error("connection aborted".to_owned());
+                }
                 result = stream.next() => result,
             };
             let message = match next {
-                None => return Err("connection closed without a close frame".to_owned()),
-                Some(Err(error)) => return Err(error.to_string()),
+                None => {
+                    return CloseOutcome::Error(
+                        "connection closed without a close frame".to_owned(),
+                    );
+                }
+                Some(Err(error)) => return CloseOutcome::Error(error.to_string()),
                 Some(Ok(message)) => message,
             };
             *lock(&self.last_inbound) = Some(Self::now());
@@ -450,93 +524,29 @@ impl Inner {
                             "unexpected Binary frame on json-negotiated connection -- aborting + reconnecting",
                         );
                         link.abort();
-                        return Ok(());
+                        return CloseOutcome::Clean {
+                            code: None,
+                            reason: "unexpected binary frame".to_owned(),
+                        };
                     }
                 }
-                Message::Close(_) => return Ok(()),
+                Message::Close(frame) => {
+                    return match frame {
+                        Some(frame) if frame.code == CloseCode::Away => CloseOutcome::GoingAway {
+                            reason: frame.reason.to_string(),
+                        },
+                        Some(frame) => CloseOutcome::Clean {
+                            code: Some(u16::from(frame.code)),
+                            reason: frame.reason.to_string(),
+                        },
+                        None => CloseOutcome::Clean {
+                            code: None,
+                            reason: String::new(),
+                        },
+                    };
+                }
                 _ => {}
             }
         }
-    }
-
-    pub(super) async fn heartbeat(self: Arc<Self>, link: Arc<Link>) {
-        loop {
-            sleep(self.config.heartbeat).await;
-            if !link.is_open() {
-                return;
-            }
-            let sent_at = Self::now();
-            let is_v5 = lock(&self.server).is_v5;
-            let ping_outcome = if is_v5
-                && let Ok(bytes) = frames::encode_msgpack_control(
-                    &serde_json::json!({"action": wire::action::PING}),
-                ) {
-                self.send_binary(&link, bytes).await
-            } else {
-                self.send_text(&link, frames::PING_FRAME.to_owned()).await
-            };
-            if ping_outcome.is_err() {
-                link.abort();
-                return;
-            }
-            sleep(self.config.pong_deadline).await;
-            let last_pong = *lock(&self.last_pong);
-            let Some(pong) = last_pong.filter(|instant| *instant >= sent_at) else {
-                link.abort();
-                return;
-            };
-            self.stats.performance.record_mesh_rtt(pong - sent_at);
-        }
-    }
-
-    pub(super) fn probe_if_quiet(self: &Arc<Self>, link: &Arc<Link>, quiet_since: Instant) {
-        if lock(&self.last_inbound).is_some_and(|instant| instant >= quiet_since) || link.is_down()
-        {
-            return;
-        }
-        if link.probing.swap(true, Ordering::SeqCst) {
-            return;
-        }
-        {
-            let mut last = lock(&link.last_probe);
-            if last.is_some_and(|instant| instant >= quiet_since) {
-                link.probing.store(false, Ordering::SeqCst);
-                return;
-            }
-            *last = Some(Self::now());
-        }
-        tokio::spawn(Arc::clone(self).probe_link(Arc::clone(link)));
-    }
-
-    pub(super) async fn probe_link(self: Arc<Self>, link: Arc<Link>) {
-        let probe_at = Self::now();
-        let is_v5 = lock(&self.server).is_v5;
-        let outcome = if is_v5
-            && let Ok(bytes) =
-                frames::encode_msgpack_control(&serde_json::json!({"action": wire::action::PING}))
-        {
-            self.send_binary(&link, bytes).await
-        } else {
-            self.send_text(&link, frames::PING_FRAME.to_owned()).await
-        };
-        match outcome {
-            Err(_) => link.abort(),
-            Ok(false) => {}
-            Ok(true) => {
-                tokio::select! {
-                    () = sleep(self.config.stall_pong_deadline) => {}
-                    () = link.wait_down() => {}
-                }
-                let answered = lock(&self.last_inbound).is_some_and(|instant| instant >= probe_at);
-                if !link.is_down() && !answered {
-                    self.log.line(&format!(
-                        "[mesh] no answer to a ping within {}s while a resolve waited; dropping the connection to reconnect",
-                        secs(self.config.stall_pong_deadline)
-                    ));
-                    link.abort();
-                }
-            }
-        }
-        link.probing.store(false, Ordering::SeqCst);
     }
 }
