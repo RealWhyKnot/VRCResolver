@@ -24,6 +24,7 @@ Release entries are listed newest first. This changelog starts with the first pu
 ### Fixed
 
 - Keep the player sim silent (88f81c4)
+- Reconnect quietly on 1001 mesh handoff (f6be70f)
 
 ---
 
