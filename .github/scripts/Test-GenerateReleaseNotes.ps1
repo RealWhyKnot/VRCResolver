@@ -207,6 +207,246 @@ try {
     Assert-ExcludedText -Text $IntegrityNotes -Unexpected "SHA256: $zipSha"
     Assert-ExcludedText -Text $IntegrityNotes -Unexpected 'vrcresolver.exe                        '
 
+    $SavedFixture = $env:FAKE_GH_RELEASES_FILE
+    $FixtureFile = Join-Path $TempRoot 'fake-releases.json'
+    function global:gh {
+        [CmdletBinding()]
+        [OutputType([string])]
+        param([Parameter(ValueFromRemainingArguments = $true)][object[]]$CliArgs)
+
+        $arguments = @($CliArgs)
+        if ($arguments.Count -ge 2 -and $arguments[0] -eq 'release' -and $arguments[1] -eq 'list') {
+            $index = 2
+            $fields = $null
+            while ($index -lt $arguments.Count) {
+                $arg = $arguments[$index]
+                if ($arg -is [string] -and $arg -in @('--repo', '--limit', '--json')) {
+                    if ($index + 1 -ge $arguments.Count) {
+                        $global:LASTEXITCODE = 1
+                        return ''
+                    }
+                    if ($arg -eq '--json') { $fields = $arguments[$index + 1] }
+                    $index += 2
+                    continue
+                }
+                $global:LASTEXITCODE = 1
+                return ''
+            }
+            if ($fields -isnot [string] -or $fields -notmatch '^[A-Za-z0-9_]+(,[A-Za-z0-9_]+)*$') {
+                $global:LASTEXITCODE = 1
+                return ''
+            }
+            $requested = $fields -split ','
+            $rawFixture = [IO.File]::ReadAllText($env:FAKE_GH_RELEASES_FILE)
+            $all = $rawFixture | ConvertFrom-Json -AsHashtable
+            $projected = foreach ($item in @($all)) {
+                $entry = @{}
+                foreach ($field in $requested) {
+                    if ($item.ContainsKey($field)) { $entry[$field] = $item[$field] }
+                }
+                $entry
+            }
+            $global:LASTEXITCODE = 0
+            return (ConvertTo-Json -InputObject @($projected) -Depth 4 -Compress)
+        }
+        if ($arguments.Count -ge 1 -and $arguments[0] -eq 'api') {
+            $global:LASTEXITCODE = 0
+            return '{"commits":[]}'
+        }
+        $global:LASTEXITCODE = 1
+        return ''
+    }
+
+    try {
+        $env:FAKE_GH_RELEASES_FILE = $FixtureFile
+
+        $LargeRepo = Join-Path $TempRoot 'large-repo'
+        $null = New-Item -ItemType Directory -Force -Path $LargeRepo
+        Push-Location -LiteralPath $LargeRepo
+        try {
+            Invoke-Git -Arguments @('init', '-q')
+            Invoke-Git -Arguments @('config', 'core.autocrlf', 'false')
+            Invoke-Git -Arguments @('config', 'user.name', 'WhyKnot')
+            Invoke-Git -Arguments @('config', 'user.email', 'whyknot@example.invalid')
+            $null = New-Item -ItemType Directory -Force -Path '.github/release-template'
+            foreach ($TemplateName in @('links', 'install', 'uninstall', 'what-you-need-to-do')) {
+                Write-TestFile -Path ".github/release-template/$TemplateName.md" -Content ''
+            }
+            $baseChangelog = "# Changelog`n`n## Unreleased`n`n### Fixed`n`n- Sentinel fallback bullet (0000000)`n"
+            Save-TestChange -Path 'CHANGELOG.md' -Content $baseChangelog -Subject 'chore: base'
+            Invoke-Git -Arguments @('tag', '-a', 'v2026.9.5.0', '-m', 'v2026.9.5.0')
+
+            for ($step = 1; $step -le 52; $step++) {
+                Invoke-Git -Arguments @('commit', '-q', '--allow-empty', '-m', "feat: large slice commit $step")
+            }
+            Invoke-Git -Arguments @('tag', '-a', 'v2026.9.30.0', '-m', 'v2026.9.30.0')
+
+            Invoke-Git -Arguments @('commit', '-q', '--allow-empty', '-m', 'fix: beta base commit')
+            Invoke-Git -Arguments @('tag', '-a', 'v2026.10.1.0-beta', '-m', 'v2026.10.1.0-beta')
+            for ($step = 1; $step -le 51; $step++) {
+                Invoke-Git -Arguments @('commit', '-q', '--allow-empty', '-m', "fix: beta slice commit $step")
+            }
+            Invoke-Git -Arguments @('tag', '-a', 'v2026.10.2.0-beta', '-m', 'v2026.10.2.0-beta')
+            Invoke-Git -Arguments @('commit', '-q', '--allow-empty', '-m', 'feat: future stable commit')
+            Invoke-Git -Arguments @('tag', '-a', 'v2026.10.17.0', '-m', 'v2026.10.17.0')
+
+            $LargeFixture = @(
+                @{
+                    tagName      = 'v2026.9.29.0'
+                    publishedAt  = '2026-09-29T00:00:00Z'
+                    isPrerelease = $false
+                    isDraft      = $true
+                }
+                @{
+                    tagName      = 'v2026.10.17.0'
+                    publishedAt  = '2026-10-17T00:00:00Z'
+                    isPrerelease = $false
+                    isDraft      = $false
+                }
+                @{
+                    tagName      = 'v2026.10.2.0-beta'
+                    publishedAt  = '2026-10-02T00:00:00Z'
+                    isPrerelease = $true
+                    isDraft      = $false
+                }
+                @{
+                    tagName      = 'v2026.10.1.0-beta'
+                    publishedAt  = '2026-10-01T00:00:00Z'
+                    isPrerelease = $true
+                    isDraft      = $false
+                }
+                @{
+                    tagName      = 'v2026.9.30.0'
+                    publishedAt  = '2026-09-30T00:00:00Z'
+                    isPrerelease = $false
+                    isDraft      = $false
+                }
+                @{
+                    tagName      = 'v2026.9.5.0'
+                    publishedAt  = '2026-09-05T00:00:00Z'
+                    isPrerelease = $false
+                    isDraft      = $false
+                }
+            )
+            [IO.File]::WriteAllText(
+                $FixtureFile,
+                (ConvertTo-Json -InputObject $LargeFixture -Depth 4 -Compress),
+                $Utf8NoBom
+            )
+
+            $LargeTemplateDir = Join-Path $LargeRepo '.github/release-template'
+            $largeStableOptions = @{
+                Tag         = 'v2026.9.30.0'
+                Repo        = 'RealWhyKnot/VRCResolver'
+                TemplateDir = $LargeTemplateDir
+                SkipScrub   = $true
+            }
+            $LargeStableNotes = (& $Generator @largeStableOptions) -join "`n"
+            Assert-IncludedText -Text $LargeStableNotes -Expected 'feat: large slice commit 1'
+            Assert-IncludedText -Text $LargeStableNotes -Expected 'feat: large slice commit 52'
+            Assert-IncludedText -Text $LargeStableNotes -Expected 'compare/v2026.9.5.0...v2026.9.30.0'
+            Assert-ExcludedText -Text $LargeStableNotes -Unexpected 'Sentinel fallback bullet'
+            Assert-ExcludedText -Text $LargeStableNotes -Unexpected 'feat: future stable commit'
+
+            $largeBetaOptions = @{
+                Tag         = 'v2026.10.2.0-beta'
+                Repo        = 'RealWhyKnot/VRCResolver'
+                TemplateDir = $LargeTemplateDir
+                SkipScrub   = $true
+            }
+            $LargeBetaNotes = (& $Generator @largeBetaOptions) -join "`n"
+            Assert-IncludedText -Text $LargeBetaNotes -Expected 'fix: beta slice commit 1'
+            Assert-IncludedText -Text $LargeBetaNotes -Expected 'fix: beta slice commit 51'
+            Assert-IncludedText -Text $LargeBetaNotes -Expected 'compare/v2026.10.1.0-beta...v2026.10.2.0-beta'
+            Assert-ExcludedText -Text $LargeBetaNotes -Unexpected 'fix: beta base commit'
+            Assert-ExcludedText -Text $LargeBetaNotes -Unexpected 'Sentinel fallback bullet'
+        } finally {
+            Pop-Location
+        }
+
+        $RewrittenRepo = Join-Path $TempRoot 'rewritten-repo'
+        $null = New-Item -ItemType Directory -Force -Path $RewrittenRepo
+        Push-Location -LiteralPath $RewrittenRepo
+        try {
+            Invoke-Git -Arguments @('init', '-q')
+            Invoke-Git -Arguments @('config', 'core.autocrlf', 'false')
+            Invoke-Git -Arguments @('config', 'user.name', 'WhyKnot')
+            Invoke-Git -Arguments @('config', 'user.email', 'whyknot@example.invalid')
+            $null = New-Item -ItemType Directory -Force -Path '.github/release-template'
+            foreach ($TemplateName in @('links', 'install', 'uninstall', 'what-you-need-to-do')) {
+                Write-TestFile -Path ".github/release-template/$TemplateName.md" -Content ''
+            }
+            $baseChangelog = "# Changelog`n`n## Unreleased`n`n### Fixed`n`n- Sentinel fallback bullet (0000000)`n"
+            Write-TestFile -Path 'CHANGELOG.md' -Content $baseChangelog
+            Invoke-Git -Arguments @('add', '--', 'CHANGELOG.md')
+            Save-TestChange -Path 'history.txt' -Content "original`n" -Subject 'chore: stable baseline'
+            Invoke-Git -Arguments @('tag', '-a', 'v2026.12.1.0', '-m', 'v2026.12.1.0')
+            Save-TestChange -Path 'src.txt' -Content "v1`n" -Subject 'feat: rewritten feature'
+            Invoke-Git -Arguments @('tag', '-a', 'v2026.12.2.0-beta', '-m', 'v2026.12.2.0-beta')
+
+            Invoke-Git -Arguments @('checkout', '--orphan', 'rewritten', '-q')
+            Invoke-Git -Arguments @('rm', '-rf', '-q', '.')
+            $null = New-Item -ItemType Directory -Force -Path '.github/release-template'
+            foreach ($TemplateName in @('links', 'install', 'uninstall', 'what-you-need-to-do')) {
+                Write-TestFile -Path ".github/release-template/$TemplateName.md" -Content ''
+            }
+            Write-TestFile -Path 'CHANGELOG.md' -Content $baseChangelog
+            Invoke-Git -Arguments @('add', '--', 'CHANGELOG.md')
+            Save-TestChange -Path 'history.txt' -Content "rewritten`n" -Subject 'chore: stable baseline'
+            $headOut = Invoke-Git -Arguments @('rev-parse', 'HEAD')
+            $RewrittenBaseSha = ($headOut | Select-Object -First 1).Trim().Substring(0, 12)
+            $oldBaseOut = Invoke-Git -Arguments @('rev-list', '-n', '1', 'v2026.12.1.0')
+            if (($oldBaseOut | Select-Object -First 1).Trim().StartsWith($RewrittenBaseSha)) {
+                throw 'Expected rewritten baseline commit SHA to differ from orphan tag.'
+            }
+            Save-TestChange -Path 'src.txt' -Content "v1`n" -Subject 'feat: rewritten feature'
+            Invoke-Git -Arguments @('tag', '-a', 'v2026.12.3.0-beta', '-m', 'v2026.12.3.0-beta')
+            Save-TestChange -Path 'src.txt' -Content "v2`n" -Subject 'fix: post rewrite fix'
+            Invoke-Git -Arguments @('tag', '-a', 'v2026.12.4.0', '-m', 'v2026.12.4.0')
+
+            $RewrittenFixture = @(
+                @{ tagName = 'v2026.12.4.0'; publishedAt = '2026-12-04T00:00:00Z'; isPrerelease = $false }
+                @{ tagName = 'v2026.12.3.0-beta'; publishedAt = '2026-12-03T00:00:00Z'; isPrerelease = $true }
+                @{ tagName = 'v2026.12.2.0-beta'; publishedAt = '2026-12-02T00:00:00Z'; isPrerelease = $true }
+                @{ tagName = 'v2026.12.1.0'; publishedAt = '2026-12-01T00:00:00Z'; isPrerelease = $false }
+            )
+            [IO.File]::WriteAllText(
+                $FixtureFile,
+                (ConvertTo-Json -InputObject $RewrittenFixture -Depth 4 -Compress),
+                $Utf8NoBom
+            )
+
+            $RewrittenTemplateDir = Join-Path $RewrittenRepo '.github/release-template'
+            $rewrittenStableOptions = @{
+                Tag         = 'v2026.12.4.0'
+                Repo        = 'RealWhyKnot/VRCResolver'
+                TemplateDir = $RewrittenTemplateDir
+                SkipScrub   = $true
+            }
+            $RewrittenStableNotes = (& $Generator @rewrittenStableOptions) -join "`n"
+            Assert-IncludedText -Text $RewrittenStableNotes -Expected 'feat: rewritten feature'
+            Assert-IncludedText -Text $RewrittenStableNotes -Expected 'fix: post rewrite fix'
+            Assert-IncludedText -Text $RewrittenStableNotes -Expected "compare/$RewrittenBaseSha...v2026.12.4.0"
+            Assert-ExcludedText -Text $RewrittenStableNotes -Unexpected 'Sentinel fallback bullet'
+
+            $rewrittenBetaOptions = @{
+                Tag         = 'v2026.12.3.0-beta'
+                Repo        = 'RealWhyKnot/VRCResolver'
+                TemplateDir = $RewrittenTemplateDir
+                SkipScrub   = $true
+            }
+            $RewrittenDuplicateBeta = (& $Generator @rewrittenBetaOptions) -join "`n"
+            Assert-IncludedText -Text $RewrittenDuplicateBeta -Expected 'feat: rewritten feature'
+            Assert-IncludedText -Text $RewrittenDuplicateBeta -Expected "compare/$RewrittenBaseSha...v2026.12.3.0-beta"
+            Assert-ExcludedText -Text $RewrittenDuplicateBeta -Unexpected 'Sentinel fallback bullet'
+        } finally {
+            Pop-Location
+        }
+    } finally {
+        Remove-Item -Path 'function:global:gh' -ErrorAction SilentlyContinue
+        $env:FAKE_GH_RELEASES_FILE = $SavedFixture
+    }
+
     Write-Host 'Generate-ReleaseNotes tests passed.'
 } finally {
     if ($PushedLocation) {

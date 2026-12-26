@@ -174,6 +174,11 @@ if (-not $TemplateDir) {
 
 $prevInfo = Resolve-PrevTagForSlice -Tag $Tag -Repo $Repo -AdditionalPrereleaseTags $PrereleaseTags
 $prevTag = $prevInfo.Tag
+$compareRef = if ($prevInfo.ContainsKey('CompareRef') -and $prevInfo.CompareRef) {
+    $prevInfo.CompareRef
+} else {
+    $prevTag
+}
 $logArgs = $prevInfo.LogArgs
 $range = $prevInfo.Display
 
@@ -205,7 +210,7 @@ $AuthorHandleMap = @{
 
 $loginsBySha = @{}
 if (-not $changelogNotes) {
-    $loginsBySha = Get-LoginsBySha -Repo $Repo -PrevTag $prevTag -Tag $Tag
+    $loginsBySha = Get-LoginsBySha -Repo $Repo -PrevTag $compareRef -Tag $Tag
 }
 
 $entries = foreach ($line in $lines) {
@@ -336,8 +341,8 @@ if ($changelogNotes) {
     $null = $sb.AppendLine()
 }
 
-if ($Repo -and $prevTag) {
-    $null = $sb.AppendLine("**Full Changelog**: https://github.com/$Repo/compare/$prevTag...$Tag")
+if ($Repo -and $compareRef) {
+    $null = $sb.AppendLine("**Full Changelog**: https://github.com/$Repo/compare/$compareRef...$Tag")
 }
 
 $includeIntegrity = $ZipPath -and $ZipSha256 -and $ZipSize -gt 0 -and $Manifest -and (Test-Path -LiteralPath $Manifest)
