@@ -11,6 +11,12 @@ Release entries are listed newest first. This changelog starts with the first pu
 
 ## Unreleased
 
+_No notable changes since the last release._
+
+---
+
+## [v2026.12.26.0](https://github.com/RealWhyKnot/VRCResolver/releases/tag/v2026.12.26.0) - 2026-12-26
+
 ### Added
 
 - Add opt-in 18+ site gate (8a7a04f)
