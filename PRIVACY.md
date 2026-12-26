@@ -1,6 +1,6 @@
 # Privacy policy
 
-**Effective 22 December 2026.**
+**Effective 26 December 2026.**
 
 The live version is at [vrcresolver.com/privacy](https://vrcresolver.com/privacy). This copy is
 updated automatically when the live version changes.
@@ -12,7 +12,8 @@ VRCResolver desktop client. VRCResolver is run by WhyKnot, and you can reach us 
 
 In short:
 
-- There are no accounts. You don't give us a name, an email address or a password.
+- There are no accounts for resolving or streaming. You don't give us a name, an email address or a
+  password.
 - We don't use advertising, analytics, tracking pixels or third-party trackers.
 - We don't sell your personal information, and we don't share it for cross-context behavioural
   advertising. We mean both terms the way the California Consumer Privacy Act defines them.
@@ -107,8 +108,15 @@ client, the uninstaller deletes `%LOCALAPPDATA%Low\vrcresolver\`.
 
 <a id="s4"></a>
 
-We don't set any cookies, analytics, advertising and third-party ones included. That's why there's
-no consent banner.
+Resolving, proxying and streaming set no cookies, analytics, advertising and third-party ones
+included. That's why there's no consent banner.
+
+If you visit [/supporters](https://vrcresolver.com/supporters) and choose to sign in with Patreon
+(KnotAProblem) to display your supporter credit, that flow sets a temporary `__Host-patreon-state`
+cookie during login and an HttpOnly, Secure `__Host-supporter` session cookie while you manage your
+listing. We store your Patreon member ID, active status, tier, monthly pledge amount, chosen display
+name, and separate opt-in flags for showing your name and showing your exact monthly amount. Hiding
+your name clears both from public pages, and signing out clears the cookie.
 
 ## 5. Why we process this, and on what basis
 
@@ -181,6 +189,9 @@ policies apply.
 
 - **Cloudflare.** Runs in front of the Service. See
   [cloudflare.com/privacypolicy](https://www.cloudflare.com/privacypolicy/).
+- **Patreon.** Only contacted if you choose to sign in on
+  [/supporters](https://vrcresolver.com/supporters). See
+  [privacy.patreon.com](https://privacy.patreon.com/).
 
 ## 9. Your rights
 
