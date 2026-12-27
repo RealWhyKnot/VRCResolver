@@ -13,10 +13,12 @@ use super::identity::sibling;
 
 pub const FILE_NAME: &str = "v3_welcome_cache.json";
 pub const MAX_FILE_BYTES: u64 = 64 * 1024;
+pub const SCHEMA_VERSION: u32 = 2;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Entry {
+    pub schema_version: u32,
     pub welcome_hash: Option<String>,
     pub protocol_version: i32,
     pub node: Option<String>,
@@ -56,7 +58,15 @@ impl WelcomeCache {
             return None;
         }
         let nodes = self.load_file()?.nodes?;
-        find_key(&nodes, node).and_then(|key| nodes.get(&key).cloned())
+        let entry = find_key(&nodes, node).and_then(|key| nodes.get(&key).cloned())?;
+        if entry.schema_version != SCHEMA_VERSION {
+            self.log.line(&format!(
+                "[v3-cache] ignoring stale cache entry for {node} (schema {}, expected {SCHEMA_VERSION})",
+                entry.schema_version
+            ));
+            return None;
+        }
+        Some(entry)
     }
 
     pub fn store(&self, node: &str, welcome: &WelcomeFrame, hash: &str) {
@@ -71,6 +81,7 @@ impl WelcomeCache {
         nodes.insert(
             node.to_owned(),
             Entry {
+                schema_version: SCHEMA_VERSION,
                 welcome_hash: Some(hash.to_owned()),
                 protocol_version: welcome.protocol_version,
                 node: welcome.node.clone(),
