@@ -4,7 +4,7 @@ use std::time::{Duration, SystemTime};
 
 use vrcr_shared::source_url;
 use vrcr_shared::trust_gateway::{extract_target, session, session_id};
-use vrcr_shared::wire::Player;
+use vrcr_shared::wire::{MediaKind, Player};
 
 use crate::clock::{self, Now};
 use crate::resolve_cache::{CacheCandidate, ResolveCache};
@@ -25,6 +25,7 @@ pub(crate) struct ServedDelivery {
     pub(crate) resolved_url: String,
     pub(crate) correlation_id: Option<String>,
     pub(crate) candidate: Option<CacheCandidate>,
+    pub(crate) media_kind: MediaKind,
 }
 
 impl ServedDelivery {
@@ -48,6 +49,7 @@ struct Entry {
     key: String,
     normalized: String,
     origin: Origin,
+    media_kind: MediaKind,
     at: SystemTime,
 }
 
@@ -137,6 +139,10 @@ impl EmittedUrls {
     }
 
     pub fn remember(&self, emitted: &str, origin: &Origin) {
+        self.remember_resolved(emitted, origin, MediaKind::Unknown);
+    }
+
+    pub fn remember_resolved(&self, emitted: &str, origin: &Origin, media_kind: MediaKind) {
         let key = emitted.trim();
         if key.is_empty() || origin.source_url.trim().is_empty() {
             return;
@@ -150,6 +156,7 @@ impl EmittedUrls {
             key: key.to_owned(),
             normalized: source_url::normalize(key),
             origin: origin.clone(),
+            media_kind,
             at: now,
         });
         while state.urls.len() > MAX_ENTRIES {
@@ -224,30 +231,18 @@ impl EmittedUrls {
     }
 
     pub fn origin_by_url(&self, emitted: &str) -> Option<Origin> {
-        let key = emitted.trim();
-        if key.is_empty() {
-            return None;
-        }
-        let target = extract_target(key);
-        let normalized = source_url::normalize(target.as_deref().unwrap_or(key));
         let now = (self.now)();
         let state = self.state();
-        let live = || {
-            state
-                .urls
-                .iter()
-                .rev()
-                .filter(|entry| !expired(entry.at, now))
-        };
-        live()
-            .find(|entry| entry.key == key)
-            .or_else(|| {
-                target
-                    .as_deref()
-                    .and_then(|text| live().find(|entry| entry.key == text))
-            })
-            .or_else(|| live().find(|entry| entry.normalized == normalized))
-            .map(|entry| entry.origin.clone())
+        find_entry(&state, emitted, now).map(|entry| entry.origin.clone())
+    }
+
+    pub fn media_kind_by_url(&self, emitted: &str) -> MediaKind {
+        if let Some((_, delivery)) = self.delivery_by_url(emitted) {
+            return delivery.media_kind;
+        }
+        let now = (self.now)();
+        let state = self.state();
+        find_entry(&state, emitted, now).map_or(MediaKind::Unknown, |entry| entry.media_kind)
     }
 
     pub fn origin_for_revocation(
@@ -279,6 +274,34 @@ impl EmittedUrls {
         let state = self.state();
         state.urls.is_empty() && state.ids.is_empty()
     }
+}
+
+fn find_entry<'state>(
+    state: &'state State,
+    emitted: &str,
+    now: SystemTime,
+) -> Option<&'state Entry> {
+    let key = emitted.trim();
+    if key.is_empty() {
+        return None;
+    }
+    let target = extract_target(key);
+    let normalized = source_url::normalize(target.as_deref().unwrap_or(key));
+    let live = || {
+        state
+            .urls
+            .iter()
+            .rev()
+            .filter(|entry| !expired(entry.at, now))
+    };
+    live()
+        .find(|entry| entry.key == key)
+        .or_else(|| {
+            target
+                .as_deref()
+                .and_then(|text| live().find(|entry| entry.key == text))
+        })
+        .or_else(|| live().find(|entry| entry.normalized == normalized))
 }
 
 fn expired(at: SystemTime, now: SystemTime) -> bool {

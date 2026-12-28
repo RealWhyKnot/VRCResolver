@@ -1,4 +1,5 @@
 use super::*;
+use vrcr_shared::wire::MediaKind;
 
 const STARTUP_GRACE: Duration = Duration::from_secs(30);
 
@@ -32,6 +33,31 @@ impl VrcLogMonitor {
             self.dependencies.silent_stall_window
         };
         stall.at + window
+    }
+
+    pub(super) fn is_audio_only_target(&self, url: &str) -> bool {
+        let canonical = self.canonical(url);
+        let known = self
+            .served_delivery(url)
+            .map(|(_, delivery)| delivery.media_kind)
+            .or_else(|| {
+                self.dependencies
+                    .emitted
+                    .as_deref()
+                    .map(|emitted| emitted.media_kind_by_url(url))
+            })
+            .unwrap_or(MediaKind::Unknown);
+        match known {
+            MediaKind::AudioOnly => true,
+            MediaKind::Video => false,
+            MediaKind::Unknown => {
+                is_audio_only_url(url)
+                    || is_audio_only_url(&canonical)
+                    || self
+                        .source_of(url)
+                        .is_some_and(|source| is_audio_only_url(&source))
+            }
+        }
     }
 }
 

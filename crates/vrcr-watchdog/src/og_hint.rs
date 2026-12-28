@@ -3,7 +3,7 @@ use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
 use vrcr_shared::source_url;
-use vrcr_shared::wire::Player;
+use vrcr_shared::wire::{MediaKind, Player};
 
 use crate::clock::{self, Now};
 use crate::emitted::ServedDelivery;
@@ -428,6 +428,7 @@ impl OgFallbackHint {
                 resolved_url: resolved_url.to_owned(),
                 correlation_id: None,
                 candidate: None,
+                media_kind: MediaKind::Unknown,
             },
             None,
         );

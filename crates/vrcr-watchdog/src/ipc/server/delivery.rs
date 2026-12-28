@@ -64,7 +64,7 @@ impl<MeshClient: Mesh> Ipc<MeshClient> {
             .filter(|url| !url.is_empty())
             .filter(|_| parsed.action == action::RESOLVED)?;
         if let Some(map) = self.emitted.as_deref() {
-            map.remember(url, &origin(request, correlation_id));
+            map.remember_resolved(url, &origin(request, correlation_id), parsed.media_kind());
         }
         Some((url.to_owned(), parsed.id.clone()))
     }
@@ -147,6 +147,7 @@ impl<MeshClient: Mesh> Ipc<MeshClient> {
             resolved_url: url,
             correlation_id: Some(correlation(request, delivery.correlation)),
             candidate: delivery.candidate,
+            media_kind: parsed.media_kind(),
         };
         let mut warm_url = None;
         if self.is_first_party_playback(&served.resolved_url) {

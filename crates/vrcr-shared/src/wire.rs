@@ -287,6 +287,37 @@ pub struct ResolveResponse {
     pub extra: Map<String, Value>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum MediaKind {
+    #[default]
+    Unknown,
+    AudioOnly,
+    Video,
+}
+
+impl ResolveResponse {
+    pub fn media_kind(&self) -> MediaKind {
+        let Some(video) = self.video_codec.as_deref().map(str::trim) else {
+            return MediaKind::Unknown;
+        };
+        if video.is_empty() || video.eq_ignore_ascii_case("unknown") {
+            return MediaKind::Unknown;
+        }
+        if video.eq_ignore_ascii_case("none") {
+            let has_audio = self.audio_codec.as_deref().is_some_and(|codec| {
+                let trimmed = codec.trim();
+                !trimmed.is_empty() && !trimmed.eq_ignore_ascii_case("none")
+            });
+            return if has_audio {
+                MediaKind::AudioOnly
+            } else {
+                MediaKind::Unknown
+            };
+        }
+        MediaKind::Video
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WelcomeFrame {

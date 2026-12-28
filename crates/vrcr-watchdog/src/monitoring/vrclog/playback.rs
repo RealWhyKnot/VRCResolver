@@ -73,7 +73,7 @@ impl VrcLogMonitor {
         }
         if is_audio_only_playback_path(line)
             && let Some((url, opened_at)) = self.active.clone()
-            && (is_audio_only_url(&url) || is_audio_only_url(&self.canonical(&url)))
+            && self.is_audio_only_target(&url)
         {
             self.on_playback_observed(&url, opened_at, None, true, now);
             return;
