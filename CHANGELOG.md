@@ -15,6 +15,7 @@ Release entries are listed newest first. This changelog starts with the first pu
 
 - Fix release slice gh json args (d235d52)
 - Version welcome cache entries (6e0d2d2)
+- Confirm audio-only hls playback (5cc9d62)
 
 ---
 
