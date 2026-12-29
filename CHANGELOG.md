@@ -11,6 +11,10 @@ Release entries are listed newest first. This changelog starts with the first pu
 
 ## Unreleased
 
+### Added
+
+- Add supporters link to startup banner (8e4cf2a)
+
 ### Fixed
 
 - Fix release slice gh json args (d235d52)
