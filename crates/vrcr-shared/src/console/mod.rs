@@ -334,6 +334,12 @@ impl Console {
             Color::DarkGray,
             "Type help for commands.",
         );
+        raw(
+            &mut state,
+            self.style,
+            Color::DarkGray,
+            "Support: https://vrcresolver.com/supporters",
+        );
         if banner.development {
             raw(
                 &mut state,
