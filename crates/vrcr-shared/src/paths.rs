@@ -118,10 +118,10 @@ impl AppPaths {
                 .map(|dir| dir.join("Tools"))
                 .filter(|dir| dir.is_dir());
         }
-        let tools = PathBuf::from(format!("{}Low", self.local_app_data.to_string_lossy()))
-            .join("VRChat")
-            .join("VRChat")
-            .join("Tools");
+        if self.local_app_data.as_os_str().is_empty() {
+            return None;
+        }
+        let tools = self.local_low().join("VRChat").join("VRChat").join("Tools");
         tools.is_dir().then_some(tools)
     }
 

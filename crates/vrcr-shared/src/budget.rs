@@ -82,9 +82,13 @@ pub mod retry {
         match (reason, retry_after_ms) {
             (Some(fallback::DISCOVERY_IN_PROGRESS), Some(hint)) => {
                 let hint = i64::from(hint);
-                (hint <= 5000.min(remaining_budget_ms - MIN_BUDGET_FOR_RETRY_MS)).then_some(hint)
+                (hint >= 0 && hint <= 5000.min(remaining_budget_ms - MIN_BUDGET_FOR_RETRY_MS))
+                    .then_some(hint)
             }
-            _ => Some(next_delay_ms(attempt)),
+            _ => {
+                let delay = next_delay_ms(attempt);
+                (delay < remaining_budget_ms).then_some(delay)
+            }
         }
     }
 }
