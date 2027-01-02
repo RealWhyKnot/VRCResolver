@@ -3,7 +3,9 @@ use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
+use windows_sys::Win32::Foundation::{
+    CloseHandle, ERROR_INVALID_PARAMETER, GetLastError, HANDLE, WAIT_OBJECT_0,
+};
 use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
 use windows_sys::Win32::System::Console::{
     AttachConsole, FreeConsole, GenerateConsoleCtrlEvent, SetConsoleCtrlHandler,
@@ -23,9 +25,18 @@ impl Drop for Owned {
 }
 
 fn open(pid: u32, access: u32) -> Option<Owned> {
+    open_with_error(pid, access).ok()
+}
+
+fn open_with_error(pid: u32, access: u32) -> Result<Owned, u32> {
     // SAFETY: OpenProcess takes scalar arguments and returns an owned handle or null.
     let handle = unsafe { OpenProcess(access, 0, pid) };
-    (!handle.is_null()).then_some(Owned(handle))
+    if handle.is_null() {
+        // SAFETY: GetLastError reads thread-local error state immediately after OpenProcess fails.
+        Err(unsafe { GetLastError() })
+    } else {
+        Ok(Owned(handle))
+    }
 }
 
 pub fn process_image_path(pid: u32) -> Option<PathBuf> {
@@ -43,12 +54,33 @@ pub fn process_image_path(pid: u32) -> Option<PathBuf> {
 }
 
 pub fn wait_for_exit(pid: u32, timeout: Duration) -> bool {
-    let Some(process) = open(pid, PROCESS_SYNCHRONIZE) else {
-        return true;
-    };
-    let ms = u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX);
-    // SAFETY: process owns an open handle with synchronization access for this wait.
-    unsafe { WaitForSingleObject(process.0, ms) == WAIT_OBJECT_0 }
+    if pid == 0 {
+        return false;
+    }
+    match open_with_error(pid, PROCESS_SYNCHRONIZE) {
+        Ok(process) => {
+            let ms = u32::try_from(timeout.as_millis()).unwrap_or(u32::MAX);
+            // SAFETY: process owns an open handle with synchronization access for this wait.
+            unsafe { WaitForSingleObject(process.0, ms) == WAIT_OBJECT_0 }
+        }
+        Err(error) if error == ERROR_INVALID_PARAMETER => true,
+        Err(_) => {
+            let deadline = std::time::Instant::now() + timeout;
+            loop {
+                if !super::process_alive(pid) {
+                    return true;
+                }
+                let Some(remaining) = deadline.checked_duration_since(std::time::Instant::now())
+                else {
+                    return false;
+                };
+                if remaining.is_zero() {
+                    return false;
+                }
+                std::thread::sleep(remaining.min(Duration::from_millis(25)));
+            }
+        }
+    }
 }
 
 pub fn terminate_process(pid: u32) -> bool {
