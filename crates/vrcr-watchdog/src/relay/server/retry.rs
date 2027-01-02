@@ -274,6 +274,7 @@ mod tests {
             failed_plays: Mutex::new(HashMap::new()),
             served_plays: Mutex::new(HashMap::new()),
             last_connection_warn: Mutex::new(None),
+            connections: Arc::new(Semaphore::new(MAX_CONNECTIONS)),
             in_flight: AtomicUsize::new(0),
             request_counter: AtomicU64::new(0),
             request_prefix: "test".to_owned(),

@@ -16,9 +16,14 @@ pub(super) async fn accept_loop(inner: Arc<Inner>, listener: TcpListener) {
         };
         match accepted {
             Ok((stream, _)) => {
+                let Ok(permit) = Arc::clone(&inner.connections).try_acquire_owned() else {
+                    drop(stream);
+                    continue;
+                };
                 let _ = stream.set_nodelay(true);
                 let connection = Arc::clone(&inner);
                 inner.tasks.spawn(async move {
+                    let _permit = permit;
                     serve_connection(connection, stream).await;
                 });
             }

@@ -22,9 +22,9 @@ use http_body_util::{BodyExt, Empty, Full, StreamBody};
 use hyper::body::{Frame, Incoming};
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
-use hyper_util::rt::TokioIo;
+use hyper_util::rt::{TokioIo, TokioTimer};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::mpsc;
+use tokio::sync::{Semaphore, mpsc};
 use tokio_rustls::TlsAcceptor;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -46,6 +46,7 @@ use crate::local::store::Manifests;
 use crate::stats::Stats;
 
 pub const MAX_IN_FLIGHT: usize = 128;
+pub const MAX_CONNECTIONS: usize = MAX_IN_FLIGHT * 2;
 pub const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 pub const DEFAULT_DOWNSTREAM_TIMEOUT: Duration = Duration::from_secs(3600);
 const CONNECTION_FAILURE_WARN_INTERVAL: Duration = Duration::from_secs(5);
@@ -109,6 +110,7 @@ struct Inner {
     failed_plays: Mutex<HashMap<String, SystemTime>>,
     served_plays: Mutex<HashMap<String, SystemTime>>,
     last_connection_warn: Mutex<Option<Instant>>,
+    connections: Arc<Semaphore>,
     in_flight: AtomicUsize,
     request_counter: AtomicU64,
     request_prefix: String,
@@ -174,6 +176,7 @@ impl RelayServer {
             failed_plays: Mutex::new(HashMap::new()),
             served_plays: Mutex::new(HashMap::new()),
             last_connection_warn: Mutex::new(None),
+            connections: Arc::new(Semaphore::new(MAX_CONNECTIONS)),
             in_flight: AtomicUsize::new(0),
             request_counter: AtomicU64::new(0),
             request_prefix: uuid::Uuid::new_v4().simple().to_string(),
@@ -204,6 +207,7 @@ impl RelayServer {
     pub fn warm_playback_url(&self, url: &str) {
         self.inner.startup_prefetch.warm(
             Arc::clone(&self.inner.dependencies.upstream),
+            Arc::clone(&self.inner.dependencies.policy),
             url.to_owned(),
             self.inner.shutdown.clone(),
             &self.inner.tasks,
@@ -266,6 +270,8 @@ where
         async move { Ok::<_, Infallible>(handle(inner, request, abort).await) }
     });
     let connection = http1::Builder::new()
+        .timer(TokioTimer::new())
+        .header_read_timeout(inner.header_deadline.max(Duration::from_secs(5)))
         .keep_alive(true)
         .serve_connection(io, service);
     tokio::select! {

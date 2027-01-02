@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::io;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 use bytes::{Bytes, BytesMut};
@@ -11,7 +11,9 @@ use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use url::Url;
+use vrcr_shared::first_party::FirstPartyPolicy;
 
+use super::security;
 use super::upstream::{Upstream, UpstreamRequest, UpstreamResponse};
 
 const MAX_ENTRIES: usize = 8;
@@ -55,10 +57,34 @@ pub(crate) struct StartupPrefetch {
     entries: Mutex<HashMap<String, Slot>>,
 }
 
+struct InFlightGuard<'cache> {
+    entries: &'cache Mutex<HashMap<String, Slot>>,
+    url: String,
+    sender: watch::Sender<Option<Option<Arc<Prefetched>>>>,
+    completed: bool,
+}
+
+impl Drop for InFlightGuard<'_> {
+    fn drop(&mut self) {
+        if !self.completed {
+            let mut map = self
+                .entries
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if matches!(map.get(&self.url), Some(Slot::InFlight(_))) {
+                map.remove(&self.url);
+            }
+            drop(map);
+            let _ = self.sender.send(Some(None));
+        }
+    }
+}
+
 impl StartupPrefetch {
     pub(crate) fn warm(
         self: &Arc<Self>,
         upstream: Arc<dyn Upstream>,
+        policy: Arc<RwLock<FirstPartyPolicy>>,
         url: String,
         shutdown: CancellationToken,
         tasks: &TaskTracker,
@@ -68,7 +94,10 @@ impl StartupPrefetch {
         }
         let cache = Arc::clone(self);
         tasks.spawn(async move {
-            let Some(first) = cache.fetch_and_store(&upstream, &url, &shutdown).await else {
+            let Some(first) = cache
+                .fetch_and_store(&upstream, &policy, &url, &shutdown)
+                .await
+            else {
                 return;
             };
             let base = first.final_url.as_ref().map_or(url.as_str(), Url::as_str);
@@ -81,7 +110,7 @@ impl StartupPrefetch {
             if text.contains("#EXT-X-STREAM-INF") {
                 if let Some(child_url) = first_playlist_uri(text, base)
                     && let Some(media) = cache
-                        .fetch_and_store(&upstream, &child_url, &shutdown)
+                        .fetch_and_store(&upstream, &policy, &child_url, &shutdown)
                         .await
                 {
                     let media_base = media
@@ -90,13 +119,15 @@ impl StartupPrefetch {
                         .map_or(child_url.as_str(), Url::as_str);
                     if let Ok(media_text) = std::str::from_utf8(&media.body) {
                         cache
-                            .warm_media_segments(&upstream, media_text, media_base, &shutdown)
+                            .warm_media_segments(
+                                &upstream, &policy, media_text, media_base, &shutdown,
+                            )
                             .await;
                     }
                 }
             } else {
                 cache
-                    .warm_media_segments(&upstream, text, base, &shutdown)
+                    .warm_media_segments(&upstream, &policy, text, base, &shutdown)
                     .await;
             }
         });
@@ -105,13 +136,14 @@ impl StartupPrefetch {
     async fn warm_media_segments(
         &self,
         upstream: &Arc<dyn Upstream>,
+        policy: &Arc<RwLock<FirstPartyPolicy>>,
         playlist: &str,
         base: &str,
         shutdown: &CancellationToken,
     ) {
         if let Some(initialization_url) = extract_initialization_map_uri(playlist, base) {
             let _ = self
-                .fetch_and_store(upstream, &initialization_url, shutdown)
+                .fetch_and_store(upstream, policy, &initialization_url, shutdown)
                 .await;
         }
         let is_vod = playlist.contains("#EXT-X-ENDLIST");
@@ -121,20 +153,28 @@ impl StartupPrefetch {
             last_playlist_uri(playlist, base)
         };
         if let Some(segment_url) = target {
-            let _ = self.fetch_and_store(upstream, &segment_url, shutdown).await;
+            let _ = self
+                .fetch_and_store(upstream, policy, &segment_url, shutdown)
+                .await;
         }
     }
 
     async fn fetch_and_store(
         &self,
         upstream: &Arc<dyn Upstream>,
+        policy: &Arc<RwLock<FirstPartyPolicy>>,
         url: &str,
         shutdown: &CancellationToken,
     ) -> Option<Arc<Prefetched>> {
         if shutdown.is_cancelled() {
             return None;
         }
-        let parsed = Url::parse(url).ok()?;
+        let parsed = {
+            let guard = policy
+                .read()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            security::check_target_url(&guard, url).ok()?
+        };
         let sender = {
             let now = Instant::now();
             let mut map = self
@@ -151,9 +191,18 @@ impl StartupPrefetch {
             if map.len() >= MAX_ENTRIES {
                 evict_one(&mut map);
             }
+            if map.len() >= MAX_ENTRIES {
+                return None;
+            }
             let (sender, receiver) = watch::channel(None);
             map.insert(url.to_owned(), Slot::InFlight(receiver));
             sender
+        };
+        let mut guard = InFlightGuard {
+            entries: &self.entries,
+            url: url.to_owned(),
+            sender,
+            completed: false,
         };
 
         let fetched = tokio::select! {
@@ -180,7 +229,8 @@ impl StartupPrefetch {
                 map.remove(url);
             }
         }
-        let _ = sender.send(Some(entry.clone()));
+        guard.completed = true;
+        let _ = guard.sender.send(Some(entry.clone()));
         entry
     }
 
@@ -427,7 +477,14 @@ mod tests {
 
         let cloned = Arc::clone(&upstream);
         let upstream_dyn: Arc<dyn Upstream> = cloned;
-        cache.warm(upstream_dyn, master.to_owned(), shutdown.clone(), &tasks);
+        let policy = Arc::new(RwLock::new(FirstPartyPolicy::default()));
+        cache.warm(
+            upstream_dyn,
+            policy,
+            master.to_owned(),
+            shutdown.clone(),
+            &tasks,
+        );
         tasks.close();
         tasks.wait().await;
 
@@ -483,8 +540,10 @@ mod tests {
 
         let cloned = Arc::clone(&upstream);
         let upstream_dyn: Arc<dyn Upstream> = cloned;
+        let policy = Arc::new(RwLock::new(FirstPartyPolicy::default()));
         cache.warm(
             upstream_dyn,
+            policy,
             segment_url.to_owned(),
             shutdown.clone(),
             &tasks,
