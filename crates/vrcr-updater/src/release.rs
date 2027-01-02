@@ -7,7 +7,7 @@ use vrcr_shared::release::{Version, pick_highest_entry};
 static SHA256_LINE: LazyLock<Option<Regex>> =
     LazyLock::new(|| Regex::new(r"(?mi)^SHA256:[ \t]*([0-9A-Fa-f]{64})[ \t]*\r?$").ok());
 static DEVELOPMENT_SUFFIX: LazyLock<Option<Regex>> =
-    LazyLock::new(|| Regex::new(r"-[A-Fa-f0-9]{4}$").ok());
+    LazyLock::new(|| Regex::new(r"(?i)-(?:[0-9a-f]{4}|beta)$").ok());
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LatestRelease {
