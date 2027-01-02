@@ -6,16 +6,18 @@ impl Inner {
         let mut map = lock(&self.parse_failures);
         let count = match map.get_mut(key) {
             Some((last, count)) => {
-                *count += 1;
                 if now.duration_since(*last) >= PARSE_FAILURE_WINDOW {
+                    let reported = count.saturating_add(1);
                     *last = now;
-                    Some(*count)
+                    *count = 0;
+                    Some(reported)
                 } else {
+                    *count = count.saturating_add(1);
                     None
                 }
             }
             None => {
-                map.insert(key.to_owned(), (now, 1));
+                map.insert(key.to_owned(), (now, 0));
                 Some(1)
             }
         };
@@ -241,16 +243,26 @@ impl Inner {
                 return;
             }
         };
-        let max_version = if lock(&self.server).is_v5 {
+        let (is_v4_native, is_v5) = {
+            let guard = lock(&self.server);
+            (guard.is_v4_native, guard.is_v5)
+        };
+        let max_version = if is_v5 {
             wire::CLIENT_PROTOCOL_VERSION_V5
         } else {
             wire::CLIENT_PROTOCOL_VERSION
         };
         let negotiated = welcome.protocol_version.clamp(1, max_version);
+        let default_format = if is_v4_native {
+            format::MSGPACK
+        } else {
+            format::JSON
+        };
         let negotiated_format = welcome
             .negotiated_format
             .clone()
-            .unwrap_or_else(|| format::JSON.to_owned());
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| default_format.to_owned());
         let is_msgpack = negotiated_format == format::MSGPACK;
         let (is_v3, host) = {
             let mut guard = lock(&self.server);
@@ -306,9 +318,14 @@ impl Inner {
     }
 
     pub(super) fn on_welcome_cached(&self, link: Option<&Arc<Link>>, payload: &[u8]) {
-        let (is_v3, host) = {
+        let (is_v3, is_v4_native, is_v5, host) = {
             let guard = lock(&self.server);
-            (guard.is_v3, guard.current_host.clone())
+            (
+                guard.is_v3,
+                guard.is_v4_native,
+                guard.is_v5,
+                guard.current_host.clone(),
+            )
         };
         if !is_v3 {
             self.console.log_warn(
@@ -350,16 +367,22 @@ impl Inner {
             Self::abort_link(link);
             return;
         };
-        let max_version = if lock(&self.server).is_v5 {
+        let max_version = if is_v5 {
             wire::CLIENT_PROTOCOL_VERSION_V5
         } else {
             wire::CLIENT_PROTOCOL_VERSION
         };
         let negotiated = cached.protocol_version.clamp(1, max_version);
+        let default_format = if is_v4_native {
+            format::MSGPACK
+        } else {
+            format::JSON
+        };
         let negotiated_format = cached
             .negotiated_format
             .clone()
-            .unwrap_or_else(|| format::JSON.to_owned());
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| default_format.to_owned());
         let node = cached.node.clone().or_else(|| entry.node.clone());
         {
             let mut guard = lock(&self.server);
