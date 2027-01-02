@@ -1,4 +1,7 @@
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+
+use vrcr_shared::windows::MutexError;
 
 pub mod archive;
 pub mod flow;
@@ -45,6 +48,43 @@ pub fn prompt_policy(assume_yes: Option<&str>, stdin_redirected: bool) -> Prompt
     } else {
         PromptPolicy::Ask
     }
+}
+
+pub fn mutex_result_is_free(result: Result<bool, &MutexError>) -> bool {
+    match result {
+        Ok(acquired) => acquired,
+        Err(MutexError::AccessDenied) => false,
+        Err(MutexError::Other(_)) => true,
+    }
+}
+
+fn comparable_path(path: &Path) -> String {
+    let text = path.to_string_lossy().replace('/', "\\");
+    let text = text.strip_prefix(r"\\?\").unwrap_or(&text);
+    text.trim_end_matches('\\').to_lowercase()
+}
+
+pub fn pids_for_install(
+    pids: &[u32],
+    install_dir: &Path,
+    image_of: &dyn Fn(u32) -> Option<PathBuf>,
+) -> Vec<u32> {
+    let base = comparable_path(install_dir);
+    let expected = [
+        format!("{base}\\{}", WATCHDOG_EXECUTABLE.to_lowercase()),
+        format!("{base}\\{}", LEGACY_WATCHDOG_EXECUTABLE.to_lowercase()),
+    ];
+    pids.iter()
+        .copied()
+        .filter(|pid| {
+            let Some(image) = image_of(*pid) else {
+                return false;
+            };
+            let actual = comparable_path(&image);
+            let actual = actual.strip_suffix(" (deleted)").unwrap_or(&actual);
+            expected.iter().any(|candidate| candidate == actual)
+        })
+        .collect()
 }
 
 pub fn wait_for_release(

@@ -12,7 +12,8 @@ use vrcr_shared::{legacy, windows, wire, wrapper_identity};
 use vrcr_updater::flow::{self, Host, HttpText};
 use vrcr_updater::{
     ASSUME_YES_SUFFIX, DOWNLOAD_CAP, FETCH_TIMEOUT, PROMPT_TIMEOUT, PromptPolicy, USER_AGENT,
-    WATCHDOG_PROCESSES, archive, prompt_policy, release, temporary, wait_for_release,
+    WATCHDOG_PROCESSES, archive, mutex_result_is_free, pids_for_install, prompt_policy, release,
+    temporary, wait_for_release,
 };
 
 const VERSION: &str = match option_env!("VRCR_VERSION") {
@@ -27,6 +28,7 @@ struct RealHost {
     log: Log,
     paths: AppPaths,
     helper: PathBuf,
+    install_dir: PathBuf,
 }
 
 fn tls() -> ureq::tls::TlsConfig {
@@ -64,10 +66,9 @@ fn drive_of(path: &Path) -> String {
 }
 
 fn mutex_free(name: &str) -> bool {
-    match windows::NamedMutex::create(name) {
-        Ok(mut named_mutex) => named_mutex.try_acquire(),
-        Err(_) => true,
-    }
+    let outcome =
+        windows::NamedMutex::create(name).map(|mut named_mutex| named_mutex.try_acquire());
+    mutex_result_is_free(outcome.as_ref().copied())
 }
 
 impl RealHost {
@@ -237,7 +238,11 @@ impl Host for RealHost {
     fn stop_watchdog(&self) {
         windows::ignore_ctrl_c(true);
         let own = std::process::id();
-        let found = stop::pids_named(&windows::list_processes(), &WATCHDOG_PROCESSES, own);
+        let matching_pids = || {
+            let named = stop::pids_named(&windows::list_processes(), &WATCHDOG_PROCESSES, own);
+            pids_for_install(&named, &self.install_dir, &windows::process_image_path)
+        };
+        let found = matching_pids();
         if found.is_empty() {
             return;
         }
@@ -247,8 +252,7 @@ impl Host for RealHost {
                 self.log(&format!("[updater] watchdog pid={pid} did not exit"));
             }
         }
-        let any_left =
-            || !stop::pids_named(&windows::list_processes(), &WATCHDOG_PROCESSES, own).is_empty();
+        let any_left = || !matching_pids().is_empty();
         let free = || mutex_free(wire::WATCHDOG_MUTEX) && mutex_free(legacy::WATCHDOG_MUTEX);
         if let Err(waited) = wait_for_release(&any_left, &free, &std::thread::sleep, &Instant::now)
         {
@@ -306,6 +310,7 @@ fn main() {
         log,
         paths,
         helper: executable,
+        install_dir: install_dir.clone(),
     };
     std::process::exit(flow::run(&host, &install_dir));
 }
