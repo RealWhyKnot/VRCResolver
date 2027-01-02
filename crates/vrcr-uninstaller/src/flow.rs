@@ -175,17 +175,24 @@ pub fn remove_relay_tls(host: &dyn Host, watchdog: &Path) -> Result<(), String> 
 pub fn wipe_state(host: &dyn Host, roots: &[PathBuf]) -> Result<(), String> {
     host.close_log();
     let mut wiped = 0;
+    let mut failed = 0;
     for root in roots {
         match host.remove_dir(root) {
             Ok(true) => wiped += 1,
             Ok(false) => {}
-            Err(text) => host.err(&format!(
-                "[uninstall] could not wipe {}: {text}",
-                root.display()
-            )),
+            Err(text) => {
+                failed += 1;
+                host.err(&format!(
+                    "[uninstall] could not wipe {}: {text}",
+                    root.display()
+                ));
+            }
         }
     }
     host.say(&format!("[uninstall] wipe-state directories_wiped={wiped}"));
+    if failed > 0 {
+        return Err(format!("{failed} state folder(s) could not be removed"));
+    }
     Ok(())
 }
 
