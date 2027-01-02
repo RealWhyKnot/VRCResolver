@@ -89,6 +89,7 @@ pub(crate) struct PreparedProbe {
     pub(crate) target_url: String,
     pub(crate) override_address: Option<SocketAddr>,
     pub(crate) use_avpro: bool,
+    pub(crate) is_live: bool,
     pub(crate) file_name: String,
 }
 
@@ -160,6 +161,7 @@ pub(crate) fn prepare_probe_target(
         target_url: parsed.to_string(),
         override_address,
         use_avpro,
+        is_live: is_stream_route,
         file_name,
     })
 }
@@ -370,6 +372,7 @@ mod tests {
                     .to_owned(),
                 override_address: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 8080))),
                 use_avpro: false,
+                is_live: false,
                 file_name: "probe.mp4".to_owned(),
             }
         );
@@ -384,6 +387,7 @@ mod tests {
                     .to_owned(),
                 override_address: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 9090))),
                 use_avpro: true,
+                is_live: true,
                 file_name: "probe.m3u8".to_owned(),
             }
         );
@@ -398,6 +402,7 @@ mod tests {
                     .to_owned(),
                 override_address: Some(SocketAddr::from((Ipv4Addr::LOCALHOST, 9090))),
                 use_avpro: true,
+                is_live: true,
                 file_name: "probe.m3u8".to_owned(),
             }
         );
@@ -407,6 +412,7 @@ mod tests {
                 .unwrap_or_else(|error| panic!("{error}"));
         assert_eq!(remote.override_address, None);
         assert!(remote.use_avpro);
+        assert!(!remote.is_live);
         assert_eq!(remote.file_name, "probe.m3u8");
 
         assert!(prepare_probe_target("/api/proxy/video.mp4", None).is_err());

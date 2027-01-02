@@ -479,7 +479,7 @@ async fn run_relay_probe_scenario(
         let options = AvproOptions {
             url: playback_url,
             min_height: None,
-            live: false,
+            live: probe.is_live,
             expect_audio: false,
         };
         let report = tokio::task::spawn_blocking(move || avpro::run(&options))
