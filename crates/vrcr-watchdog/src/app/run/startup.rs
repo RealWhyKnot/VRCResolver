@@ -334,13 +334,16 @@ impl App {
         let update_runtime = runtime.handle().clone();
         let update_check: UpdateCheck =
             Arc::new(move || update::start_manual_check(&manual_prompter, &update_runtime));
-        codecs.refresh();
-        drop(codec::start_background_check(
-            &state_root,
-            codecs,
-            self.console.clone(),
-            self.log.clone(),
-        ));
+        #[cfg(windows)]
+        {
+            codecs.refresh();
+            drop(codec::start_background_check(
+                &state_root,
+                codecs,
+                self.console.clone(),
+                self.log.clone(),
+            ));
+        }
         tools::sweep_legacy_install_tools(&self.install_dir);
         if let Err(error) = stage_wrapper_hashes(&self.install_dir, &state_root) {
             self.log.line(&format!(

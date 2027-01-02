@@ -502,7 +502,12 @@ impl CodecEnv for SystemEnv {
             .ok()
             .and_then(|exit_status| exit_status.code())
             .unwrap_or(-1);
-        let output = truncate_bytes(format!("{standard_output}\n{err}"), WINGET_OUTPUT_CAP);
+        let half_cap = WINGET_OUTPUT_CAP / 2;
+        let output = format!(
+            "{}\n{}",
+            truncate_bytes(standard_output, half_cap),
+            truncate_bytes(err, half_cap)
+        );
         self.log.line(&format!(
             "[codec] winget {store_id} exit={code} out={}",
             sanitize_for_console(&output, 400)

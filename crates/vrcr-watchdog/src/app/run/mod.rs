@@ -38,7 +38,9 @@ use crate::ipc::TcpIpcServer;
 use crate::ipc::{Ipc, Mesh};
 use crate::local::store::Manifests;
 use crate::local::{self, Local, Origin, Step};
-use crate::maintenance::codec::{self, CodecCapabilities};
+#[cfg(windows)]
+use crate::maintenance::codec;
+use crate::maintenance::codec::CodecCapabilities;
 use crate::maintenance::patch::{self, PatchConfig, PatchManager};
 use crate::maintenance::shutdown::{ShutdownCoordinator, ShutdownStep, cancel_all, panic_text};
 use crate::maintenance::{
