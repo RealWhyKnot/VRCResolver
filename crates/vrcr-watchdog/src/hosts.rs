@@ -78,6 +78,58 @@ pub fn run_add(path: &Path, console: &Console) -> i32 {
     }
 }
 
+fn split_raw_lines(bytes: &[u8]) -> Vec<&[u8]> {
+    let mut lines = Vec::new();
+    let mut start = 0;
+    for newline in memchr::memchr_iter(b'\n', bytes) {
+        lines.push(&bytes[start..=newline]);
+        start = newline + 1;
+    }
+    if start < bytes.len() {
+        lines.push(&bytes[start..]);
+    }
+    lines
+}
+
+fn write_hosts_atomic(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let parent = path
+        .parent()
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    let name = path
+        .file_name()
+        .and_then(std::ffi::OsStr::to_str)
+        .unwrap_or("hosts");
+    let temporary = parent.join(format!(
+        ".{name}.{}.{}.tmp",
+        std::process::id(),
+        uuid::Uuid::new_v4().simple()
+    ));
+    let permissions = fs::metadata(path)
+        .ok()
+        .map(|metadata| metadata.permissions());
+    let written = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&temporary)
+        .and_then(|mut file| {
+            file.write_all(bytes)?;
+            file.flush()
+        });
+    if let Err(error) = written {
+        let _ = fs::remove_file(&temporary);
+        return Err(error);
+    }
+    if let Some(permissions) = permissions {
+        let _ = fs::set_permissions(&temporary, permissions);
+    }
+    if let Err(error) = fs::rename(&temporary, path) {
+        let _ = fs::remove_file(&temporary);
+        return Err(error);
+    }
+    Ok(())
+}
+
 pub fn run_remove(path: &Path, console: &Console) -> i32 {
     let bytes = match fs::read(path) {
         Ok(bytes) => bytes,
@@ -88,20 +140,21 @@ pub fn run_remove(path: &Path, console: &Console) -> i32 {
             return 1;
         }
     };
-    let text = String::from_utf8_lossy(&bytes);
-    let kept: Vec<&str> = text
-        .lines()
-        .filter(|line| !line_is_bypass_entry(line))
-        .collect();
-    if kept.len() == text.lines().count() {
+    let mut output = Vec::with_capacity(bytes.len());
+    let mut removed = false;
+    for raw_line in split_raw_lines(&bytes) {
+        let body = raw_line.strip_suffix(b"\n").unwrap_or(raw_line);
+        let body = body.strip_suffix(b"\r").unwrap_or(body);
+        if line_is_bypass_entry(&String::from_utf8_lossy(body)) {
+            removed = true;
+        } else {
+            output.extend_from_slice(raw_line);
+        }
+    }
+    if !removed {
         return 0;
     }
-    let mut output = String::with_capacity(text.len());
-    for line in kept {
-        output.push_str(line);
-        output.push_str(HOSTS_EOL);
-    }
-    match fs::write(path, output) {
+    match write_hosts_atomic(path, &output) {
         Ok(()) => 0,
         Err(error) => {
             console.event(vrcr_shared::console::Notice::HostsRemoveFailed);
