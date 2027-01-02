@@ -1,5 +1,7 @@
 use http::HeaderMap;
-use http::header::{ACCEPT_ENCODING, CONTENT_LENGTH, HeaderName, HeaderValue};
+use http::header::{
+    ACCEPT_ENCODING, CONNECTION, CONTENT_LENGTH, HeaderName, HeaderValue, SET_COOKIE,
+};
 
 const SKIPPED_REQUEST_HEADERS: [&str; 12] = [
     "host",
@@ -37,10 +39,24 @@ pub fn should_drop_response_header(name: &str) -> bool {
             .is_some_and(|part| part.eq_ignore_ascii_case("cf-"))
 }
 
+fn connection_tokens(source: &HeaderMap) -> Vec<String> {
+    source
+        .get_all(CONNECTION)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|text| text.split(','))
+        .map(str::trim)
+        .filter(|token| !token.is_empty())
+        .map(str::to_ascii_lowercase)
+        .collect()
+}
+
 pub fn forward_request_headers(source: &HeaderMap) -> HeaderMap {
+    let hop_by_hop = connection_tokens(source);
     let mut output = HeaderMap::with_capacity(source.len().saturating_add(1));
     for (name, value) in source {
-        if SKIPPED_REQUEST_HEADERS.contains(&name.as_str()) {
+        let key = name.as_str();
+        if SKIPPED_REQUEST_HEADERS.contains(&key) || hop_by_hop.iter().any(|token| token == key) {
             continue;
         }
         output.append(name.clone(), value.clone());
@@ -77,12 +93,13 @@ pub struct CopiedHeaders {
 }
 
 pub fn copy_response_headers(source: &HeaderMap, body_rewritten: bool) -> CopiedHeaders {
+    let hop_by_hop = connection_tokens(source);
     let mut headers = HeaderMap::with_capacity(source.len());
     let mut passed = 0;
     let mut dropped = 0;
     for name in source.keys() {
         let key = name.as_str();
-        if should_drop_response_header(key) {
+        if should_drop_response_header(key) || hop_by_hop.iter().any(|token| token == key) {
             dropped += 1;
             continue;
         }
@@ -105,6 +122,13 @@ pub fn copy_response_headers(source: &HeaderMap, body_rewritten: bool) -> Copied
             )
         {
             dropped += 1;
+            continue;
+        }
+        if name == SET_COOKIE {
+            for value in source.get_all(name) {
+                headers.append(name.clone(), value.clone());
+                passed += 1;
+            }
             continue;
         }
         let mut values = source.get_all(name).iter();
