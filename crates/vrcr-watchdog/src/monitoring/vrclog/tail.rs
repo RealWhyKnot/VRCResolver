@@ -11,6 +11,8 @@ use super::*;
 pub(super) struct Tail {
     pub(super) offset: u64,
     pub(super) partial: Vec<u8>,
+    pub(super) discarding_long_line: bool,
+    pub(super) last_used: u64,
     pub(super) untrusted_urls: UntrustedUrlState,
 }
 
@@ -30,6 +32,9 @@ pub fn initial_read_offset_for_new_file(file_length: u64, first_file: bool) -> u
 }
 
 const MAX_RETAINED_READ_BUFFER: usize = 256 * 1024;
+const MAX_READ_CHUNK: usize = 4 * 1024 * 1024;
+pub(super) const MAX_LINE_BYTES: usize = 64 * 1024;
+const MAX_TAILS: usize = 8;
 
 fn is_log_file(name: &str) -> bool {
     const PREFIX: &str = "output_log";
@@ -115,9 +120,13 @@ impl VrcLogMonitor {
             self.read_buffer = buffer;
         } else if len < offset {
             if let Some(tail) = self.tails.get_mut(&path) {
-                *tail = Tail::default();
+                *tail = Tail {
+                    last_used: tail.last_used,
+                    ..Tail::default()
+                };
             }
             self.partial.clear();
+            self.discarding_long_line = false;
             self.untrusted_urls = UntrustedUrlState::default();
         }
     }
@@ -128,14 +137,29 @@ impl VrcLogMonitor {
             && let Some(tail) = self.tails.get_mut(&old)
         {
             tail.partial = std::mem::take(&mut self.partial);
+            tail.discarding_long_line = self.discarding_long_line;
             tail.untrusted_urls = self.untrusted_urls;
         }
         let seen_before = self.tails.contains_key(&path);
+        if !seen_before
+            && self.tails.len() >= MAX_TAILS
+            && let Some(oldest) = self
+                .tails
+                .iter()
+                .min_by_key(|(_, tail)| tail.last_used)
+                .map(|(known, _)| known.clone())
+        {
+            self.tails.remove(&oldest);
+        }
+        self.tail_epoch = self.tail_epoch.saturating_add(1);
+        let epoch = self.tail_epoch;
         let tail = self.tails.entry(path.clone()).or_insert_with(|| {
             let offset = initial_read_offset_for_new_file(len, first_file);
             Tail::from_log(&path, offset)
         });
+        tail.last_used = epoch;
         self.partial = std::mem::take(&mut tail.partial);
+        self.discarding_long_line = tail.discarding_long_line;
         self.untrusted_urls = tail.untrusted_urls;
         self.current = Some(path);
         self.audio_missing = false;
@@ -154,24 +178,47 @@ impl VrcLogMonitor {
         self.process_bytes(content.as_bytes(), now);
     }
 
-    pub fn process_bytes(&mut self, content: &[u8], now: SystemTime) {
-        if self.partial.is_empty() {
-            let Some(last_newline) = memchr::memrchr(b'\n', content) else {
-                self.partial.extend_from_slice(content);
+    pub fn process_bytes(&mut self, mut content: &[u8], now: SystemTime) {
+        if self.discarding_long_line {
+            let Some(newline) = memchr::memchr(b'\n', content) else {
                 return;
             };
-            self.partial.extend_from_slice(&content[last_newline + 1..]);
-            self.process_complete_lines(&content[..last_newline], now);
-            return;
+            self.discarding_long_line = false;
+            content = &content[newline + 1..];
         }
-        let mut pending = std::mem::take(&mut self.partial);
-        pending.extend_from_slice(content);
-        let Some(last_newline) = memchr::memrchr(b'\n', &pending) else {
-            self.partial = pending;
+        if !self.partial.is_empty() {
+            let Some(first_newline) = memchr::memchr(b'\n', content) else {
+                if self.partial.len().saturating_add(content.len()) > MAX_LINE_BYTES {
+                    self.partial.clear();
+                    self.discarding_long_line = true;
+                } else {
+                    self.partial.extend_from_slice(content);
+                }
+                return;
+            };
+            let prefix = &content[..first_newline];
+            let mut pending = std::mem::take(&mut self.partial);
+            if pending.len().saturating_add(prefix.len()) <= MAX_LINE_BYTES {
+                pending.extend_from_slice(prefix);
+                self.process_raw_line(&pending, now);
+            }
+            content = &content[first_newline + 1..];
+        }
+        let Some(last_newline) = memchr::memrchr(b'\n', content) else {
+            if content.len() > MAX_LINE_BYTES {
+                self.discarding_long_line = true;
+            } else {
+                self.partial.extend_from_slice(content);
+            }
             return;
         };
-        self.partial.extend_from_slice(&pending[last_newline + 1..]);
-        self.process_complete_lines(&pending[..last_newline], now);
+        self.process_complete_lines(&content[..last_newline], now);
+        let trailing = &content[last_newline + 1..];
+        if trailing.len() > MAX_LINE_BYTES {
+            self.discarding_long_line = true;
+        } else {
+            self.partial.extend_from_slice(trailing);
+        }
     }
 
     fn process_complete_lines(&mut self, lines: &[u8], now: SystemTime) {
@@ -184,6 +231,9 @@ impl VrcLogMonitor {
     }
 
     fn process_raw_line(&mut self, raw: &[u8], now: SystemTime) {
+        if raw.len() > MAX_LINE_BYTES {
+            return;
+        }
         let text = String::from_utf8_lossy(raw);
         let line = text.trim();
         if !line.is_empty() {
@@ -194,9 +244,24 @@ impl VrcLogMonitor {
     pub fn spawn(mut self, now: Now, cancel: CancellationToken) -> JoinHandle<()> {
         tokio::spawn(async move {
             loop {
-                let dir_present = self.vrchat_dir.is_dir();
-                if dir_present {
-                    self.poll_once(now());
+                if cancel.is_cancelled() {
+                    return;
+                }
+                let poll_time = now();
+                let polled = tokio::task::spawn_blocking(move || {
+                    let dir_present = self.vrchat_dir.is_dir();
+                    if dir_present {
+                        self.poll_once(poll_time);
+                    }
+                    (self, dir_present)
+                })
+                .await;
+                let Ok((monitor, dir_present)) = polled else {
+                    return;
+                };
+                self = monitor;
+                if cancel.is_cancelled() {
+                    return;
                 }
                 let time = now();
                 self.fire_due(time);
@@ -224,5 +289,6 @@ fn read_from_into(path: &Path, offset: u64, bytes: &mut Vec<u8>) -> bool {
     if file.seek(SeekFrom::Start(offset)).is_err() {
         return false;
     }
-    file.read_to_end(bytes).is_ok()
+    let cap = u64::try_from(MAX_READ_CHUNK).unwrap_or(u64::MAX);
+    file.take(cap).read_to_end(bytes).is_ok()
 }

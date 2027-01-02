@@ -26,17 +26,43 @@ impl Tail {
         {
             let mut log = BufReader::new(file.take(offset));
             let mut line = Vec::new();
-            let mut complete_offset = 0;
-            while let Ok(read @ 1..) = log.read_until(b'\n', &mut line) {
-                if !line.ends_with(b"\n") {
-                    tail.offset = complete_offset;
+            let mut complete_offset = 0u64;
+            let mut current_line_bytes = 0u64;
+            let mut discarding = false;
+            while let Ok(available) = log.fill_buf() {
+                if available.is_empty() {
+                    if current_line_bytes > 0 {
+                        tail.offset = complete_offset;
+                    }
                     break;
                 }
-                complete_offset += u64::try_from(read).expect("length fits the byte counter");
-                if let Some(allowed) = logged_setting(&String::from_utf8_lossy(&line)) {
-                    tail.untrusted_urls.allowed = Some(allowed);
+                let (consumed, finished_line) = match memchr::memchr(b'\n', available) {
+                    Some(index) => (index + 1, true),
+                    None => (available.len(), false),
+                };
+                let piece = &available[..consumed];
+                current_line_bytes +=
+                    u64::try_from(consumed).expect("chunk length fits the byte counter");
+                if !discarding {
+                    if line.len().saturating_add(consumed) > super::tail::MAX_LINE_BYTES {
+                        line.clear();
+                        discarding = true;
+                    } else {
+                        line.extend_from_slice(piece);
+                    }
                 }
-                line.clear();
+                log.consume(consumed);
+                if finished_line {
+                    complete_offset += current_line_bytes;
+                    current_line_bytes = 0;
+                    if !discarding
+                        && let Some(allowed) = logged_setting(&String::from_utf8_lossy(&line))
+                    {
+                        tail.untrusted_urls.allowed = Some(allowed);
+                    }
+                    line.clear();
+                    discarding = false;
+                }
             }
         }
         tail

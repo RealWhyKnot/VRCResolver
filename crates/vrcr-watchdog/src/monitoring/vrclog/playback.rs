@@ -163,7 +163,9 @@ impl VrcLogMonitor {
         {
             self.confirmed_play = Some((canonical.clone(), now));
         }
-        self.start_playing(&canonical, opened_at, now);
+        if height.is_some() {
+            self.start_playing(&canonical, opened_at, now);
+        }
         self.send(url, feedback::PLAYING, elapsed_ms(opened_at, now), height);
     }
 
@@ -286,7 +288,8 @@ impl VrcLogMonitor {
                     .context(&opened)
                     .or_else(|| stats.playback.context(&canonical))
             })
-            .map(|context| context.playback_id);
+            .map(|context| context.playback_id)
+            .filter(|id| id != "unknown");
         self.player_error = None;
         self.last_opening = Some((opened.clone(), now));
         self.active = Some((opened.clone(), now));
