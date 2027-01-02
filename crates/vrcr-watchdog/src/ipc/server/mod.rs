@@ -292,10 +292,10 @@ impl<MeshClient: Mesh> Ipc<MeshClient> {
     }
 
     pub fn handle_wrapper_event(&self, event_notify: &WrapperEventNotify) {
-        if event_notify.action == action::WRAPPER_OG_FAILED {
-            self.og_failed(event_notify);
-        } else {
-            self.og_fallback(event_notify);
+        match event_notify.action.as_str() {
+            action::WRAPPER_OG_FAILED => self.og_failed(event_notify),
+            action::OG_FALLBACK_NOTIFY => self.og_fallback(event_notify),
+            _ => {}
         }
     }
 

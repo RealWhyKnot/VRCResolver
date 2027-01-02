@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use serde::Deserialize;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use url::Url;
 use vrcr_shared::logutil;
@@ -19,7 +20,8 @@ pub async fn read_line<Pipe: AsyncRead + Unpin>(text: &mut Pipe) -> std::io::Res
     let mut output = Vec::new();
     let mut buffer = [0u8; 4096];
     let mut saw_newline = false;
-    while output.len() < MAX_REQUEST_BYTES {
+    let mut total_read = 0usize;
+    while total_read < MAX_REQUEST_BYTES {
         let count = text.read(&mut buffer).await?;
         if count == 0 {
             break;
@@ -33,9 +35,10 @@ pub async fn read_line<Pipe: AsyncRead + Unpin>(text: &mut Pipe) -> std::io::Res
             None => count,
         };
         for byte in &chunk[..consume] {
-            if output.len() >= MAX_REQUEST_BYTES {
+            if total_read >= MAX_REQUEST_BYTES {
                 break;
             }
+            total_read += 1;
             if *byte != b'\r' {
                 output.push(*byte);
             }
@@ -44,15 +47,16 @@ pub async fn read_line<Pipe: AsyncRead + Unpin>(text: &mut Pipe) -> std::io::Res
             break;
         }
     }
-    if output.is_empty() {
+    let truncated = !saw_newline && total_read >= MAX_REQUEST_BYTES;
+    if output.is_empty() && !truncated {
         return Ok(Line {
             text: None,
             truncated: false,
         });
     }
     Ok(Line {
-        truncated: !saw_newline && output.len() >= MAX_REQUEST_BYTES,
-        text: Some(String::from_utf8_lossy(&output).into_owned()),
+        truncated,
+        text: (!output.is_empty()).then(|| String::from_utf8_lossy(&output).into_owned()),
     })
 }
 
@@ -139,12 +143,17 @@ pub fn correlation_id_suffix(correlation_id: Option<&str>) -> String {
     }
 }
 
+#[derive(Deserialize)]
+struct FrameAction {
+    #[serde(default)]
+    action: String,
+}
+
 pub fn looks_like_wrapper_event(line: &str) -> bool {
-    let end = line
-        .char_indices()
-        .nth(256)
-        .map(|(index, _)| index)
-        .unwrap_or(line.len());
-    let head = &line[..end];
-    head.contains(action::OG_FALLBACK_NOTIFY) || head.contains(action::WRAPPER_OG_FAILED)
+    serde_json::from_str::<FrameAction>(line).is_ok_and(|frame| {
+        matches!(
+            frame.action.as_str(),
+            action::OG_FALLBACK_NOTIFY | action::WRAPPER_OG_FAILED
+        )
+    })
 }

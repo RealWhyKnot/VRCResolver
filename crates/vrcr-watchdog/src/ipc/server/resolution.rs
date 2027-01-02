@@ -568,7 +568,6 @@ impl<MeshClient: Mesh> Ipc<MeshClient> {
             ));
             let wake = Instant::now() + Duration::from_millis(u64::try_from(delay_ms).unwrap_or(0));
             if wake >= deadline {
-                tokio::time::sleep_until(deadline).await;
                 return Ok(result);
             }
             tokio::time::sleep_until(wake).await;
