@@ -100,6 +100,14 @@ pub struct ResolveDelivery {
     pub bytes: usize,
 }
 
+pub(super) fn play_key(value: &str) -> String {
+    if value.is_empty() {
+        "unknown".to_owned()
+    } else {
+        value.to_owned()
+    }
+}
+
 pub fn token(value: &str) -> String {
     if !value.is_empty()
         && value.len() <= 80
@@ -346,10 +354,11 @@ impl PlaybackLog {
 
     pub fn resolving(&self, request: &ResolveRequest, now: SystemTime, console: &Console) {
         self.reset_video_failure(&request.url);
+        let key = play_key(&request.id);
         let id = token(&request.id);
         let mut plays = self.lock();
         let mut lines = Self::make_room(&mut plays, now);
-        plays.insert(id.clone(), Play::new(id.clone(), &request.url, now));
+        plays.insert(key, Play::new(id.clone(), &request.url, now));
         drop(plays);
         lines.push(format!(
             "resolve start req={id} host={} player={}",
@@ -368,9 +377,10 @@ impl PlaybackLog {
         console: &Console,
     ) {
         let cached = delivery.cached;
+        let key = play_key(&request.id);
         let id = token(&request.id);
         let mut plays = self.lock();
-        let Some(play) = plays.get_mut(&id) else {
+        let Some(play) = plays.get_mut(&key) else {
             return;
         };
         if let Some(url) = &response.url {
@@ -409,7 +419,7 @@ impl PlaybackLog {
     }
 
     pub fn resolver_origin(&self, id: &str, host: &str) {
-        if let Some(play) = self.lock().get_mut(&token(id)) {
+        if let Some(play) = self.lock().get_mut(&play_key(id)) {
             play.resolver_origin = Url::parse(&format!("https://{host}"))
                 .ok()
                 .map(|url| url.origin().ascii_serialization());
@@ -499,11 +509,12 @@ impl PlaybackLog {
     }
 
     pub fn close(&self, url: &str, reason: &str, now: SystemTime, console: &Console) {
+        let lookup = play_key(url);
         let alias = url_key(url);
         let mut plays = self.lock();
         let key = plays
             .iter()
-            .filter(|(key, play)| **key == url || play.aliases.contains(&alias))
+            .filter(|(key, play)| **key == lookup || play.aliases.contains(&alias))
             .max_by_key(|(_, play)| play.started)
             .map(|(key, _)| key.clone());
         let lines = if let Some(key) = key {

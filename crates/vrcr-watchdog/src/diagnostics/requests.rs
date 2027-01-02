@@ -4,7 +4,7 @@ impl PlaybackLog {
     pub(crate) fn gateway_delivered(&self, id: &str, caller_id: &str, correlation: Option<&str>) {
         let session = vrcr_shared::trust_gateway::session_id(caller_id);
         if !session.is_empty()
-            && let Some(play) = self.lock().get_mut(&token(id))
+            && let Some(play) = self.lock().get_mut(&play_key(id))
         {
             let alias = format!("play-{session}");
             play.alias(alias.clone());

@@ -353,11 +353,13 @@ async fn collect(
     let mut bytes = Vec::new();
     let mut is_complete = true;
     while let Some(chunk) = response.chunk().await.ok().ok_or(failure)? {
-        bytes.extend_from_slice(&chunk);
-        if bytes.len() > cap {
+        let remaining = cap.saturating_sub(bytes.len());
+        if chunk.len() > remaining {
+            bytes.extend_from_slice(&chunk[..remaining]);
             is_complete = false;
             break;
         }
+        bytes.extend_from_slice(&chunk);
     }
     Ok((String::from_utf8_lossy(&bytes).into_owned(), is_complete))
 }
