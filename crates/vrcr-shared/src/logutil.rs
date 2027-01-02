@@ -101,8 +101,7 @@ pub(crate) fn write_sanitized_for_console(output: &mut String, value: &str, max_
     }
     let mut chars = value.chars();
     for character in chars.by_ref().take(max_len) {
-        let control =
-            u32::from(character) < 0x20 || matches!(character, '\u{7F}' | '\u{2028}' | '\u{2029}');
+        let control = character.is_control() || matches!(character, '\u{2028}' | '\u{2029}');
         output.push(if control { '?' } else { character });
     }
     if chars.next().is_some() {
@@ -311,17 +310,27 @@ pub fn parse_iso8601_utc(text: &str) -> Option<std::time::SystemTime> {
         }
         rest = &fraction[digits..];
     }
-    let offset_secs: i64 = match rest {
-        "" | "Z" | "z" => 0,
-        text if text.len() == 6 && matches!(&text[..1], "+" | "-") && &text[3..4] == ":" => {
-            let height: i64 = text[1..3].parse().ok()?;
-            let minutes: i64 = text[4..6].parse().ok()?;
-            let number = height * 3600 + minutes * 60;
-            if text.starts_with('-') {
-                -number
-            } else {
-                number
+    let offset_secs: i64 = match rest.as_bytes() {
+        b"" | b"Z" | b"z" => 0,
+        [
+            sign @ (b'+' | b'-'),
+            hour_tens,
+            hour_ones,
+            b':',
+            minute_tens,
+            minute_ones,
+        ] if hour_tens.is_ascii_digit()
+            && hour_ones.is_ascii_digit()
+            && minute_tens.is_ascii_digit()
+            && minute_ones.is_ascii_digit() =>
+        {
+            let offset_hours = i64::from((hour_tens - b'0') * 10 + (hour_ones - b'0'));
+            let offset_minutes = i64::from((minute_tens - b'0') * 10 + (minute_ones - b'0'));
+            if offset_hours > 23 || offset_minutes > 59 {
+                return None;
             }
+            let number = offset_hours * 3600 + offset_minutes * 60;
+            if *sign == b'-' { -number } else { number }
         }
         _ => return None,
     };
