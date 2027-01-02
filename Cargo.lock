@@ -1981,6 +1981,7 @@ dependencies = [
 name = "vrcr-shared"
 version = "0.0.0"
 dependencies = [
+ "aws-lc-rs",
  "base64",
  "hex",
  "libc",

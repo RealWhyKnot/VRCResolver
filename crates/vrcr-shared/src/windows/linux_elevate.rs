@@ -41,13 +41,7 @@ const TRUST_STORES: [TrustStoreLocation; 4] = [
     },
 ];
 
-pub fn dpapi_protect(data: &[u8]) -> io::Result<Vec<u8>> {
-    Ok(data.to_vec())
-}
-
-pub fn dpapi_unprotect(data: &[u8]) -> io::Result<Vec<u8>> {
-    Ok(data.to_vec())
-}
+pub use super::linux_seal::{dpapi_protect, dpapi_unprotect};
 
 pub fn machine_store_certs(store: MachineStore) -> io::Result<Vec<Vec<u8>>> {
     if store != MachineStore::Root {
@@ -90,6 +84,7 @@ pub fn machine_store_remove(
     }
     let mut removed = 0usize;
     let mut refreshed_any = false;
+    let mut last_error: Option<io::Error> = None;
     for location in &TRUST_STORES {
         let path = Path::new(location.directory).join(CERT_FILENAME);
         let Ok(text) = fs::read_to_string(&path) else {
@@ -97,11 +92,19 @@ pub fn machine_store_remove(
         };
         let should_remove = pem_to_der(&text).is_none_or(|der| remove(&der));
         if should_remove {
-            fs::remove_file(&path)?;
+            if let Err(error) = fs::remove_file(&path) {
+                last_error = Some(error);
+                continue;
+            }
             removed += 1;
-            refresh_trust_store(location)?;
-            refreshed_any = true;
+            match refresh_trust_store(location) {
+                Ok(()) => refreshed_any = true,
+                Err(error) => last_error = Some(error),
+            }
         }
+    }
+    if let Some(error) = last_error {
+        return Err(error);
     }
     if removed > 0 && !refreshed_any {
         return Err(io::Error::other("CA trust refresh did not run"));

@@ -8,8 +8,11 @@ pub use registry::{HkcuKey, local_hour_minute_second, process_alive};
 mod linux_console;
 #[cfg(target_os = "linux")]
 mod linux_elevate;
+
 #[cfg(target_os = "linux")]
 mod linux_process;
+#[cfg(target_os = "linux")]
+mod linux_seal;
 
 #[cfg(target_os = "linux")]
 pub use linux_console::{

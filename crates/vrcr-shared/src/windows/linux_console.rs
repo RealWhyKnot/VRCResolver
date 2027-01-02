@@ -1,8 +1,11 @@
 use std::collections::VecDeque;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, DirBuilder, File, OpenOptions};
 use std::io;
 use std::os::fd::AsRawFd as _;
-use std::path::PathBuf;
+use std::os::unix::fs::{
+    DirBuilderExt as _, MetadataExt as _, OpenOptionsExt as _, PermissionsExt as _,
+};
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -22,9 +25,7 @@ pub struct NamedMutex {
 impl NamedMutex {
     pub fn create(name: &str) -> Result<NamedMutex, MutexError> {
         let dir = lock_dir();
-        if let Err(error) = fs::create_dir_all(&dir) {
-            return Err(MutexError::Other(error));
-        }
+        ensure_private_lock_dir(&dir)?;
         let sanitized: String = name
             .chars()
             .map(|character| {
@@ -41,6 +42,8 @@ impl NamedMutex {
             .write(true)
             .create(true)
             .truncate(false)
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
             .open(&path)
             .map_err(|error| {
                 if error.kind() == io::ErrorKind::PermissionDenied {
@@ -76,6 +79,43 @@ impl Drop for NamedMutex {
             }
         }
     }
+}
+
+fn ensure_private_lock_dir(dir: &Path) -> Result<(), MutexError> {
+    if let Err(error) = DirBuilder::new().recursive(true).mode(0o700).create(dir)
+        && error.kind() != io::ErrorKind::AlreadyExists
+    {
+        return Err(if error.kind() == io::ErrorKind::PermissionDenied {
+            MutexError::AccessDenied
+        } else {
+            MutexError::Other(error)
+        });
+    }
+    let metadata = fs::symlink_metadata(dir).map_err(|error| {
+        if error.kind() == io::ErrorKind::PermissionDenied {
+            MutexError::AccessDenied
+        } else {
+            MutexError::Other(error)
+        }
+    })?;
+    if !metadata.file_type().is_dir() {
+        return Err(MutexError::AccessDenied);
+    }
+    // SAFETY: geteuid is a thread-safe POSIX call with no pointers or invariants.
+    let uid = unsafe { libc::geteuid() };
+    if metadata.uid() != uid {
+        return Err(MutexError::AccessDenied);
+    }
+    if metadata.mode() & 0o077 != 0 {
+        fs::set_permissions(dir, fs::Permissions::from_mode(0o700)).map_err(|error| {
+            if error.kind() == io::ErrorKind::PermissionDenied {
+                MutexError::AccessDenied
+            } else {
+                MutexError::Other(error)
+            }
+        })?;
+    }
+    Ok(())
 }
 
 fn lock_dir() -> PathBuf {
