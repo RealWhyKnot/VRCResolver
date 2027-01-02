@@ -323,17 +323,9 @@ impl<'host> RelayTls<'host> {
     fn save(&self, material: &CertMaterial) -> io::Result<()> {
         fs::create_dir_all(&self.state_dir)?;
         let sealed = self.host.protect(&material.key_der)?;
-        write_atomic(&self.state_dir.join(KEY_FILE), &sealed)?;
-        write_atomic(&self.state_dir.join(CERT_FILE), &material.cert_der)
+        certificates::write_atomic(&self.state_dir.join(KEY_FILE), &sealed, true)?;
+        certificates::write_atomic(&self.state_dir.join(CERT_FILE), &material.cert_der, false)
     }
-}
-
-fn write_atomic(path: &Path, data: &[u8]) -> io::Result<()> {
-    let mut temporary_directory = path.as_os_str().to_owned();
-    temporary_directory.push(".tmp");
-    let temporary_directory = PathBuf::from(temporary_directory);
-    fs::write(&temporary_directory, data)?;
-    fs::rename(&temporary_directory, path)
 }
 
 pub struct ChildPaths {

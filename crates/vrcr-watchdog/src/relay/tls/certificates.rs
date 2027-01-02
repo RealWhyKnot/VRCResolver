@@ -51,7 +51,9 @@ pub fn generate(now: SystemTime) -> Result<CertMaterial, String> {
     })
 }
 
-pub fn inspect(der: &[u8]) -> Result<CertFacts, String> {
+fn parse_and_inspect(
+    der: &[u8],
+) -> Result<(CertFacts, x509_parser::certificate::X509Certificate<'_>), String> {
     let (rest, cert) = x509_parser::parse_x509_certificate(der)
         .map_err(|error| format!("decode certificate: {error}"))?;
     if !rest.is_empty() {
@@ -98,7 +100,7 @@ pub fn inspect(der: &[u8]) -> Result<CertFacts, String> {
             }
         }
     }
-    Ok(CertFacts {
+    let facts = CertFacts {
         ours,
         ca,
         server_authentication_only,
@@ -106,7 +108,12 @@ pub fn inspect(der: &[u8]) -> Result<CertFacts, String> {
         not_after: cert.validity().not_after.timestamp(),
         dns_names,
         ips,
-    })
+    };
+    Ok((facts, cert))
+}
+
+pub fn inspect(der: &[u8]) -> Result<CertFacts, String> {
+    parse_and_inspect(der).map(|(facts, _)| facts)
 }
 
 pub fn is_ours(der: &[u8]) -> bool {
@@ -114,18 +121,27 @@ pub fn is_ours(der: &[u8]) -> bool {
 }
 
 pub fn usable(facts: &CertFacts, now: SystemTime) -> bool {
-    facts.ours && facts.not_after > unix(now + MIN_REMAINING)
+    facts.ours && facts.not_before <= unix(now) && facts.not_after > unix(now + MIN_REMAINING)
 }
 
 pub fn validate_for_trust(der: &[u8], now: SystemTime) -> Result<CertFacts, String> {
-    let facts = inspect(der)?;
+    let (facts, cert) = parse_and_inspect(der)?;
     if !facts.ours {
         return Err(format!(
             "certificate is not a self-issued {GATEWAY_HOST} certificate"
         ));
     }
+    cert.verify_signature(None)
+        .map_err(|error| format!("certificate signature is invalid: {error}"))?;
     if facts.ca {
         return Err("certificate is a CA".to_owned());
+    }
+    if cert
+        .key_usage()
+        .map_err(|error| format!("read certificate key usage: {error}"))?
+        .is_some_and(|usage| usage.value.key_cert_sign() || usage.value.crl_sign())
+    {
+        return Err("certificate key usage allows signing certificates".to_owned());
     }
     if !facts.server_authentication_only {
         return Err("certificate is not limited to server authentication".to_owned());
@@ -143,14 +159,51 @@ pub fn validate_for_trust(der: &[u8], now: SystemTime) -> Result<CertFacts, Stri
     {
         return Err("certificate names addresses other than 127.0.0.1".to_owned());
     }
-    if !usable(&facts, now) {
+    if facts.not_after <= unix(now + MIN_REMAINING) {
         return Err("certificate expires within 30 days".to_owned());
     }
     let max_days = i64::try_from(VALIDITY_DAYS + 2).unwrap_or(i64::MAX);
     if facts.not_after > unix(now) + max_days * 86_400 {
         return Err("certificate validity is longer than expected".to_owned());
     }
+    if facts.not_before > unix(now) {
+        return Err("certificate is not yet valid".to_owned());
+    }
     Ok(facts)
+}
+
+pub(super) fn write_atomic(path: &Path, data: &[u8], private: bool) -> io::Result<()> {
+    let mut temporary = path.as_os_str().to_owned();
+    temporary.push(format!(
+        ".{}.{}.tmp",
+        std::process::id(),
+        uuid::Uuid::new_v4().simple()
+    ));
+    let temporary = PathBuf::from(temporary);
+    let written = write_file_bytes(&temporary, data, private);
+    if let Err(error) = written.and_then(|()| fs::rename(&temporary, path)) {
+        let _ = fs::remove_file(&temporary);
+        return Err(error);
+    }
+    Ok(())
+}
+
+fn write_file_bytes(path: &Path, data: &[u8], private: bool) -> io::Result<()> {
+    use std::io::Write as _;
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        if private {
+            options.mode(0o600);
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = private;
+    let mut file = options.open(path)?;
+    file.write_all(data)?;
+    file.flush()
 }
 
 pub fn server_config(material: &CertMaterial) -> Result<Arc<rustls::ServerConfig>, String> {
