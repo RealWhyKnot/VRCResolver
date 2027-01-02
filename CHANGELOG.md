@@ -20,6 +20,23 @@ Release entries are listed newest first. This changelog starts with the first pu
 - Fix release slice gh json args (d235d52)
 - Version welcome cache entries (6e0d2d2)
 - Confirm audio-only hls playback (5cc9d62)
+- Mark stream probes live in simulator (38e2a83)
+- Key plays by raw id and cap head read (598c2ff)
+- Gate winget codec check to windows (937fe5b)
+- Bound vrchat log reads and buffers (85cd587)
+- Write hosts removal atomically as bytes (6d7ccd6)
+- Parse wrapper event action as json (f4ad284)
+- Keep msgpack when welcome omits format (924b274)
+- Preserve set-cookie and hop headers (e640721)
+- Enforce relay prefetch policy and caps (214c53c)
+- Verify relay cert signature and dates (8f3ef76)
+- Seal linux keys and private lock dir (20bb8de)
+- Check retry hints and empty tool dir (ce9c29d)
+- Parse utf8 timestamps without panic (d36c3a8)
+- Wait for inaccessible process exit (05f5ae1)
+- Report state folder removal errors (a2efd48)
+- Scope updater stops to install dir (c75d71b)
+- Accept nightly beta release tags (1e54483)
 
 ---
 
